@@ -130,34 +130,6 @@ async def create_inspection_json(
     return InspectionResponse.model_validate(inspection)
 
 
-@router.get("/{inspection_id}", response_model=InspectionDetailResponse)
-async def get_inspection(
-    session: DbSession,
-    inspection_id: UUID,
-) -> InspectionDetailResponse:
-    """Get a single inspection by ID with ticket details."""
-    query = (
-        select(Inspection)
-        .options(selectinload(Inspection.ticket).selectinload(Ticket.building))
-        .where(Inspection.id == inspection_id)
-    )
-    result = await session.execute(query)
-    inspection = result.scalar_one_or_none()
-
-    if not inspection:
-        raise HTTPException(status_code=404, detail="Inspection not found")
-
-    response = InspectionDetailResponse.model_validate(inspection)
-    if inspection.ticket:
-        response.ticket_category = inspection.ticket.category
-        response.ticket_unit_id = inspection.ticket.unit_id
-        response.building_id = inspection.ticket.building_id
-        if inspection.ticket.building:
-            response.building_address = inspection.ticket.building.address
-
-    return response
-
-
 @router.get("", response_model=InspectionListResponse)
 async def list_inspections(
     session: DbSession,
@@ -238,6 +210,34 @@ async def get_inspections_by_ticket(
         page_size=page_size,
         total_pages=total_pages,
     )
+
+
+@router.get("/{inspection_id}", response_model=InspectionDetailResponse)
+async def get_inspection(
+    session: DbSession,
+    inspection_id: UUID,
+) -> InspectionDetailResponse:
+    """Get a single inspection by ID with ticket details."""
+    query = (
+        select(Inspection)
+        .options(selectinload(Inspection.ticket).selectinload(Ticket.building))
+        .where(Inspection.id == inspection_id)
+    )
+    result = await session.execute(query)
+    inspection = result.scalar_one_or_none()
+
+    if not inspection:
+        raise HTTPException(status_code=404, detail="Inspection not found")
+
+    response = InspectionDetailResponse.model_validate(inspection)
+    if inspection.ticket:
+        response.ticket_category = inspection.ticket.category
+        response.ticket_unit_id = inspection.ticket.unit_id
+        response.building_id = inspection.ticket.building_id
+        if inspection.ticket.building:
+            response.building_address = inspection.ticket.building.address
+
+    return response
 
 
 @router.post("/{inspection_id}/photos", response_model=InspectionResponse)

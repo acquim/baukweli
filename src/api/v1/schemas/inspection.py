@@ -20,12 +20,12 @@ class InspectionCreateRequest(BaseModel):
 class InspectionResponse(BaseModel):
     """Inspection response schema."""
 
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
     id: UUID
     ticket_id: UUID
     inspector_id: UUID | None
-    metadata_: dict | None = Field(None, alias="metadata")
+    metadata_: dict | None = Field(None, serialization_alias="metadata")
     photo_urls: list[str] | None
     notes: str | None
     created_at: datetime
