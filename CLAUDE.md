@@ -19,6 +19,9 @@ docker-compose up -d db
 # Run database migrations
 alembic upgrade head
 
+# Seed database with test data
+python scripts/seed_data.py
+
 # Start development server
 uvicorn src.main:app --reload --port 8000
 
@@ -36,6 +39,27 @@ pytest tests/integration/ -v
 
 # Run tests with coverage
 pytest tests/ -v --cov=src --cov-report=html
+```
+
+### Dashboard (React/Vite)
+
+```bash
+cd dashboard
+
+# Install dependencies
+npm install
+
+# Start dev server (proxies /api to localhost:8000)
+npm run dev
+
+# Type check
+npx tsc --noEmit
+
+# Run tests
+npm test
+
+# Build for production
+npm run build
 ```
 
 ### Mobile App (React Native/Expo)
@@ -61,7 +85,7 @@ npx tsc --noEmit
 
 ## Architecture
 
-HMI System is a Property Maintenance Interface with a Python backend and React Native mobile app for field inspectors.
+HMI System is a Property Maintenance Interface with a Python backend, React management dashboard, and React Native mobile app for field inspectors.
 
 ### Project Structure
 
@@ -77,12 +101,18 @@ HMI System is a Property Maintenance Interface with a Python backend and React N
 │   │   │   ├── tickets.py
 │   │   │   ├── buildings.py    # Building list, detail, heatmap
 │   │   │   ├── inspections.py  # CRUD with multipart upload
-│   │   │   └── briefing.py     # Morning briefing priorities
+│   │   │   ├── briefing.py     # Morning briefing priorities
+│   │   │   └── dashboard.py    # Management dashboard KPIs, map, liability, vendors
 │   │   └── schemas/            # Pydantic models
 │   ├── core/
 │   │   ├── database.py         # SQLAlchemy async engine
 │   │   └── dependencies.py     # FastAPI DI
 │   ├── models/                 # SQLAlchemy ORM models
+│   │   ├── building.py         # Building with lat/lng
+│   │   ├── ticket.py           # Ticket with vendor_id FK
+│   │   ├── inspection.py
+│   │   ├── raw_ticket.py
+│   │   └── vendor.py           # Vendor entity
 │   ├── services/
 │   │   ├── csv_handler/        # CSV parsing with ERP auto-detection
 │   │   ├── nlp/                # Category normalization & PII redaction
@@ -90,6 +120,23 @@ HMI System is a Property Maintenance Interface with a Python backend and React N
 │   │   ├── file_upload/        # Photo upload handling
 │   │   └── ingestion/          # Pipeline orchestration
 │   └── utils/
+│
+├── dashboard/                  # Management Dashboard (Vite + React + TypeScript)
+│   └── src/
+│       ├── components/
+│       │   ├── DashboardLayout.tsx  # Sidebar nav + header + content area
+│       │   ├── KpiCard.tsx          # KPI metric card
+│       │   ├── PortfolioMap.tsx     # Leaflet map with risk-colored markers
+│       │   ├── LiabilityShield.tsx  # Evidence completion ring + case table
+│       │   └── VendorTable.tsx      # Sortable vendor accountability table
+│       ├── pages/
+│       │   ├── DashboardPage.tsx    # KPIs + map + status/category charts
+│       │   ├── LiabilityPage.tsx    # LEGAL_MOLD evidence tracker
+│       │   └── VendorPage.tsx       # Vendor ghost rate analysis
+│       ├── lib/
+│       │   ├── api.ts              # API client (fetch wrapper)
+│       │   └── utils.ts            # Risk colors, formatting helpers
+│       └── types/api.ts            # TypeScript API response types
 │
 ├── mobile/                     # Mobile App (React Native/Expo)
 │   ├── app/                    # Expo Router screens
@@ -114,8 +161,21 @@ HMI System is a Property Maintenance Interface with a Python backend and React N
 │       ├── constants/surveyManifests/  # Category-specific forms
 │       └── types/
 │
-├── alembic/                    # Database migrations
-└── tests/                      # Backend tests (101 tests)
+├── alembic/                    # Database migrations (001–003)
+├── scripts/seed_data.py        # Seed script with buildings, vendors, tickets, inspections
+└── tests/                      # Backend tests (119 tests)
+    ├── conftest.py             # SQLite test DB with PG type adapters
+    ├── unit/
+    │   ├── test_dashboard_api.py   # Dashboard endpoint tests (18 tests)
+    │   ├── test_buildings_api.py
+    │   ├── test_briefing_api.py
+    │   ├── test_normalizer.py
+    │   ├── test_ghost_detector.py
+    │   ├── test_german_edge_cases.py
+    │   ├── test_pii_redactor.py
+    │   └── test_file_upload.py
+    └── integration/
+        └── test_csv_ingestion.py
 ```
 
 ### Key Patterns
@@ -141,12 +201,23 @@ HMI System is a Property Maintenance Interface with a Python backend and React N
 
 7. **Logic-Gated Surveys**: Category-specific inspection forms loaded from JSON manifests.
 
+8. **Dashboard Liability Shield**: Tracks LEGAL_MOLD evidence completeness (inspection, moisture reading, photos) per case with a 3-criterion completion percentage.
+
+9. **Vendor Accountability**: Ghost rate analysis per vendor — tickets grouped by vendor with ghost count / total to surface recurring-issue patterns.
+
 ### Database Schema
 
-- **buildings**: Property registry with erp_id, floor_count, units_per_floor
-- **tickets**: Normalized tickets with ghost detection flags, human_flagged
+- **buildings**: Property registry with erp_id, floor_count, units_per_floor, latitude, longitude
+- **tickets**: Normalized tickets with ghost detection flags, human_flagged, vendor_id FK
 - **raw_tickets**: Immutable original data for audit trail
 - **inspections**: Follow-up data with inspector_id, metadata (JSONB), photo_urls, notes
+- **vendors**: Service providers with name, contact_email, phone, specializations
+
+### Database Migrations
+
+- `001_initial_schema.py` — buildings, tickets, raw_tickets, inspections, ticketstatus enum
+- `002_mobile_support.py` — floor_count, units_per_floor, human_flagged, inspector_id, notes
+- `003_dashboard_support.py` — latitude/longitude on buildings, vendors table, vendor_id FK on tickets
 
 ### API Endpoints
 
@@ -175,5 +246,20 @@ HMI System is a Property Maintenance Interface with a Python backend and React N
 - `GET /api/v1/briefing/{building_id}/priorities` - Top N priority tickets
 - `PATCH /api/v1/briefing/{building_id}/tickets/{ticket_id}/flag` - Toggle human flag
 
+**Dashboard:**
+- `GET /api/v1/dashboard/summary` - Portfolio KPIs (buildings, tickets, risk scores)
+- `GET /api/v1/dashboard/map` - Buildings with lat/lng + risk + ticket counts for Leaflet
+- `GET /api/v1/dashboard/liability-shield` - LEGAL_MOLD cases with evidence completeness
+- `GET /api/v1/dashboard/vendor-accountability` - Vendor ghost rates sorted desc
+- `GET /api/v1/dashboard/vendors` - List vendors
+- `POST /api/v1/dashboard/vendors` - Create vendor
+
 **Health:**
 - `GET /api/v1/health` - Health check
+
+### Testing Notes
+
+- Backend tests use **SQLite in-memory** via `tests/conftest.py`
+- PostgreSQL-specific types (JSONB, ARRAY) are compiled to SQLite equivalents via `@compiles` adapters in conftest
+- ARRAY columns cannot bind Python lists at runtime in SQLite — use `None` for ARRAY fields in test fixtures
+- Dashboard frontend tests use **Vitest** + **@testing-library/react** (run with `cd dashboard && npm test`)

@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ARRAY, ForeignKey, Index, String, Text
+from sqlalchemy import ARRAY, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -52,8 +52,6 @@ class Inspection(Base):
         "Ticket",
         back_populates="inspections",
     )
-
-    __table_args__ = (Index("ix_inspections_inspector_id", "inspector_id"),)
 
     def __repr__(self) -> str:
         return f"<Inspection(id={self.id}, ticket_id={self.ticket_id})>"

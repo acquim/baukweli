@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Float, Index, Integer, String
+from sqlalchemy import Float, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -28,6 +28,8 @@ class Building(Base):
     )
     address: Mapped[str] = mapped_column(String(512), nullable=False)
     risk_score: Mapped[float] = mapped_column(Float, default=0.0)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     floor_count: Mapped[int] = mapped_column(Integer, default=5)
     units_per_floor: Mapped[int] = mapped_column(Integer, default=4)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
@@ -42,8 +44,6 @@ class Building(Base):
         back_populates="building",
         lazy="selectin",
     )
-
-    __table_args__ = (Index("ix_buildings_erp_id", "erp_id"),)
 
     def __repr__(self) -> str:
         return f"<Building(id={self.id}, erp_id={self.erp_id})>"

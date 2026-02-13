@@ -7,9 +7,10 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import create_engine
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ARRAY as PG_ARRAY
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from src.core.database import Base, get_async_session
@@ -18,6 +19,25 @@ from src.main import app
 # Test database URLs (using SQLite for unit tests)
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 TEST_DATABASE_URL_SYNC = "sqlite:///:memory:"
+
+
+# --- SQLite compatibility: compile PostgreSQL types as SQLite equivalents ---
+from sqlalchemy.ext.compiler import compiles
+
+
+@compiles(JSONB, "sqlite")
+def _compile_jsonb_sqlite(element, compiler, **kw):
+    return "JSON"
+
+
+@compiles(PG_ARRAY, "sqlite")
+def _compile_pg_array_sqlite(element, compiler, **kw):
+    return "TEXT"
+
+
+@compiles(sa.ARRAY, "sqlite")
+def _compile_array_sqlite(element, compiler, **kw):
+    return "TEXT"
 
 
 @pytest.fixture(scope="session")

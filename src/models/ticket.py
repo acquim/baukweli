@@ -62,10 +62,20 @@ class Ticket(Base):
         index=True,
     )
     human_flagged: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    vendor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("vendors.id"),
+        nullable=True,
+        index=True,
+    )
 
     # Relationships
     building: Mapped["Building"] = relationship(  # noqa: F821
         "Building",
+        back_populates="tickets",
+    )
+    vendor: Mapped["Vendor | None"] = relationship(  # noqa: F821
+        "Vendor",
         back_populates="tickets",
     )
     inspections: Mapped[list["Inspection"]] = relationship(  # noqa: F821
@@ -75,13 +85,8 @@ class Ticket(Base):
     )
 
     __table_args__ = (
-        Index("ix_tickets_building_id", "building_id"),
-        Index("ix_tickets_is_ghost", "is_ghost"),
-        Index("ix_tickets_unit_id", "unit_id"),
-        Index("ix_tickets_content_hash", "content_hash"),
         Index("ix_tickets_category", "category"),
         Index("ix_tickets_ticket_created_at", "ticket_created_at"),
-        Index("ix_tickets_human_flagged", "human_flagged"),
     )
 
     def __repr__(self) -> str:

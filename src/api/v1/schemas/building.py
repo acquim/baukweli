@@ -15,6 +15,8 @@ class BuildingResponse(BaseModel):
     erp_id: str
     address: str
     risk_score: float
+    latitude: float | None = None
+    longitude: float | None = None
     floor_count: int
     units_per_floor: int
     created_at: datetime

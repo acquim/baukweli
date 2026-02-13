@@ -7,6 +7,15 @@ from src.api.v1.schemas.building import (
     BuildingResponse,
     UnitRiskData,
 )
+from src.api.v1.schemas.dashboard import (
+    DashboardMapResponse,
+    DashboardSummaryResponse,
+    LiabilityShieldResponse,
+    VendorAccountabilityResponse,
+    VendorCreateRequest,
+    VendorListResponse,
+    VendorResponse,
+)
 from src.api.v1.schemas.ingest import (
     APIIngestRequest,
     APIIngestResponse,
@@ -35,6 +44,13 @@ __all__ = [
     "APIIngestRequest",
     "APIIngestResponse",
     "CSVIngestResponse",
+    "DashboardMapResponse",
+    "DashboardSummaryResponse",
+    "LiabilityShieldResponse",
+    "VendorAccountabilityResponse",
+    "VendorCreateRequest",
+    "VendorListResponse",
+    "VendorResponse",
     "InspectionCreateRequest",
     "InspectionDetailResponse",
     "InspectionListResponse",
