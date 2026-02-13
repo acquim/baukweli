@@ -151,14 +151,18 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 │   └── src/
 │       ├── components/
 │       │   ├── briefing/       # PriorityCard
-│       │   ├── heatmap/        # BuildingSchematic (SVG)
-│       │   └── survey/         # SurveyEngine, field components
+│       │   ├── heatmap/        # BuildingSchematic (SVG + technical node overlay)
+│       │   ├── survey/         # SurveyEngine, field components
+│       │   │   └── fields/     # PhotoField, MultiPointScan, MeterReading,
+│       │   │                   # InteractiveMoistureScan (SVG wall schematic),
+│       │   │                   # PhotoGuideModal (pre-capture SVG guide)
+│       │   └── ticket/         # PreviousInspections (ghost context)
 │       ├── services/
 │       │   ├── api/client.ts   # API client with offline detection
-│       │   ├── database/       # SQLite schema
+│       │   ├── database/       # SQLite schema + getBuildingsWithPendingSync()
 │       │   └── sync/           # Background sync manager
 │       ├── store/              # Zustand + MMKV persistence
-│       ├── constants/surveyManifests/  # Category-specific forms
+│       ├── constants/surveyManifests/  # Category-specific forms (versioned)
 │       └── types/
 │
 ├── alembic/                    # Database migrations (001–003)
@@ -199,11 +203,23 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 
 6. **Offline-First Mobile**: SQLite local storage with sync queue, exponential backoff retry.
 
-7. **Logic-Gated Surveys**: Category-specific inspection forms loaded from JSON manifests.
+7. **Logic-Gated Surveys**: Category-specific inspection forms loaded from JSON manifests. Supports field types: text, textarea, number, select, multiselect, photo, multipoint_scan, meter_reading, checkbox, date, instruction. Fields support `condition` for visibility gating on other field values.
 
 8. **Dashboard Liability Shield**: Tracks LEGAL_MOLD evidence completeness (inspection, moisture reading, photos) per case with a 3-criterion completion percentage.
 
 9. **Vendor Accountability**: Ghost rate analysis per vendor — tickets grouped by vendor with ghost count / total to surface recurring-issue patterns.
+
+10. **Interactive Moisture Scan**: SVG room cross-section with tappable zones for LEGAL_MOLD moisture readings. Zones color-code by reading level (green <40%, yellow 40-60%, orange 60-80%, red ≥80%). Activated via `interactive: true` flag on `multipoint_scan` fields; falls back to standard `MultiPointScan` when false.
+
+11. **Pre-Capture Photo Guide**: Modal with SVG illustrations (corner_junction, thermal_bridge, wall_surface) shown before camera launch. Configured per-field via `photoGuide` on `SurveyField`. Used on LEGAL_MOLD mold photos and window seal photos.
+
+12. **Ghost Context in Field**: Collapsible `PreviousInspections` component on ticket detail fetches related ticket history + inspections for ghost-linked tickets via `useQueries`.
+
+13. **Heatmap Technical Nodes**: Toggle overlay on BuildingSchematic showing shut-off valve icons (basement floor) and attic access icons (top floor, every other column).
+
+14. **Sync State Indicators**: Orange dot on building cards when there are pending/failed sync queue items for that building. Queries local SQLite via `getBuildingsWithPendingSync()`.
+
+15. **Accessibility / Fat-Finger**: All interactive elements ≥ 48dp minHeight. Submit button pinned to bottom viewport on inspection screen with shadow separator. Photo buttons ≥ 64dp, remove buttons 32x32.
 
 ### Database Schema
 
@@ -256,6 +272,19 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 
 **Health:**
 - `GET /api/v1/health` - Health check
+
+### Survey Manifests
+
+Survey manifests in `mobile/src/constants/surveyManifests/` define category-specific inspection forms. Each manifest has a `version` field for tracking protocol changes.
+
+- **LEGAL_MOLD** (`legalMold.ts` v1.0.0): Moisture scan (interactive SVG), visual inspection with photo guides, window seal check, tenant interview
+- **MEP_PLUMBING** (`mepPlumbing.ts` v1.1.0): Issue classification, water meter static test (instruction → tap confirmation gate → before reading + photo → 60s wait → after reading + photo → dial movement select → conditional escalation), visual inspection, affected fixtures, immediate actions
+- **SAFETY_FIRE**, **MEP_HEATING**, **MEP_ELECTRIC**, **General**: Standard inspection forms
+
+Custom field type additions:
+- `instruction` — read-only info block with icon, used for pre-step guidance
+- `photoGuide` (optional on `photo` fields) — triggers pre-capture modal with SVG illustration
+- `interactive` (optional on `multipoint_scan` fields) — renders SVG wall schematic instead of standard list
 
 ### Testing Notes
 
