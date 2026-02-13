@@ -1,11 +1,12 @@
 /**
- * Photo capture field component
+ * Photo capture field component with optional pre-capture guide
  */
 
 import { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import type { SurveyField } from '@/types';
+import { PhotoGuideModal } from './PhotoGuideModal';
 
 interface PhotoFieldProps {
   field: SurveyField;
@@ -14,6 +15,7 @@ interface PhotoFieldProps {
 
 export function PhotoField({ field, onPhotoAdded }: PhotoFieldProps) {
   const [photos, setPhotos] = useState<string[]>([]);
+  const [showGuide, setShowGuide] = useState(false);
 
   const requestPermissions = async () => {
     const { status: cameraStatus } = await ImagePicker.requestCameraPermissionsAsync();
@@ -29,7 +31,7 @@ export function PhotoField({ field, onPhotoAdded }: PhotoFieldProps) {
     return true;
   };
 
-  const handleTakePhoto = async () => {
+  const launchCamera = async () => {
     const hasPermission = await requestPermissions();
     if (!hasPermission) return;
 
@@ -47,6 +49,19 @@ export function PhotoField({ field, onPhotoAdded }: PhotoFieldProps) {
       setPhotos((prev) => [...prev, uri]);
       onPhotoAdded({ uri, filename, type: asset.mimeType || 'image/jpeg' });
     }
+  };
+
+  const handleTakePhoto = async () => {
+    if (field.photoGuide) {
+      setShowGuide(true);
+    } else {
+      await launchCamera();
+    }
+  };
+
+  const handleGuideConfirm = async () => {
+    setShowGuide(false);
+    await launchCamera();
   };
 
   const handlePickPhoto = async () => {
@@ -107,6 +122,16 @@ export function PhotoField({ field, onPhotoAdded }: PhotoFieldProps) {
           ))}
         </View>
       )}
+
+      {/* Photo Guide Modal */}
+      {field.photoGuide && (
+        <PhotoGuideModal
+          visible={showGuide}
+          photoGuide={field.photoGuide}
+          onConfirm={handleGuideConfirm}
+          onSkip={handleGuideConfirm}
+        />
+      )}
     </View>
   );
 }
@@ -136,6 +161,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#2a2a4e',
     borderStyle: 'dashed',
+    minHeight: 64,
+    justifyContent: 'center',
   },
   photoButtonIcon: {
     fontSize: 28,
@@ -162,19 +189,19 @@ const styles = StyleSheet.create({
   },
   removeButton: {
     position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    top: -8,
+    right: -8,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: '#ff4444',
     justifyContent: 'center',
     alignItems: 'center',
   },
   removeButtonText: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: 'bold',
-    lineHeight: 18,
+    lineHeight: 22,
   },
 });

@@ -124,7 +124,8 @@ const styles = StyleSheet.create({
   pointRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
+    padding: 14,
+    minHeight: 56,
     borderBottomWidth: 1,
     borderBottomColor: '#2a2a4e',
   },
@@ -154,10 +155,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   readingInput: {
-    width: 60,
+    width: 72,
     backgroundColor: '#0f0f1e',
     borderRadius: 6,
-    padding: 8,
+    padding: 10,
+    minHeight: 48,
     color: '#fff',
     fontSize: 16,
     textAlign: 'center',

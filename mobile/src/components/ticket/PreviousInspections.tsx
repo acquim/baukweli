@@ -1,0 +1,244 @@
+/**
+ * Collapsible component showing previous inspections for ghost-related tickets
+ */
+
+import { useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ActivityIndicator,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { useQueries } from '@tanstack/react-query';
+import { apiClient } from '@/services/api/client';
+import { useAppStore } from '@/store';
+
+interface PreviousInspectionsProps {
+  ghostRelatedIds: string[];
+}
+
+export function PreviousInspections({ ghostRelatedIds }: PreviousInspectionsProps) {
+  const [expanded, setExpanded] = useState(false);
+  const router = useRouter();
+  const { isOnline } = useAppStore();
+
+  const ticketQueries = useQueries({
+    queries: ghostRelatedIds.map((id) => ({
+      queryKey: ['ticket', id],
+      queryFn: () => apiClient.getTicket(id),
+      enabled: expanded && isOnline,
+      staleTime: 5 * 60 * 1000,
+    })),
+  });
+
+  const inspectionQueries = useQueries({
+    queries: ghostRelatedIds.map((id) => ({
+      queryKey: ['ticket-inspections', id],
+      queryFn: () => apiClient.getTicketInspections(id),
+      enabled: expanded && isOnline,
+      staleTime: 5 * 60 * 1000,
+    })),
+  });
+
+  const totalInspections = inspectionQueries.reduce((sum, q) => {
+    return sum + (q.data?.items?.length || 0);
+  }, 0);
+
+  return (
+    <View style={styles.container}>
+      <TouchableOpacity
+        style={styles.header}
+        onPress={() => setExpanded(!expanded)}
+        activeOpacity={0.7}
+      >
+        <Text style={styles.headerText}>
+          📋 Previous Inspections ({expanded ? totalInspections : ghostRelatedIds.length} related)
+        </Text>
+        <Text style={styles.chevron}>{expanded ? '▲' : '▼'}</Text>
+      </TouchableOpacity>
+
+      {expanded && (
+        <View style={styles.content}>
+          {!isOnline && (
+            <Text style={styles.offlineNote}>
+              📵 Offline — limited data available
+            </Text>
+          )}
+
+          {ghostRelatedIds.map((ticketId, index) => {
+            const ticketQuery = ticketQueries[index];
+            const inspQuery = inspectionQueries[index];
+
+            if (ticketQuery?.isLoading) {
+              return (
+                <View key={ticketId} style={styles.entryCard}>
+                  <ActivityIndicator size="small" color="#4f8cff" />
+                </View>
+              );
+            }
+
+            if (ticketQuery?.error || !ticketQuery?.data) {
+              return (
+                <View key={ticketId} style={styles.entryCard}>
+                  <Text style={styles.errorText}>Failed to load ticket data</Text>
+                </View>
+              );
+            }
+
+            const ticket = ticketQuery.data;
+            const inspections = inspQuery?.data?.items || [];
+
+            return (
+              <View key={ticketId} style={styles.entryCard}>
+                <View style={styles.entryHeader}>
+                  <Text style={styles.entryDate}>
+                    {new Date(ticket.ticket_created_at).toLocaleDateString()}
+                  </Text>
+                  <View style={styles.categoryBadge}>
+                    <Text style={styles.categoryText}>{ticket.category}</Text>
+                  </View>
+                </View>
+
+                {inspections.length > 0 ? (
+                  inspections.map((inspection) => (
+                    <View key={inspection.id} style={styles.inspectionRow}>
+                      <Text style={styles.inspectionDate}>
+                        🔍 {new Date(inspection.created_at).toLocaleDateString()}
+                      </Text>
+                      {inspection.notes && (
+                        <Text style={styles.inspectionNotes} numberOfLines={2}>
+                          {inspection.notes}
+                        </Text>
+                      )}
+                      {inspection.photo_urls && inspection.photo_urls.length > 0 && (
+                        <Text style={styles.photoCount}>
+                          📷 {inspection.photo_urls.length} photo(s)
+                        </Text>
+                      )}
+                    </View>
+                  ))
+                ) : (
+                  <Text style={styles.noInspections}>No inspections recorded</Text>
+                )}
+
+                <TouchableOpacity
+                  style={styles.viewLink}
+                  onPress={() => router.push(`/ticket/${ticketId}`)}
+                >
+                  <Text style={styles.viewLinkText}>View Ticket →</Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    marginTop: 8,
+    backgroundColor: 'rgba(255, 159, 67, 0.05)',
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    minHeight: 48,
+  },
+  headerText: {
+    color: '#ff9f43',
+    fontSize: 14,
+    fontWeight: '600',
+    flex: 1,
+  },
+  chevron: {
+    color: '#ff9f43',
+    fontSize: 12,
+    marginLeft: 8,
+  },
+  content: {
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+  },
+  offlineNote: {
+    color: '#ff9f43',
+    fontSize: 12,
+    marginBottom: 8,
+    fontStyle: 'italic',
+  },
+  entryCard: {
+    backgroundColor: '#1a1a2e',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#2a2a4e',
+  },
+  entryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  entryDate: {
+    color: '#888',
+    fontSize: 12,
+  },
+  categoryBadge: {
+    backgroundColor: '#2a2a4e',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 4,
+  },
+  categoryText: {
+    color: '#aaa',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  inspectionRow: {
+    paddingVertical: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#2a2a4e',
+  },
+  inspectionDate: {
+    color: '#4f8cff',
+    fontSize: 12,
+  },
+  inspectionNotes: {
+    color: '#aaa',
+    fontSize: 13,
+    marginTop: 4,
+  },
+  photoCount: {
+    color: '#888',
+    fontSize: 11,
+    marginTop: 4,
+  },
+  noInspections: {
+    color: '#666',
+    fontSize: 12,
+    fontStyle: 'italic',
+  },
+  viewLink: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#2a2a4e',
+  },
+  viewLinkText: {
+    color: '#4f8cff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  errorText: {
+    color: '#ff4444',
+    fontSize: 12,
+  },
+});

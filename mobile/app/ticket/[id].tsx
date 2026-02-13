@@ -14,6 +14,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/services/api/client';
+import { PreviousInspections } from '@/components/ticket/PreviousInspections';
 import type { TicketDetail, Inspection } from '@/types';
 
 export default function TicketDetailScreen() {
@@ -91,6 +92,10 @@ export default function TicketDetailScreen() {
           <View style={styles.ghostBanner}>
             <Text style={styles.ghostText}>👻 Recurring Issue</Text>
           </View>
+        )}
+
+        {ticket.is_ghost && ticket.ghost_related_ids && ticket.ghost_related_ids.length > 0 && (
+          <PreviousInspections ghostRelatedIds={ticket.ghost_related_ids} />
         )}
 
         {ticket.human_flagged && (
@@ -347,7 +352,9 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 8,
+    minHeight: 48,
   },
   resolveButton: {
     backgroundColor: '#4ade80',

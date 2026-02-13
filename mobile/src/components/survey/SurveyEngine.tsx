@@ -6,6 +6,7 @@ import { View, Text, StyleSheet, TextInput, TouchableOpacity, Switch } from 'rea
 import type { SurveyManifest, SurveySection, SurveyField } from '@/types';
 import { PhotoField } from './fields/PhotoField';
 import { MultiPointScan } from './fields/MultiPointScan';
+import { InteractiveMoistureScan } from './fields/InteractiveMoistureScan';
 import { MeterReading } from './fields/MeterReading';
 
 interface SurveyEngineProps {
@@ -50,6 +51,17 @@ export function SurveyEngine({
     const value = data[field.id];
 
     switch (field.type) {
+      case 'instruction':
+        return (
+          <View key={field.id} style={styles.instructionContainer}>
+            <View style={styles.instructionIconRow}>
+              <Text style={styles.instructionIcon}>ℹ️</Text>
+              <Text style={styles.instructionLabel}>Instructions</Text>
+            </View>
+            <Text style={styles.instructionText}>{field.label}</Text>
+          </View>
+        );
+
       case 'text':
         return (
           <View key={field.id} style={styles.fieldContainer}>
@@ -142,7 +154,11 @@ export function SurveyEngine({
       case 'checkbox':
         return (
           <View key={field.id} style={styles.fieldContainer}>
-            <View style={styles.checkboxContainer}>
+            <TouchableOpacity
+              style={styles.checkboxContainer}
+              onPress={() => onDataChange(field.id, !value)}
+              activeOpacity={0.7}
+            >
               <Switch
                 value={!!value}
                 onValueChange={(checked) => onDataChange(field.id, checked)}
@@ -150,7 +166,7 @@ export function SurveyEngine({
                 thumbColor={value ? '#fff' : '#888'}
               />
               <Text style={styles.checkboxLabel}>{field.label}</Text>
-            </View>
+            </TouchableOpacity>
           </View>
         );
 
@@ -164,6 +180,16 @@ export function SurveyEngine({
         );
 
       case 'multipoint_scan':
+        if (field.interactive) {
+          return (
+            <InteractiveMoistureScan
+              key={field.id}
+              field={field}
+              value={(value as Record<string, number>) || {}}
+              onChange={(scanData) => onDataChange(field.id, scanData)}
+            />
+          );
+        }
         return (
           <MultiPointScan
             key={field.id}
@@ -271,6 +297,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#2a2a4e',
+    minHeight: 48,
+    justifyContent: 'center',
   },
   selectOptionSelected: {
     backgroundColor: '#4f8cff',
@@ -287,10 +315,39 @@ const styles = StyleSheet.create({
   checkboxContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 48,
   },
   checkboxLabel: {
     color: '#fff',
     fontSize: 16,
     marginLeft: 12,
+    flex: 1,
+  },
+  instructionContainer: {
+    backgroundColor: 'rgba(79, 140, 255, 0.1)',
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(79, 140, 255, 0.3)',
+  },
+  instructionIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  instructionIcon: {
+    fontSize: 18,
+    marginRight: 8,
+  },
+  instructionLabel: {
+    color: '#4f8cff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  instructionText: {
+    color: '#ccc',
+    fontSize: 14,
+    lineHeight: 20,
   },
 });

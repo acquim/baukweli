@@ -119,7 +119,8 @@ export type SurveyFieldType =
   | 'multipoint_scan'
   | 'meter_reading'
   | 'checkbox'
-  | 'date';
+  | 'date'
+  | 'instruction';
 
 export interface ScanPoint {
   id: string;
@@ -130,6 +131,12 @@ export interface ScanPoint {
 export interface SurveyFieldOption {
   value: string;
   label: string;
+}
+
+export interface PhotoGuide {
+  title: string;
+  instructions: string[];
+  overlayType: 'corner_junction' | 'thermal_bridge' | 'wall_surface';
 }
 
 export interface SurveyField {
@@ -144,6 +151,8 @@ export interface SurveyField {
   min?: number;
   max?: number;
   unit?: string;
+  photoGuide?: PhotoGuide;
+  interactive?: boolean;
   condition?: {
     field: string;
     operator: 'eq' | 'ne' | 'gt' | 'lt' | 'in';

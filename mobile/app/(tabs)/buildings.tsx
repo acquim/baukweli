@@ -2,7 +2,7 @@
  * Buildings list screen
  */
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -16,9 +16,18 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useAppStore } from '@/store';
 import { apiClient } from '@/services/api/client';
+import { database } from '@/services/database/schema';
 import type { Building } from '@/types';
 
-function BuildingCard({ building, onPress }: { building: Building; onPress: () => void }) {
+function BuildingCard({
+  building,
+  onPress,
+  hasPendingSync,
+}: {
+  building: Building;
+  onPress: () => void;
+  hasPendingSync: boolean;
+}) {
   const getRiskColor = (score: number) => {
     if (score >= 80) return '#ff4444';
     if (score >= 50) return '#ff9f43';
@@ -29,7 +38,10 @@ function BuildingCard({ building, onPress }: { building: Building; onPress: () =
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7}>
       <View style={styles.cardHeader}>
-        <Text style={styles.erpId}>{building.erp_id}</Text>
+        <View style={styles.erpIdRow}>
+          <Text style={styles.erpId}>{building.erp_id}</Text>
+          {hasPendingSync && <View style={styles.syncDot} />}
+        </View>
         <View
           style={[
             styles.riskBadge,
@@ -53,7 +65,8 @@ function BuildingCard({ building, onPress }: { building: Building; onPress: () =
 
 export default function BuildingsScreen() {
   const router = useRouter();
-  const { buildings, setBuildings, isOnline } = useAppStore();
+  const { buildings, setBuildings, isOnline, pendingSyncCount } = useAppStore();
+  const [pendingSyncBuildingIds, setPendingSyncBuildingIds] = useState<Set<string>>(new Set());
 
   const { isLoading, refetch, isRefetching } = useQuery({
     queryKey: ['buildings'],
@@ -65,6 +78,19 @@ export default function BuildingsScreen() {
     enabled: isOnline,
   });
 
+  // Refresh pending sync buildings when pendingSyncCount changes
+  useEffect(() => {
+    const loadPendingSync = async () => {
+      try {
+        const buildingIds = await database.getBuildingsWithPendingSync();
+        setPendingSyncBuildingIds(new Set(buildingIds));
+      } catch {
+        // DB may not be initialized yet
+      }
+    };
+    loadPendingSync();
+  }, [pendingSyncCount]);
+
   const handleBuildingPress = useCallback(
     (building: Building) => {
       router.push(`/building/${building.id}`);
@@ -74,9 +100,13 @@ export default function BuildingsScreen() {
 
   const renderBuilding = useCallback(
     ({ item }: { item: Building }) => (
-      <BuildingCard building={item} onPress={() => handleBuildingPress(item)} />
+      <BuildingCard
+        building={item}
+        onPress={() => handleBuildingPress(item)}
+        hasPendingSync={pendingSyncBuildingIds.has(item.id)}
+      />
     ),
-    [handleBuildingPress]
+    [handleBuildingPress, pendingSyncBuildingIds]
   );
 
   if (isLoading && buildings.length === 0) {
@@ -154,10 +184,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 8,
   },
+  erpIdRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   erpId: {
     color: '#fff',
     fontSize: 18,
     fontWeight: 'bold',
+  },
+  syncDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#ff9f43',
   },
   riskBadge: {
     paddingHorizontal: 10,

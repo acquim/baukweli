@@ -129,11 +129,6 @@ export default function InspectionScreen() {
           formData.append('metadata', JSON.stringify(surveyData));
           if (surveyData.notes) formData.append('notes', surveyData.notes as string);
 
-          // Would add photos here in production
-          // photos.forEach((photo, i) => {
-          //   formData.append('photos', { uri: photo.uri, name: photo.filename, type: photo.type });
-          // });
-
           await apiClient.createInspection(formData);
 
           // Mark as synced
@@ -180,62 +175,64 @@ export default function InspectionScreen() {
   }
 
   return (
-    <ScrollView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.categoryBadge}>
-          <Text style={styles.categoryText}>{ticket.category}</Text>
-        </View>
-        <Text style={styles.ticketDescription} numberOfLines={2}>
-          {ticket.description_clean}
-        </Text>
-        {ticket.unit_id && (
-          <Text style={styles.unitInfo}>Unit: {ticket.unit_id}</Text>
-        )}
-      </View>
-
-      {/* Offline indicator */}
-      {!isOnline && (
-        <View style={styles.offlineBanner}>
-          <Text style={styles.offlineText}>
-            📵 Offline - inspection will be saved locally
-          </Text>
-        </View>
-      )}
-
-      {/* Survey Form */}
-      {manifest ? (
-        <SurveyEngine
-          manifest={manifest}
-          data={surveyData}
-          onDataChange={handleDataChange}
-          onPhotoAdded={handlePhotoAdded}
-        />
-      ) : (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>General Inspection</Text>
-          <Text style={styles.noManifestText}>
-            No specific survey for this category. Please take photos and add notes.
-          </Text>
-        </View>
-      )}
-
-      {/* Photos Summary */}
-      {photos.length > 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Photos ({photos.length})</Text>
-          <View style={styles.photosGrid}>
-            {photos.map((photo, index) => (
-              <View key={index} style={styles.photoThumb}>
-                <Text style={styles.photoThumbText}>📷</Text>
-              </View>
-            ))}
+    <View style={styles.outerContainer}>
+      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+        {/* Header */}
+        <View style={styles.header}>
+          <View style={styles.categoryBadge}>
+            <Text style={styles.categoryText}>{ticket.category}</Text>
           </View>
+          <Text style={styles.ticketDescription} numberOfLines={2}>
+            {ticket.description_clean}
+          </Text>
+          {ticket.unit_id && (
+            <Text style={styles.unitInfo}>Unit: {ticket.unit_id}</Text>
+          )}
         </View>
-      )}
 
-      {/* Submit Button */}
-      <View style={styles.submitContainer}>
+        {/* Offline indicator */}
+        {!isOnline && (
+          <View style={styles.offlineBanner}>
+            <Text style={styles.offlineText}>
+              📵 Offline - inspection will be saved locally
+            </Text>
+          </View>
+        )}
+
+        {/* Survey Form */}
+        {manifest ? (
+          <SurveyEngine
+            manifest={manifest}
+            data={surveyData}
+            onDataChange={handleDataChange}
+            onPhotoAdded={handlePhotoAdded}
+          />
+        ) : (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>General Inspection</Text>
+            <Text style={styles.noManifestText}>
+              No specific survey for this category. Please take photos and add notes.
+            </Text>
+          </View>
+        )}
+
+        {/* Photos Summary */}
+        {photos.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Photos ({photos.length})</Text>
+            <View style={styles.photosGrid}>
+              {photos.map((photo, index) => (
+                <View key={index} style={styles.photoThumb}>
+                  <Text style={styles.photoThumbText}>📷</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+      </ScrollView>
+
+      {/* Pinned Submit Button */}
+      <View style={styles.bottomBar}>
         <TouchableOpacity
           style={[styles.submitButton, isSubmitting && styles.submitButtonDisabled]}
           onPress={handleSubmit}
@@ -248,14 +245,20 @@ export default function InspectionScreen() {
           )}
         </TouchableOpacity>
       </View>
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  outerContainer: {
     flex: 1,
     backgroundColor: '#0f0f1e',
+  },
+  container: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingBottom: 100,
   },
   centerContainer: {
     flex: 1,
@@ -337,15 +340,25 @@ const styles = StyleSheet.create({
   photoThumbText: {
     fontSize: 24,
   },
-  submitContainer: {
+  bottomBar: {
     padding: 16,
     paddingBottom: 32,
+    borderTopWidth: 1,
+    borderTopColor: '#2a2a4e',
+    backgroundColor: '#0f0f1e',
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
   },
   submitButton: {
     backgroundColor: '#4ade80',
     padding: 18,
     borderRadius: 12,
     alignItems: 'center',
+    minHeight: 56,
+    justifyContent: 'center',
   },
   submitButtonDisabled: {
     opacity: 0.6,

@@ -6,7 +6,7 @@ import type { SurveyManifest } from '@/types';
 
 export const mepPlumbingManifest: SurveyManifest = {
   category: 'MEP_PLUMBING',
-  version: '1.0.0',
+  version: '1.1.0',
   sections: [
     {
       id: 'issue_type',
@@ -46,39 +46,99 @@ export const mepPlumbingManifest: SurveyManifest = {
       description: 'Check meter when all fixtures are off to detect hidden leaks',
       fields: [
         {
+          id: 'meter_prep_instruction',
+          type: 'instruction',
+          label: 'Ensure ALL taps, fixtures, and appliances are closed before starting the meter test. This includes kitchen, bathroom, washing machine, and dishwasher connections.',
+          required: false,
+        },
+        {
+          id: 'taps_confirmed_closed',
+          type: 'checkbox',
+          label: 'All taps, fixtures, and appliances confirmed closed',
+          required: true,
+        },
+        {
           id: 'meter_reading_before',
           type: 'meter_reading',
           label: 'Initial Meter Reading',
           required: true,
           unit: 'm³',
-        },
-        {
-          id: 'wait_5_minutes',
-          type: 'checkbox',
-          label: 'Waited 5 minutes with all water off',
-          required: true,
-        },
-        {
-          id: 'meter_reading_after',
-          type: 'number',
-          label: 'Meter Reading After 5 Minutes',
-          required: true,
-          unit: 'm³',
           condition: {
-            field: 'wait_5_minutes',
+            field: 'taps_confirmed_closed',
             operator: 'eq',
             value: true,
           },
         },
         {
-          id: 'meter_movement_detected',
-          type: 'checkbox',
-          label: 'Meter showed movement (hidden leak suspected)',
-          required: false,
+          id: 'meter_photo_before',
+          type: 'photo',
+          label: 'Photo of Meter (Before Wait)',
+          required: true,
           condition: {
-            field: 'wait_5_minutes',
+            field: 'taps_confirmed_closed',
             operator: 'eq',
             value: true,
+          },
+        },
+        {
+          id: 'wait_confirmed',
+          type: 'checkbox',
+          label: 'Waited 60 seconds with all water off',
+          required: true,
+          condition: {
+            field: 'taps_confirmed_closed',
+            operator: 'eq',
+            value: true,
+          },
+        },
+        {
+          id: 'meter_reading_after',
+          type: 'number',
+          label: 'Meter Reading After Wait',
+          required: true,
+          unit: 'm³',
+          condition: {
+            field: 'wait_confirmed',
+            operator: 'eq',
+            value: true,
+          },
+        },
+        {
+          id: 'meter_photo_after',
+          type: 'photo',
+          label: 'Photo of Meter (After Wait)',
+          required: true,
+          condition: {
+            field: 'wait_confirmed',
+            operator: 'eq',
+            value: true,
+          },
+        },
+        {
+          id: 'dial_moved',
+          type: 'select',
+          label: 'Did the meter dial move?',
+          required: true,
+          options: [
+            { value: 'no', label: 'No' },
+            { value: 'yes', label: 'Yes (hidden leak suspected)' },
+            { value: 'uncertain', label: 'Uncertain' },
+          ],
+          condition: {
+            field: 'wait_confirmed',
+            operator: 'eq',
+            value: true,
+          },
+        },
+        {
+          id: 'escalation_requested',
+          type: 'checkbox',
+          label: 'Request escalation to plumbing specialist',
+          required: false,
+          condition: {
+            field: 'dial_moved',
+            operator: 'eq',
+            value: 'yes',
           },
         },
       ],

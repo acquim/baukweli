@@ -403,6 +403,18 @@ export class DatabaseHelper {
     return db.getAllAsync('SELECT * FROM local_photos WHERE uploaded = 0');
   }
 
+  async getBuildingsWithPendingSync(): Promise<string[]> {
+    const db = this.getDb();
+    const rows = await db.getAllAsync<{ building_id: string }>(
+      `SELECT DISTINCT t.building_id
+       FROM sync_queue sq
+       JOIN inspections i ON sq.id = i.id
+       JOIN tickets t ON i.ticket_id = t.id
+       WHERE sq.status IN ('pending', 'failed')`
+    );
+    return rows.map((r) => r.building_id);
+  }
+
   // Clear all data (for testing/logout)
   async clearAll(): Promise<void> {
     const db = this.getDb();

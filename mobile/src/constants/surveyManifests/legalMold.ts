@@ -19,6 +19,7 @@ export const legalMoldManifest: SurveyManifest = {
           label: 'Moisture Readings',
           required: true,
           mandatory: true,
+          interactive: true,
           scanPoints: [
             { id: 'p1', label: 'Window area', unit: '%' },
             { id: 'p2', label: 'Ceiling corner', unit: '%' },
@@ -62,6 +63,16 @@ export const legalMoldManifest: SurveyManifest = {
           type: 'photo',
           label: 'Photos of Mold Growth',
           required: true,
+          photoGuide: {
+            title: 'Mold Photo Guide',
+            instructions: [
+              'Position camera 30-50cm from the affected wall surface',
+              'Include the corner junction where two walls meet if visible',
+              'Ensure the entire mold patch is in frame with some surrounding context',
+              'Use flash if lighting is poor — avoid shadows on the mold area',
+            ],
+            overlayType: 'wall_surface',
+          },
         },
       ],
     },
@@ -87,6 +98,16 @@ export const legalMoldManifest: SurveyManifest = {
           type: 'photo',
           label: 'Window Seal Photos',
           required: true,
+          photoGuide: {
+            title: 'Window Seal Photo Guide',
+            instructions: [
+              'Focus on the seal between window frame and wall',
+              'Capture any gaps, cracks, or discoloration at the thermal bridge point',
+              'Include a close-up of the worst section of seal damage',
+              'Photograph from the interior side of the window',
+            ],
+            overlayType: 'thermal_bridge',
+          },
         },
         {
           id: 'ventilation_present',
