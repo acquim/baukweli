@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { VendorTable } from './VendorTable';
 import type { VendorAccountability } from '@/types/api';
 
@@ -11,6 +12,7 @@ const mockVendors: VendorAccountability[] = [
     total_tickets: 5,
     ghost_count: 4,
     ghost_rate_pct: 80,
+    estimated_ghost_cost: 3500,
     categories: [
       { category: 'LEGAL_MOLD', count: 5 },
     ],
@@ -21,6 +23,7 @@ const mockVendors: VendorAccountability[] = [
     total_tickets: 6,
     ghost_count: 1,
     ghost_rate_pct: 16.7,
+    estimated_ghost_cost: null,
     categories: [
       { category: 'MEP_PLUMBING', count: 4 },
       { category: 'MEP_HEATING', count: 2 },
@@ -28,55 +31,57 @@ const mockVendors: VendorAccountability[] = [
   },
 ];
 
+function renderTable(vendors = mockVendors, onVendorClick = vi.fn()) {
+  return render(
+    <MemoryRouter>
+      <VendorTable vendors={vendors} onVendorClick={onVendorClick} />
+    </MemoryRouter>,
+  );
+}
+
 describe('VendorTable', () => {
   it('renders vendor names', () => {
-    render(<VendorTable vendors={mockVendors} />);
+    renderTable();
 
     expect(screen.getByText('SchimmelEx Sanierung')).toBeInTheDocument();
     expect(screen.getByText('Rohrfrei GmbH')).toBeInTheDocument();
   });
 
   it('renders ticket counts', () => {
-    render(<VendorTable vendors={mockVendors} />);
+    renderTable();
 
     expect(screen.getByText('5')).toBeInTheDocument();
     expect(screen.getByText('6')).toBeInTheDocument();
   });
 
-  it('renders ghost counts', () => {
-    render(<VendorTable vendors={mockVendors} />);
-
-    expect(screen.getByText('4')).toBeInTheDocument();
-    expect(screen.getByText('1')).toBeInTheDocument();
-  });
-
   it('renders ghost rate percentages', () => {
-    render(<VendorTable vendors={mockVendors} />);
+    renderTable();
 
     expect(screen.getByText('80%')).toBeInTheDocument();
     expect(screen.getByText('16.7%')).toBeInTheDocument();
   });
 
   it('renders category breakdowns', () => {
-    render(<VendorTable vendors={mockVendors} />);
+    renderTable();
 
     expect(screen.getByText('LEGAL MOLD (5)')).toBeInTheDocument();
     expect(screen.getByText('MEP PLUMBING (4)')).toBeInTheDocument();
     expect(screen.getByText('MEP HEATING (2)')).toBeInTheDocument();
   });
 
-  it('renders table headers', () => {
-    render(<VendorTable vendors={mockVendors} />);
+  it('renders table headers including Est. Leakage', () => {
+    renderTable();
 
     expect(screen.getByText('Vendor')).toBeInTheDocument();
     expect(screen.getByText('Total Tickets')).toBeInTheDocument();
     expect(screen.getByText('Ghost')).toBeInTheDocument();
     expect(screen.getByText('Ghost Rate')).toBeInTheDocument();
+    expect(screen.getByText('Est. Leakage')).toBeInTheDocument();
     expect(screen.getByText('Categories')).toBeInTheDocument();
   });
 
   it('defaults to sorting by ghost rate desc (SchimmelEx first)', () => {
-    render(<VendorTable vendors={mockVendors} />);
+    renderTable();
 
     const rows = screen.getAllByRole('row');
     // row[0] is header, row[1] is first data row
@@ -86,7 +91,7 @@ describe('VendorTable', () => {
 
   it('toggles sort direction when clicking same column', async () => {
     const user = userEvent.setup();
-    render(<VendorTable vendors={mockVendors} />);
+    renderTable();
 
     // Click Ghost Rate header to toggle to ascending
     await user.click(screen.getByText('Ghost Rate'));
@@ -99,7 +104,7 @@ describe('VendorTable', () => {
 
   it('changes sort column when clicking different header', async () => {
     const user = userEvent.setup();
-    render(<VendorTable vendors={mockVendors} />);
+    renderTable();
 
     // Click "Total Tickets" to sort by tickets desc
     await user.click(screen.getByText('Total Tickets'));
@@ -111,10 +116,49 @@ describe('VendorTable', () => {
   });
 
   it('renders empty table without crashing', () => {
-    render(<VendorTable vendors={[]} />);
+    renderTable([]);
 
     expect(screen.getByText('Vendor')).toBeInTheDocument();
     // Only the header row
     expect(screen.getAllByRole('row')).toHaveLength(1);
+  });
+
+  it('renders risk badges', () => {
+    renderTable();
+
+    const badges = screen.getAllByTestId('risk-badge');
+    expect(badges).toHaveLength(2);
+    // SchimmelEx (80%) → High, Rohrfrei (16.7%) → Low
+    expect(badges[0]).toHaveTextContent('High');
+    expect(badges[1]).toHaveTextContent('Low');
+  });
+
+  it('renders Est. Leakage column with formatted values', () => {
+    renderTable();
+
+    // SchimmelEx has estimated_ghost_cost 3500 → should show euro value
+    expect(screen.getByText(/3.500/)).toBeInTheDocument();
+    // Rohrfrei has null → should show em dash
+    expect(screen.getByText('\u2014')).toBeInTheDocument();
+  });
+
+  it('ghost count is a link to liability page', () => {
+    renderTable();
+
+    // Ghost count "4" for SchimmelEx should be a link
+    const ghostLink = screen.getByRole('link', { name: '4' });
+    expect(ghostLink).toHaveAttribute('href', '/liability?vendor_id=v-1');
+  });
+
+  it('calls onVendorClick when row is clicked', async () => {
+    const onVendorClick = vi.fn();
+    const user = userEvent.setup();
+    renderTable(mockVendors, onVendorClick);
+
+    // Click the first data row
+    const rows = screen.getAllByRole('row');
+    await user.click(rows[1]);
+
+    expect(onVendorClick).toHaveBeenCalledWith('v-1');
   });
 });

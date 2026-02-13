@@ -1,9 +1,10 @@
 """Dashboard-related Pydantic schemas."""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # --- Summary ---
@@ -18,6 +19,7 @@ class StatusBreakdown(BaseModel):
 class CategoryBreakdown(BaseModel):
     category: str
     count: int
+    ghost_count: int = 0
 
 
 class DashboardSummaryResponse(BaseModel):
@@ -43,10 +45,24 @@ class MapBuilding(BaseModel):
     open_ticket_count: int
     ghost_ticket_count: int
     top_category: str | None
+    last_inspection_date: datetime | None = None
 
 
 class DashboardMapResponse(BaseModel):
     buildings: list[MapBuilding]
+
+
+# --- Risk Trend ---
+
+class RiskTrendPoint(BaseModel):
+    month: str
+    new_tickets: int
+    ghost_tickets: int
+    avg_risk: float
+
+
+class RiskTrendResponse(BaseModel):
+    trend: list[RiskTrendPoint]
 
 
 # --- Liability Shield ---
@@ -86,11 +102,36 @@ class VendorAccountability(BaseModel):
     total_tickets: int
     ghost_count: int
     ghost_rate_pct: float
+    estimated_ghost_cost: float | None = None
     categories: list[VendorCategoryBreakdown]
 
 
 class VendorAccountabilityResponse(BaseModel):
     vendors: list[VendorAccountability]
+    portfolio_avg_ghost_rate: float = 0.0
+
+
+# --- Vendor Deep-Dive ---
+
+class AlternativeVendor(BaseModel):
+    vendor_id: UUID
+    vendor_name: str
+    ghost_rate_pct: float
+    shared_categories: list[str]
+    total_tickets_in_categories: int
+
+
+class VendorDeepDiveResponse(BaseModel):
+    vendor_id: UUID
+    vendor_name: str
+    total_tickets: int
+    ghost_count: int
+    ghost_rate_pct: float
+    estimated_ghost_cost: float | None
+    avg_recurrence_gap_days: float | None
+    categories: list[VendorCategoryBreakdown]
+    category_strengths: list[VendorCategoryBreakdown]
+    alternative_vendors: list[AlternativeVendor]
 
 
 # --- Vendor CRUD ---
@@ -116,3 +157,68 @@ class VendorResponse(BaseModel):
 
 class VendorListResponse(BaseModel):
     vendors: list[VendorResponse]
+
+
+# --- Ticket Evidence Detail ---
+
+class InspectionEvidence(BaseModel):
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    id: UUID
+    inspector_id: UUID | None
+    metadata: dict[str, Any] | None = Field(default=None, alias="metadata_")
+    photo_urls: list[str] | None
+    notes: str | None
+    created_at: datetime
+
+
+class GhostTimelineEntry(BaseModel):
+    ticket_id: UUID
+    description: str
+    category: str
+    status: str
+    ticket_created_at: datetime
+    vendor_name: str | None
+    has_inspection: bool
+    inspection_notes: str | None
+    inspection_date: datetime | None
+    nlp_keywords: list[str]
+
+
+class VendorInfo(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    contact_email: str | None
+    phone: str | None
+    specializations: list[str] | None
+
+
+class EvidenceReadiness(BaseModel):
+    has_inspection: bool
+    has_moisture_reading: bool
+    has_photos: bool
+    has_tenant_statement: bool
+    completion_pct: float
+    level: str  # "green", "yellow", "red"
+
+
+class TicketEvidenceResponse(BaseModel):
+    ticket_id: UUID
+    description: str
+    category: str
+    status: str
+    is_ghost: bool
+    human_flagged: bool
+    unit_id: str | None
+    ticket_created_at: datetime
+    building_id: UUID
+    building_erp_id: str
+    building_address: str
+    floor_count: int
+    units_per_floor: int
+    inspections: list[InspectionEvidence]
+    ghost_timeline: list[GhostTimelineEntry]
+    evidence_readiness: EvidenceReadiness
+    vendor: VendorInfo | None

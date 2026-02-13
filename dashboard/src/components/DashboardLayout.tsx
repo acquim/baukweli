@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { LayoutDashboard, Shield, Users, Building2 } from 'lucide-react';
+import { LayoutDashboard, Shield, Users, Building2, Menu, X } from 'lucide-react';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Overview' },
@@ -8,14 +9,48 @@ const navItems = [
 ];
 
 export function DashboardLayout() {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   return (
     <div className="flex h-screen overflow-hidden">
+      {/* Mobile backdrop */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 md:hidden"
+          style={{
+            backgroundColor: 'rgba(0, 0, 0, 0.6)',
+            animation: 'fadeInBackdrop 0.2s ease-out',
+          }}
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
-      <aside className="w-64 flex-shrink-0 flex flex-col border-r"
-        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}>
-        <div className="flex items-center gap-3 px-6 py-5 border-b" style={{ borderColor: 'var(--border)' }}>
-          <Building2 size={24} style={{ color: 'var(--accent)' }} />
-          <span className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>HMI Dashboard</span>
+      <aside
+        className={`
+          fixed inset-y-0 left-0 z-50 w-64 flex-shrink-0 flex flex-col border-r
+          transform transition-transform duration-300 ease-out
+          md:relative md:translate-x-0
+          ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
+        `}
+        style={{
+          backgroundColor: 'var(--bg-card)',
+          borderColor: 'var(--border)',
+          animation: sidebarOpen ? 'slideIn 0.3s ease-out' : undefined,
+        }}
+      >
+        <div className="flex items-center justify-between px-6 py-5 border-b" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-center gap-3">
+            <Building2 size={24} style={{ color: 'var(--accent)' }} />
+            <span className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>HMI Dashboard</span>
+          </div>
+          <button
+            className="md:hidden p-1 rounded-lg cursor-pointer"
+            style={{ color: 'var(--text-muted)' }}
+            onClick={() => setSidebarOpen(false)}
+          >
+            <X size={20} />
+          </button>
         </div>
         <nav className="flex-1 px-3 py-4 space-y-1">
           {navItems.map(({ to, icon: Icon, label }) => (
@@ -28,6 +63,7 @@ export function DashboardLayout() {
                   isActive ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]'
                 }`
               }
+              onClick={() => setSidebarOpen(false)}
             >
               <Icon size={18} />
               {label}
@@ -39,10 +75,31 @@ export function DashboardLayout() {
         </div>
       </aside>
 
-      {/* Main content */}
-      <main className="flex-1 overflow-y-auto p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
-        <Outlet />
-      </main>
+      {/* Main content area */}
+      <div className="flex-1 flex flex-col overflow-hidden">
+        {/* Mobile header */}
+        <header
+          className="md:hidden flex items-center gap-3 px-4 py-3 border-b"
+          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
+        >
+          <button
+            className="p-1.5 rounded-lg cursor-pointer"
+            style={{ color: 'var(--text-primary)' }}
+            onClick={() => setSidebarOpen(true)}
+          >
+            <Menu size={22} />
+          </button>
+          <div className="flex items-center gap-2">
+            <Building2 size={18} style={{ color: 'var(--accent)' }} />
+            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>HMI Dashboard</span>
+          </div>
+        </header>
+
+        {/* Page content */}
+        <main className="flex-1 overflow-y-auto p-4 md:p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }

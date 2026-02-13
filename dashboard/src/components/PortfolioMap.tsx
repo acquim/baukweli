@@ -1,18 +1,41 @@
 import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet';
 import type { MapBuilding } from '@/types/api';
-import { getRiskColor, formatCategory } from '@/lib/utils';
+import { getRiskColor, formatCategory, formatTimeAgo } from '@/lib/utils';
+
+export type ActiveFilter = 'buildings' | 'open_tickets' | 'ghost_tickets' | 'avg_risk' | null;
 
 interface PortfolioMapProps {
   buildings: MapBuilding[];
+  activeFilter?: ActiveFilter;
 }
 
-export function PortfolioMap({ buildings }: PortfolioMapProps) {
+export function PortfolioMap({ buildings, activeFilter }: PortfolioMapProps) {
   const validBuildings = buildings.filter((b) => b.latitude != null && b.longitude != null);
+
+  function getMarkerOpacity(b: MapBuilding): number {
+    if (activeFilter === 'buildings') {
+      return b.risk_score > 70 ? 0.8 : 0.12;
+    }
+    if (activeFilter === 'ghost_tickets') {
+      return b.ghost_ticket_count > 0 ? 0.8 : 0.12;
+    }
+    return 0.7;
+  }
+
+  function getMarkerClassName(b: MapBuilding): string | undefined {
+    if (activeFilter === 'ghost_tickets' && b.ghost_ticket_count > 0) {
+      return 'ghost-marker';
+    }
+    return undefined;
+  }
 
   return (
     <div
-      className="rounded-xl border overflow-hidden"
-      style={{ borderColor: 'var(--border)', height: 420 }}
+      className="rounded-xl border overflow-hidden h-[300px] md:h-[420px]"
+      style={{
+        borderColor: 'var(--border)',
+        animation: 'fadeIn 0.5s ease-out 0.2s both',
+      }}
     >
       <MapContainer
         center={[52.52, 13.405]}
@@ -32,21 +55,41 @@ export function PortfolioMap({ buildings }: PortfolioMapProps) {
             pathOptions={{
               color: getRiskColor(b.risk_score),
               fillColor: getRiskColor(b.risk_score),
-              fillOpacity: 0.7,
+              fillOpacity: getMarkerOpacity(b),
               weight: 2,
+              className: getMarkerClassName(b),
             }}
           >
             <Popup>
-              <div style={{ color: '#1a1a2e', minWidth: 180 }}>
+              <div style={{ color: '#1a1a2e', minWidth: 200 }}>
                 <strong>{b.erp_id}</strong>
                 <br />
                 <span style={{ fontSize: 12 }}>{b.address}</span>
+
+                {b.ghost_ticket_count > 0 && (
+                  <div style={{
+                    marginTop: 4,
+                    padding: '2px 6px',
+                    borderRadius: 4,
+                    backgroundColor: '#fef2f2',
+                    color: '#dc2626',
+                    fontSize: 10,
+                    fontWeight: 600,
+                    display: 'inline-block',
+                  }}>
+                    Recurring Issues
+                  </div>
+                )}
+
                 <hr style={{ margin: '6px 0', borderColor: '#ccc' }} />
                 <div style={{ fontSize: 12 }}>
                   Risk: <strong>{b.risk_score}</strong><br />
                   Open tickets: <strong>{b.open_ticket_count}</strong><br />
                   Ghost tickets: <strong>{b.ghost_ticket_count}</strong><br />
-                  {b.top_category && <>Top issue: <strong>{formatCategory(b.top_category)}</strong></>}
+                  {b.top_category && <>Top issue: <strong>{formatCategory(b.top_category)}</strong><br /></>}
+                  <span style={{ color: '#666', fontStyle: 'italic' }}>
+                    Last inspected: {formatTimeAgo(b.last_inspection_date)}
+                  </span>
                 </div>
               </div>
             </Popup>

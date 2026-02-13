@@ -6,13 +6,24 @@ interface KpiCardProps {
   subtitle?: string;
   icon: LucideIcon;
   accentColor?: string;
+  animationDelay?: string;
+  isActive?: boolean;
+  onClick?: () => void;
 }
 
-export function KpiCard({ title, value, subtitle, icon: Icon, accentColor = 'var(--accent)' }: KpiCardProps) {
+export function KpiCard({ title, value, subtitle, icon: Icon, accentColor = 'var(--accent)', animationDelay = '0ms', isActive, onClick }: KpiCardProps) {
   return (
     <div
-      className="rounded-xl p-5 border transition-colors"
-      style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
+      className={`rounded-xl p-5 border transition-all duration-200 ${onClick ? 'cursor-pointer' : ''}`}
+      style={{
+        backgroundColor: isActive
+          ? `color-mix(in srgb, ${accentColor} 8%, var(--bg-card))`
+          : 'var(--bg-card)',
+        borderColor: isActive ? accentColor : 'var(--border)',
+        borderLeftWidth: isActive ? 3 : 1,
+        animation: `scaleIn 0.4s ease-out ${animationDelay} both`,
+      }}
+      onClick={onClick}
     >
       <div className="flex items-start justify-between">
         <div>

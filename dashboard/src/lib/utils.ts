@@ -21,3 +21,37 @@ export function getGhostRateColor(rate: number): string {
 export function formatCategory(cat: string): string {
   return cat.replace(/_/g, ' ').replace(/^(MEP|LEGAL|SAFETY|STRUCTURAL)\s/, '$1 ');
 }
+
+export const STATUS_COLORS: Record<string, string> = {
+  detected: '#4f8cff',
+  assigned: '#fbbf24',
+  inspected: '#a78bfa',
+  resolved: '#34d399',
+};
+
+export const CATEGORY_COLORS = ['#4f8cff', '#f87171', '#fbbf24', '#34d399', '#a78bfa', '#fb923c', '#67e8f9', '#f472b6'];
+
+export function getVendorRiskLevel(ghostRate: number): { label: string; color: string; bgColor: string } {
+  if (ghostRate > 50) return { label: 'High', color: '#f87171', bgColor: 'rgba(248,113,113,0.15)' };
+  if (ghostRate > 20) return { label: 'Med', color: '#fbbf24', bgColor: 'rgba(251,191,36,0.15)' };
+  return { label: 'Low', color: '#34d399', bgColor: 'rgba(52,211,153,0.15)' };
+}
+
+export function formatCurrency(value: number | null): string {
+  if (value == null) return '\u2014';
+  return `\u20AC${value.toLocaleString('de-DE')}`;
+}
+
+export function formatTimeAgo(isoDate: string | null): string {
+  if (!isoDate) return 'No inspections yet';
+  const date = new Date(isoDate);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return '1 day ago';
+  if (diffDays < 30) return `${diffDays} days ago`;
+  const diffMonths = Math.floor(diffDays / 30);
+  if (diffMonths === 1) return '1 month ago';
+  return `${diffMonths} months ago`;
+}

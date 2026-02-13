@@ -1,66 +1,130 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Building2, Ticket, Ghost, AlertTriangle } from 'lucide-react';
+import { Building2, Ticket, Ghost, AlertTriangle, Shield } from 'lucide-react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { api } from '@/lib/api';
 import { KpiCard } from '@/components/KpiCard';
-import { PortfolioMap } from '@/components/PortfolioMap';
-import { formatCategory } from '@/lib/utils';
+import { PortfolioMap, type ActiveFilter } from '@/components/PortfolioMap';
+import { ErrorFallback } from '@/components/ErrorFallback';
+import { AlertsFeed } from '@/components/AlertsFeed';
+import { RiskTrendOverlay } from '@/components/RiskTrendOverlay';
+import { KpiCardSkeleton, MapSkeleton, ChartSkeleton } from '@/components/Skeleton';
+import { formatCategory, STATUS_COLORS, CATEGORY_COLORS } from '@/lib/utils';
 
-const STATUS_COLORS: Record<string, string> = {
-  detected: '#4f8cff',
-  assigned: '#fbbf24',
-  inspected: '#a78bfa',
-  resolved: '#34d399',
-};
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div>
+        <div className="h-7 w-48 rounded" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
+        <div className="h-4 w-72 rounded mt-2" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((i) => <KpiCardSkeleton key={i} />)}
+      </div>
+      <MapSkeleton />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <ChartSkeleton />
+        <ChartSkeleton />
+      </div>
+    </div>
+  );
+}
 
-const CATEGORY_COLORS = ['#4f8cff', '#f87171', '#fbbf24', '#34d399', '#a78bfa', '#fb923c', '#67e8f9', '#f472b6'];
+/** Custom Y-axis tick that highlights LEGAL_MOLD with a shield indicator */
+function CategoryTick({ x, y, payload }: { x: number; y: number; payload: { value: string } }) {
+  const isLegalMold = payload.value === 'LEGAL MOLD';
+  return (
+    <text
+      x={x}
+      y={y}
+      dy={4}
+      textAnchor="end"
+      fill={isLegalMold ? 'var(--danger)' : 'var(--text-secondary)'}
+      fontSize={11}
+      fontWeight={isLegalMold ? 700 : 400}
+    >
+      {isLegalMold ? `\u{1F6E1} ${payload.value}` : payload.value}
+    </text>
+  );
+}
 
 export function DashboardPage() {
-  const { data: summary, isLoading: summaryLoading } = useQuery({
+  const [activeFilter, setActiveFilter] = useState<ActiveFilter>(null);
+
+  const { data: summary, isLoading: summaryLoading, isError: summaryError, refetch: refetchSummary } = useQuery({
     queryKey: ['dashboard-summary'],
     queryFn: api.getSummary,
   });
 
-  const { data: mapData, isLoading: mapLoading } = useQuery({
+  const { data: mapData, isLoading: mapLoading, isError: mapError, refetch: refetchMap } = useQuery({
     queryKey: ['dashboard-map'],
     queryFn: api.getMap,
   });
 
+  const handleFilterClick = (filter: ActiveFilter) => {
+    setActiveFilter((prev) => (prev === filter ? null : filter));
+  };
+
   if (summaryLoading || mapLoading) {
+    return <DashboardSkeleton />;
+  }
+
+  if (summaryError || mapError) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading dashboard...</div>
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>Portfolio Overview</h1>
+        </div>
+        <ErrorFallback
+          message="Could not load dashboard data. Please check your connection and try again."
+          onRetry={() => { refetchSummary(); refetchMap(); }}
+        />
       </div>
     );
   }
 
   if (!summary || !mapData) return null;
 
+  // Pie chart data
   const statusData = Object.entries(summary.tickets_by_status)
     .filter(([, v]) => v > 0)
     .map(([key, value]) => ({ name: key, value }));
 
+  // Category bar chart data (with ghost split for hatching)
   const categoryData = summary.tickets_by_category.map((c) => ({
     name: formatCategory(c.category),
-    count: c.count,
+    normalCount: c.count - c.ghost_count,
+    ghostCount: c.ghost_count,
+    total: c.count,
   }));
+
+  // Status bar chart data (for when Open Tickets filter is active)
+  const statusBarData = Object.entries(summary.tickets_by_status)
+    .filter(([, v]) => v > 0)
+    .map(([key, value]) => ({ name: key, count: value }));
 
   return (
     <div className="space-y-6">
-      <div>
+      <div style={{ animation: 'fadeIn 0.3s ease-out both' }}>
         <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>Portfolio Overview</h1>
         <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
           Real-time property maintenance command center
+          {activeFilter && (
+            <span style={{ color: 'var(--accent)' }}> — filtered</span>
+          )}
         </p>
       </div>
 
-      {/* KPI Cards */}
+      {/* KPI Cards — click to filter */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title="Buildings"
           value={summary.total_buildings}
           subtitle={`${summary.high_risk_building_count} high risk`}
           icon={Building2}
+          animationDelay="0ms"
+          isActive={activeFilter === 'buildings'}
+          onClick={() => handleFilterClick('buildings')}
         />
         <KpiCard
           title="Open Tickets"
@@ -68,6 +132,9 @@ export function DashboardPage() {
           subtitle={`of ${summary.total_tickets} total`}
           icon={Ticket}
           accentColor="var(--warning)"
+          animationDelay="60ms"
+          isActive={activeFilter === 'open_tickets'}
+          onClick={() => handleFilterClick('open_tickets')}
         />
         <KpiCard
           title="Ghost Tickets"
@@ -75,6 +142,9 @@ export function DashboardPage() {
           subtitle="Recurring issues"
           icon={Ghost}
           accentColor="var(--danger)"
+          animationDelay="120ms"
+          isActive={activeFilter === 'ghost_tickets'}
+          onClick={() => handleFilterClick('ghost_tickets')}
         />
         <KpiCard
           title="Avg Risk Score"
@@ -82,17 +152,24 @@ export function DashboardPage() {
           subtitle="Across portfolio"
           icon={AlertTriangle}
           accentColor={summary.avg_risk_score > 60 ? 'var(--danger)' : summary.avg_risk_score > 40 ? 'var(--warning)' : 'var(--success)'}
+          animationDelay="180ms"
+          isActive={activeFilter === 'avg_risk'}
+          onClick={() => handleFilterClick('avg_risk')}
         />
       </div>
 
       {/* Map */}
-      <div>
-        <h2 className="text-lg font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>Portfolio Map</h2>
-        <PortfolioMap buildings={mapData.buildings} />
+      <div style={{ animation: 'fadeIn 0.5s ease-out 0.2s both' }}>
+        <h2 className="text-lg font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>
+          Portfolio Map
+          {activeFilter === 'buildings' && <span className="text-sm font-normal ml-2" style={{ color: 'var(--text-muted)' }}>showing high-risk only</span>}
+          {activeFilter === 'ghost_tickets' && <span className="text-sm font-normal ml-2" style={{ color: 'var(--text-muted)' }}>highlighting ghost buildings</span>}
+        </h2>
+        <PortfolioMap buildings={mapData.buildings} activeFilter={activeFilter} />
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6" style={{ animation: 'fadeIn 0.5s ease-out 0.4s both' }}>
         {/* Status Pie Chart */}
         <div className="rounded-xl border p-5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-medium mb-4" style={{ color: 'var(--text-secondary)' }}>Tickets by Status</h3>
@@ -121,30 +198,81 @@ export function DashboardPage() {
           </ResponsiveContainer>
         </div>
 
-        {/* Category Bar Chart */}
+        {/* Category Bar Chart OR Status Bar Chart */}
         <div className="rounded-xl border p-5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}>
-          <h3 className="text-sm font-medium mb-4" style={{ color: 'var(--text-secondary)' }}>Tickets by Category</h3>
-          <ResponsiveContainer width="100%" height={250}>
-            <BarChart data={categoryData} layout="vertical" margin={{ left: 20 }}>
-              <XAxis type="number" tick={{ fill: 'var(--text-muted)', fontSize: 12 }} />
-              <YAxis
-                dataKey="name"
-                type="category"
-                width={130}
-                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-              />
-              <Tooltip
-                contentStyle={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-primary)' }}
-              />
-              <Bar dataKey="count" radius={[0, 4, 4, 0]}>
-                {categoryData.map((_, i) => (
-                  <Cell key={i} fill={CATEGORY_COLORS[i % CATEGORY_COLORS.length]} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+          {activeFilter === 'open_tickets' ? (
+            <>
+              <h3 className="text-sm font-medium mb-4" style={{ color: 'var(--text-secondary)' }}>Tickets by Status</h3>
+              <ResponsiveContainer width="100%" height={250}>
+                <BarChart data={statusBarData} layout="vertical" margin={{ left: 20 }}>
+                  <XAxis type="number" tick={{ fill: 'var(--text-muted)', fontSize: 12 }} />
+                  <YAxis
+                    dataKey="name"
+                    type="category"
+                    width={90}
+                    tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                  />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-primary)' }}
+                  />
+                  <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+                    {statusBarData.map((entry) => (
+                      <Cell key={entry.name} fill={STATUS_COLORS[entry.name] ?? '#4f8cff'} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </>
+          ) : (
+            <>
+              <h3 className="text-sm font-medium mb-4 flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+                Tickets by Category
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  (hatched = ghost)
+                </span>
+              </h3>
+              <ResponsiveContainer width="100%" height={250}>
+                <BarChart data={categoryData} layout="vertical" margin={{ left: 20 }}>
+                  <defs>
+                    <pattern id="ghost-hatch" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)">
+                      <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,0.4)" strokeWidth="2" />
+                    </pattern>
+                  </defs>
+                  <XAxis type="number" tick={{ fill: 'var(--text-muted)', fontSize: 12 }} />
+                  <YAxis
+                    dataKey="name"
+                    type="category"
+                    width={130}
+                    tick={(props: { x: number; y: number; payload: { value: string } }) => <CategoryTick {...props} />}
+                  />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-primary)' }}
+                    formatter={(value: number, name: string) => [value, name === 'normalCount' ? 'Normal' : 'Ghost']}
+                  />
+                  <Bar dataKey="normalCount" stackId="cat" radius={[0, 0, 0, 0]} name="normalCount">
+                    {categoryData.map((_, i) => (
+                      <Cell key={i} fill={CATEGORY_COLORS[i % CATEGORY_COLORS.length]} />
+                    ))}
+                  </Bar>
+                  <Bar dataKey="ghostCount" stackId="cat" radius={[0, 4, 4, 0]} name="ghostCount">
+                    {categoryData.map((_, i) => (
+                      <Cell key={i} fill="url(#ghost-hatch)" stroke={CATEGORY_COLORS[i % CATEGORY_COLORS.length]} strokeWidth={1} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Alerts Feed */}
+      <AlertsFeed buildings={mapData.buildings} />
+
+      {/* Risk Trend Overlay */}
+      {activeFilter === 'avg_risk' && (
+        <RiskTrendOverlay onClose={() => setActiveFilter(null)} />
+      )}
     </div>
   );
 }

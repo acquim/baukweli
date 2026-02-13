@@ -1,0 +1,173 @@
+import { useQuery } from '@tanstack/react-query';
+import { X, CheckCircle, AlertTriangle } from 'lucide-react';
+import { api } from '@/lib/api';
+import { getVendorRiskLevel, formatCurrency, formatCategory } from '@/lib/utils';
+
+interface VendorDeepDivePanelProps {
+  vendorId: string;
+  onClose: () => void;
+}
+
+export function VendorDeepDivePanel({ vendorId, onClose }: VendorDeepDivePanelProps) {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['vendor-deep-dive', vendorId],
+    queryFn: () => api.getVendorDeepDive(vendorId),
+  });
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 z-40"
+        style={{ backgroundColor: 'rgba(0,0,0,0.5)', animation: 'fadeInBackdrop 0.2s ease-out both' }}
+        onClick={onClose}
+      />
+
+      {/* Panel */}
+      <div
+        className="fixed top-0 right-0 h-full z-50 overflow-y-auto"
+        style={{
+          width: 'min(460px, 90vw)',
+          backgroundColor: 'var(--bg-primary)',
+          borderLeft: '1px solid var(--border)',
+          animation: 'slideInRight 0.3s ease-out both',
+        }}
+      >
+        {/* Header */}
+        <div
+          className="sticky top-0 z-10 flex items-center justify-between p-5 border-b"
+          style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)' }}
+        >
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+              {data?.vendor_name ?? 'Vendor Details'}
+            </h2>
+            {data && (() => {
+              const risk = getVendorRiskLevel(data.ghost_rate_pct);
+              return (
+                <span
+                  className="px-2 py-0.5 rounded text-xs font-semibold"
+                  style={{ color: risk.color, backgroundColor: risk.bgColor }}
+                >
+                  {risk.label}
+                </span>
+              );
+            })()}
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-6">
+          {isLoading && (
+            <div className="space-y-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-20 rounded-lg" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
+              ))}
+            </div>
+          )}
+
+          {isError && (
+            <div className="rounded-lg p-4 text-center" style={{ backgroundColor: 'var(--bg-card)', color: 'var(--danger)' }}>
+              Failed to load vendor details.
+            </div>
+          )}
+
+          {data && (
+            <>
+              {/* Key Metrics */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-lg p-4" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+                  <div className="text-xs font-medium mb-1" style={{ color: 'var(--text-muted)' }}>Avg Recurrence</div>
+                  <div className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                    {data.avg_recurrence_gap_days != null ? `${data.avg_recurrence_gap_days}d` : '\u2014'}
+                  </div>
+                  <div className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>days between ghost tickets</div>
+                </div>
+                <div className="rounded-lg p-4" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+                  <div className="text-xs font-medium mb-1" style={{ color: 'var(--text-muted)' }}>Est. Ghost Cost</div>
+                  <div className="text-2xl font-bold" style={{ color: data.estimated_ghost_cost != null ? 'var(--danger)' : 'var(--text-primary)' }}>
+                    {formatCurrency(data.estimated_ghost_cost)}
+                  </div>
+                  <div className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>from inspection estimates</div>
+                </div>
+              </div>
+
+              {/* Stats Row */}
+              <div className="flex items-center gap-4 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                <span>{data.total_tickets} tickets</span>
+                <span>{data.ghost_count} ghost ({data.ghost_rate_pct}%)</span>
+              </div>
+
+              {/* Category Strengths */}
+              <div>
+                <h3 className="text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Category Strengths</h3>
+                {data.category_strengths.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {data.category_strengths.map((s) => (
+                      <span
+                        key={s.category}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium"
+                        style={{ backgroundColor: 'rgba(52,211,153,0.15)', color: '#34d399' }}
+                      >
+                        <CheckCircle size={12} />
+                        {formatCategory(s.category)} ({s.count})
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No clean categories</p>
+                )}
+              </div>
+
+              {/* Alternative Vendors */}
+              <div>
+                <h3 className="text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Alternative Vendors</h3>
+                {data.alternative_vendors.length > 0 ? (
+                  <div className="space-y-2">
+                    {data.alternative_vendors.map((av) => {
+                      const risk = getVendorRiskLevel(av.ghost_rate_pct);
+                      return (
+                        <div
+                          key={av.vendor_id}
+                          className="rounded-lg p-3"
+                          style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)' }}
+                        >
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{av.vendor_name}</span>
+                            <span className="text-xs font-semibold" style={{ color: risk.color }}>{av.ghost_rate_pct}%</span>
+                          </div>
+                          {/* Ghost rate bar */}
+                          <div className="w-full h-1.5 rounded-full mb-2" style={{ backgroundColor: 'var(--border)' }}>
+                            <div
+                              className="h-1.5 rounded-full"
+                              style={{ width: `${Math.min(av.ghost_rate_pct, 100)}%`, backgroundColor: risk.color }}
+                            />
+                          </div>
+                          <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                            <span>{av.total_tickets_in_categories} tickets</span>
+                            <span>in {av.shared_categories.map(formatCategory).join(', ')}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 text-xs rounded-lg p-3" style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}>
+                    <AlertTriangle size={14} />
+                    No alternative vendors found in same categories
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

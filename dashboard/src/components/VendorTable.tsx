@@ -1,15 +1,17 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowUpDown } from 'lucide-react';
 import type { VendorAccountability } from '@/types/api';
-import { getGhostRateColor, formatCategory } from '@/lib/utils';
+import { getGhostRateColor, getVendorRiskLevel, formatCategory, formatCurrency } from '@/lib/utils';
 
 interface VendorTableProps {
   vendors: VendorAccountability[];
+  onVendorClick: (vendorId: string) => void;
 }
 
 type SortKey = 'vendor_name' | 'total_tickets' | 'ghost_rate_pct';
 
-export function VendorTable({ vendors }: VendorTableProps) {
+export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
   const [sortKey, setSortKey] = useState<SortKey>('ghost_rate_pct');
   const [sortDesc, setSortDesc] = useState(true);
 
@@ -47,61 +49,91 @@ export function VendorTable({ vendors }: VendorTableProps) {
   }
 
   return (
-    <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
-      <table className="w-full text-sm">
+    <div className="rounded-xl border overflow-x-auto" style={{ borderColor: 'var(--border)' }}>
+      <table className="w-full text-sm min-w-[700px]">
         <thead>
           <tr style={{ backgroundColor: 'var(--bg-card)' }}>
             <SortHeader label="Vendor" col="vendor_name" />
             <SortHeader label="Total Tickets" col="total_tickets" />
             <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Ghost</th>
             <SortHeader label="Ghost Rate" col="ghost_rate_pct" />
+            <th className="text-right px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Est. Leakage</th>
             <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Categories</th>
           </tr>
         </thead>
         <tbody>
-          {sorted.map((v) => (
-            <tr key={v.vendor_id} className="border-t" style={{ borderColor: 'var(--border)' }}>
-              <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
-                {v.vendor_name}
-              </td>
-              <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>
-                {v.total_tickets}
-              </td>
-              <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>
-                {v.ghost_count}
-              </td>
-              <td className="px-4 py-3">
-                <div className="flex items-center gap-2">
-                  {/* Ghost rate bar */}
-                  <div className="w-20 h-2 rounded-full" style={{ backgroundColor: 'var(--border)' }}>
-                    <div
-                      className="h-2 rounded-full transition-all"
-                      style={{
-                        width: `${Math.min(v.ghost_rate_pct, 100)}%`,
-                        backgroundColor: getGhostRateColor(v.ghost_rate_pct),
-                      }}
-                    />
-                  </div>
-                  <span className="text-sm font-semibold" style={{ color: getGhostRateColor(v.ghost_rate_pct) }}>
-                    {v.ghost_rate_pct}%
-                  </span>
-                </div>
-              </td>
-              <td className="px-4 py-3">
-                <div className="flex flex-wrap gap-1">
-                  {v.categories.map((c) => (
+          {sorted.map((v) => {
+            const risk = getVendorRiskLevel(v.ghost_rate_pct);
+            return (
+              <tr
+                key={v.vendor_id}
+                className="border-t cursor-pointer"
+                style={{ borderColor: 'var(--border)' }}
+                onClick={() => onVendorClick(v.vendor_id)}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--bg-card-hover)'; }}
+                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = ''; }}
+              >
+                <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
+                  <span className="inline-flex items-center gap-2">
+                    {v.vendor_name}
                     <span
-                      key={c.category}
-                      className="px-2 py-0.5 rounded text-xs"
-                      style={{ backgroundColor: 'var(--bg-card-hover)', color: 'var(--text-secondary)' }}
+                      className="px-1.5 py-0.5 rounded text-xs font-semibold"
+                      style={{ color: risk.color, backgroundColor: risk.bgColor }}
+                      data-testid="risk-badge"
                     >
-                      {formatCategory(c.category)} ({c.count})
+                      {risk.label}
                     </span>
-                  ))}
-                </div>
-              </td>
-            </tr>
-          ))}
+                  </span>
+                </td>
+                <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>
+                  {v.total_tickets}
+                </td>
+                <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>
+                  <Link
+                    to={`/liability?vendor_id=${v.vendor_id}`}
+                    className="underline"
+                    style={{ color: 'var(--accent)' }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {v.ghost_count}
+                  </Link>
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    {/* Ghost rate bar */}
+                    <div className="w-20 h-2 rounded-full" style={{ backgroundColor: 'var(--border)' }}>
+                      <div
+                        className="h-2 rounded-full transition-all duration-500"
+                        style={{
+                          width: `${Math.min(v.ghost_rate_pct, 100)}%`,
+                          backgroundColor: getGhostRateColor(v.ghost_rate_pct),
+                        }}
+                      />
+                    </div>
+                    <span className="text-sm font-semibold" style={{ color: getGhostRateColor(v.ghost_rate_pct) }}>
+                      {v.ghost_rate_pct}%
+                    </span>
+                  </div>
+                </td>
+                <td className="px-4 py-3 text-right font-mono text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  {formatCurrency(v.estimated_ghost_cost)}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-1">
+                    {v.categories.map((c) => (
+                      <span
+                        key={c.category}
+                        className="px-2 py-1 rounded text-xs"
+                        style={{ backgroundColor: 'var(--bg-card-hover)', color: 'var(--text-secondary)' }}
+                      >
+                        {formatCategory(c.category)} ({c.count})
+                      </span>
+                    ))}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

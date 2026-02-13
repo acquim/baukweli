@@ -8,6 +8,7 @@ export interface StatusBreakdown {
 export interface CategoryBreakdown {
   category: string;
   count: number;
+  ghost_count: number;
 }
 
 export interface DashboardSummary {
@@ -31,6 +32,18 @@ export interface MapBuilding {
   open_ticket_count: number;
   ghost_ticket_count: number;
   top_category: string | null;
+  last_inspection_date: string | null;
+}
+
+export interface RiskTrendPoint {
+  month: string;
+  new_tickets: number;
+  ghost_tickets: number;
+  avg_risk: number;
+}
+
+export interface RiskTrendResponse {
+  trend: RiskTrendPoint[];
 }
 
 export interface DashboardMapResponse {
@@ -70,11 +83,34 @@ export interface VendorAccountability {
   total_tickets: number;
   ghost_count: number;
   ghost_rate_pct: number;
+  estimated_ghost_cost: number | null;
   categories: VendorCategoryBreakdown[];
 }
 
 export interface VendorAccountabilityResponse {
   vendors: VendorAccountability[];
+  portfolio_avg_ghost_rate: number;
+}
+
+export interface AlternativeVendor {
+  vendor_id: string;
+  vendor_name: string;
+  ghost_rate_pct: number;
+  shared_categories: string[];
+  total_tickets_in_categories: number;
+}
+
+export interface VendorDeepDiveResponse {
+  vendor_id: string;
+  vendor_name: string;
+  total_tickets: number;
+  ghost_count: number;
+  ghost_rate_pct: number;
+  estimated_ghost_cost: number | null;
+  avg_recurrence_gap_days: number | null;
+  categories: VendorCategoryBreakdown[];
+  category_strengths: VendorCategoryBreakdown[];
+  alternative_vendors: AlternativeVendor[];
 }
 
 export interface Vendor {
@@ -85,4 +121,80 @@ export interface Vendor {
   specializations: string[] | null;
   created_at: string;
   updated_at: string;
+}
+
+// --- Ticket Evidence Detail ---
+
+export interface InspectionEvidence {
+  id: string;
+  inspector_id: string | null;
+  metadata_: Record<string, unknown> | null;
+  photo_urls: string[] | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface GhostTimelineEntry {
+  ticket_id: string;
+  description: string;
+  category: string;
+  status: string;
+  ticket_created_at: string;
+  vendor_name: string | null;
+  has_inspection: boolean;
+  inspection_notes: string | null;
+  inspection_date: string | null;
+  nlp_keywords: string[];
+}
+
+export interface VendorInfo {
+  id: string;
+  name: string;
+  contact_email: string | null;
+  phone: string | null;
+  specializations: string[] | null;
+}
+
+export interface EvidenceReadiness {
+  has_inspection: boolean;
+  has_moisture_reading: boolean;
+  has_photos: boolean;
+  has_tenant_statement: boolean;
+  completion_pct: number;
+  level: string;
+}
+
+export interface TicketEvidenceResponse {
+  ticket_id: string;
+  description: string;
+  category: string;
+  status: string;
+  is_ghost: boolean;
+  human_flagged: boolean;
+  unit_id: string | null;
+  ticket_created_at: string;
+  building_id: string;
+  building_erp_id: string;
+  building_address: string;
+  floor_count: number;
+  units_per_floor: number;
+  inspections: InspectionEvidence[];
+  ghost_timeline: GhostTimelineEntry[];
+  evidence_readiness: EvidenceReadiness;
+  vendor: VendorInfo | null;
+}
+
+export interface UnitRiskData {
+  unit_id: string;
+  floor: number;
+  position: number;
+  risk_level: string;
+  open_tickets: number;
+}
+
+export interface BuildingHeatmapResponse {
+  building_id: string;
+  floor_count: number;
+  units_per_floor: number;
+  units: UnitRiskData[];
 }

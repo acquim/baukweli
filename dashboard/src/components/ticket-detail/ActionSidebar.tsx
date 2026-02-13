@@ -1,0 +1,109 @@
+import { useState } from 'react';
+import { Wrench, FileText, Mail, Loader2 } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import type { VendorInfo } from '@/types/api';
+
+interface ActionSidebarProps {
+  ticketId: string;
+  status: string;
+  vendor: VendorInfo | null;
+  category: string;
+}
+
+export function ActionSidebar({ ticketId, status, vendor, category }: ActionSidebarProps) {
+  const queryClient = useQueryClient();
+  const [reportLoading, setReportLoading] = useState(false);
+
+  const statusMutation = useMutation({
+    mutationFn: () => api.updateTicketStatus(ticketId, 'assigned'),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ticket-evidence', ticketId] });
+    },
+  });
+
+  const handleGenerateReport = async () => {
+    setReportLoading(true);
+    try {
+      const blob = await api.generateTicketReport(ticketId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ticket_${ticketId}_report.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  const canApprove = status === 'detected';
+
+  return (
+    <div
+      className="rounded-xl border p-5 space-y-4"
+      style={{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)',
+        animation: 'slideUp 0.5s ease-out both',
+      }}
+    >
+      <h3 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+        Actions
+      </h3>
+
+      {/* Approve Specialist Repair */}
+      <button
+        onClick={() => statusMutation.mutate()}
+        disabled={!canApprove || statusMutation.isPending}
+        className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        style={{
+          backgroundColor: canApprove ? 'rgba(79, 140, 255, 0.15)' : 'rgba(79, 140, 255, 0.05)',
+          color: 'var(--accent)',
+        }}
+      >
+        {statusMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Wrench size={16} />}
+        Approve Specialist Repair
+      </button>
+      {statusMutation.isSuccess && (
+        <p className="text-xs" style={{ color: 'var(--success)' }}>Status updated to assigned</p>
+      )}
+
+      {/* Generate Legal Report */}
+      <button
+        onClick={handleGenerateReport}
+        disabled={reportLoading}
+        className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors"
+        style={{
+          backgroundColor: 'rgba(251, 191, 36, 0.15)',
+          color: 'var(--warning)',
+        }}
+      >
+        {reportLoading ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
+        Generate Legal Report
+      </button>
+
+      {/* Contact Vendor */}
+      {vendor && (
+        <div className="space-y-2">
+          <a
+            href={`mailto:${vendor.contact_email ?? ''}?subject=${encodeURIComponent(`[${category}] Ticket ${ticketId.slice(0, 8)}`)}`}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors"
+            style={{
+              backgroundColor: 'rgba(52, 211, 153, 0.15)',
+              color: 'var(--success)',
+            }}
+          >
+            <Mail size={16} />
+            Contact Vendor
+          </a>
+          <div className="px-3 text-xs space-y-1" style={{ color: 'var(--text-muted)' }}>
+            <div>{vendor.name}</div>
+            {vendor.contact_email && <div>{vendor.contact_email}</div>}
+            {vendor.phone && <div>{vendor.phone}</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
