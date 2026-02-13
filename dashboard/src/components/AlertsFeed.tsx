@@ -1,18 +1,24 @@
-import { useState } from 'react';
-import { AlertTriangle, Ghost, ClipboardCheck, ChevronDown, ChevronRight } from 'lucide-react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AlertTriangle, Ghost, ClipboardCheck, ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { MapBuilding } from '@/types/api';
 
-interface AlertsFeedProps {
-  buildings: MapBuilding[];
-}
-
-interface Alert {
+export interface Alert {
   id: string;
   type: 'high_risk' | 'recurring' | 'no_inspection';
   icon: LucideIcon;
   message: string;
   color: string;
+  buildingId: string;
+  buildingAddress: string;
+  badgeLabel: string | null;
+  badgeNavigateTo: string | null;
+}
+
+interface AlertsFeedProps {
+  buildings: MapBuilding[];
+  onAlertClick?: (alert: Alert) => void;
 }
 
 function computeAlerts(buildings: MapBuilding[]): Alert[] {
@@ -28,6 +34,10 @@ function computeAlerts(buildings: MapBuilding[]): Alert[] {
         icon: AlertTriangle,
         message: `High risk: ${shortAddr} (score ${b.risk_score})`,
         color: 'var(--danger)',
+        buildingId: b.id,
+        buildingAddress: b.address,
+        badgeLabel: `${b.open_ticket_count} open`,
+        badgeNavigateTo: `/liability?building_id=${b.id}`,
       });
     }
 
@@ -38,6 +48,10 @@ function computeAlerts(buildings: MapBuilding[]): Alert[] {
         icon: Ghost,
         message: `Recurring issues at ${shortAddr} (${b.ghost_ticket_count} ghost tickets)`,
         color: 'var(--warning)',
+        buildingId: b.id,
+        buildingAddress: b.address,
+        badgeLabel: `${b.ghost_ticket_count} ghost`,
+        badgeNavigateTo: `/liability?building_id=${b.id}`,
       });
     }
 
@@ -48,6 +62,10 @@ function computeAlerts(buildings: MapBuilding[]): Alert[] {
         icon: ClipboardCheck,
         message: `No inspections recorded at ${shortAddr}`,
         color: 'var(--accent)',
+        buildingId: b.id,
+        buildingAddress: b.address,
+        badgeLabel: 'never',
+        badgeNavigateTo: null,
       });
     } else {
       const daysSince = Math.floor(
@@ -60,6 +78,10 @@ function computeAlerts(buildings: MapBuilding[]): Alert[] {
           icon: ClipboardCheck,
           message: `No recent inspections at ${shortAddr} (${daysSince} days)`,
           color: 'var(--accent)',
+          buildingId: b.id,
+          buildingAddress: b.address,
+          badgeLabel: `${daysSince}d ago`,
+          badgeNavigateTo: null,
         });
       }
     }
@@ -68,9 +90,53 @@ function computeAlerts(buildings: MapBuilding[]): Alert[] {
   return alerts;
 }
 
-export function AlertsFeed({ buildings }: AlertsFeedProps) {
+export function AlertsFeed({ buildings, onAlertClick }: AlertsFeedProps) {
   const [expanded, setExpanded] = useState(true);
+  const [resolvingAlerts, setResolvingAlerts] = useState<Alert[]>([]);
+  const prevAlertIdsRef = useRef<Set<string>>(new Set());
+  const prevAlertsMapRef = useRef<Map<string, Alert>>(new Map());
+  const navigate = useNavigate();
+
   const alerts = computeAlerts(buildings);
+
+  // Track resolved alerts for exit animation
+  useEffect(() => {
+    const currentIds = new Set(alerts.map((a) => a.id));
+    const prevIds = prevAlertIdsRef.current;
+
+    if (prevIds.size > 0) {
+      const exiting: Alert[] = [];
+      for (const prevId of prevIds) {
+        if (!currentIds.has(prevId)) {
+          const prevAlert = prevAlertsMapRef.current.get(prevId);
+          if (prevAlert) exiting.push(prevAlert);
+        }
+      }
+      if (exiting.length > 0) {
+        setResolvingAlerts((prev) => [...prev, ...exiting]);
+      }
+    }
+
+    prevAlertIdsRef.current = currentIds;
+    prevAlertsMapRef.current = new Map(alerts.map((a) => [a.id, a]));
+  }, [alerts]);
+
+  const handleAnimationEnd = useCallback((alertId: string) => {
+    setResolvingAlerts((prev) => prev.filter((a) => a.id !== alertId));
+  }, []);
+
+  const handleBadgeClick = useCallback(
+    (e: React.MouseEvent, alert: Alert) => {
+      e.stopPropagation();
+      if (alert.badgeNavigateTo) {
+        navigate(alert.badgeNavigateTo);
+      }
+    },
+    [navigate]
+  );
+
+  const allAlerts = [...alerts, ...resolvingAlerts];
+  const resolvingIds = new Set(resolvingAlerts.map((a) => a.id));
 
   return (
     <div
@@ -93,26 +159,99 @@ export function AlertsFeed({ buildings }: AlertsFeedProps) {
         {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
       </button>
 
-      {expanded && alerts.length > 0 && (
+      {expanded && allAlerts.length > 0 && (
         <div
-          className="border-t px-5 py-3 space-y-2 overflow-y-auto"
+          className="border-t px-2 py-2 space-y-1 overflow-y-auto"
           style={{ borderColor: 'var(--border)', maxHeight: 300 }}
         >
-          {alerts.map((alert) => {
+          {allAlerts.map((alert, index) => {
             const Icon = alert.icon;
+            const isResolving = resolvingIds.has(alert.id);
             return (
-              <div key={alert.id} className="flex items-start gap-3 py-1.5">
-                <Icon size={14} className="mt-0.5 flex-shrink-0" style={{ color: alert.color }} />
-                <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              <button
+                key={alert.id}
+                onClick={() => !isResolving && onAlertClick?.(alert)}
+                className="w-full flex items-center gap-3 py-2 px-3 rounded-lg text-left transition-all"
+                style={{
+                  borderLeft: `4px solid ${alert.color}`,
+                  cursor: isResolving ? 'default' : 'pointer',
+                  background: 'transparent',
+                  color: 'var(--text-secondary)',
+                  animation: isResolving
+                    ? 'alertSlideOut 0.3s ease-in forwards'
+                    : `slideInLeft 0.3s ease-out ${index * 50}ms both`,
+                  overflow: 'hidden',
+                  transition: 'border-left 0.15s ease, background 0.15s ease, transform 0.15s ease',
+                }}
+                onAnimationEnd={isResolving ? () => handleAnimationEnd(alert.id) : undefined}
+                onMouseEnter={(e) => {
+                  if (isResolving) return;
+                  e.currentTarget.style.background = 'var(--bg-card-hover)';
+                  e.currentTarget.style.transform = 'translateX(2px)';
+                  e.currentTarget.style.borderLeft = '5px solid var(--accent)';
+                  const goIcon = e.currentTarget.querySelector<HTMLElement>('[data-goto]');
+                  if (goIcon) goIcon.style.opacity = '1';
+                }}
+                onMouseLeave={(e) => {
+                  if (isResolving) return;
+                  e.currentTarget.style.background = 'transparent';
+                  e.currentTarget.style.transform = 'translateX(0)';
+                  e.currentTarget.style.borderLeft = `4px solid ${alert.color}`;
+                  const goIcon = e.currentTarget.querySelector<HTMLElement>('[data-goto]');
+                  if (goIcon) goIcon.style.opacity = '0';
+                }}
+              >
+                <Icon size={14} className="flex-shrink-0" style={{ color: alert.color }} />
+                <span className="text-xs flex-1 flex items-center gap-1.5">
                   {alert.message}
+                  {alert.badgeLabel && (
+                    <span
+                      onClick={alert.badgeNavigateTo ? (e) => handleBadgeClick(e, alert) : undefined}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        fontSize: 10,
+                        padding: '1px 6px',
+                        borderRadius: 9999,
+                        backgroundColor: alert.color,
+                        opacity: 0.8,
+                        color: '#fff',
+                        fontWeight: 600,
+                        cursor: alert.badgeNavigateTo ? 'pointer' : 'default',
+                        whiteSpace: 'nowrap',
+                        transition: 'opacity 0.15s ease',
+                      }}
+                      onMouseEnter={(e) => {
+                        if (alert.badgeNavigateTo) e.currentTarget.style.opacity = '1';
+                      }}
+                      onMouseLeave={(e) => {
+                        if (alert.badgeNavigateTo) e.currentTarget.style.opacity = '0.8';
+                      }}
+                    >
+                      {alert.badgeLabel}
+                    </span>
+                  )}
                 </span>
-              </div>
+                <span
+                  data-goto
+                  className="flex-shrink-0"
+                  style={{
+                    opacity: 0,
+                    transition: 'opacity 0.15s ease',
+                    color: 'var(--accent)',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  <ExternalLink size={14} />
+                </span>
+              </button>
             );
           })}
         </div>
       )}
 
-      {expanded && alerts.length === 0 && (
+      {expanded && allAlerts.length === 0 && (
         <div className="border-t px-5 py-4" style={{ borderColor: 'var(--border)' }}>
           <p className="text-xs text-center" style={{ color: 'var(--text-muted)' }}>
             No alerts — portfolio is healthy
