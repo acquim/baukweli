@@ -44,7 +44,7 @@ class Ticket(Base):
     ghost_related_ids: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     unit_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     status: Mapped[TicketStatus] = mapped_column(
-        Enum(TicketStatus),
+        Enum(TicketStatus, values_callable=lambda e: [x.value for x in e]),
         default=TicketStatus.DETECTED,
     )
     ticket_created_at: Mapped[datetime] = mapped_column(
@@ -61,6 +61,7 @@ class Ticket(Base):
         nullable=True,
         index=True,
     )
+    human_flagged: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
 
     # Relationships
     building: Mapped["Building"] = relationship(  # noqa: F821
@@ -80,6 +81,7 @@ class Ticket(Base):
         Index("ix_tickets_content_hash", "content_hash"),
         Index("ix_tickets_category", "category"),
         Index("ix_tickets_ticket_created_at", "ticket_created_at"),
+        Index("ix_tickets_human_flagged", "human_flagged"),
     )
 
     def __repr__(self) -> str:

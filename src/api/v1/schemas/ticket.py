@@ -27,9 +27,10 @@ class TicketResponse(BaseModel):
     category_raw: str | None
     category: str
     is_ghost: bool
-    ghost_related_ids: dict | None
+    ghost_related_ids: list | None
     unit_id: str | None
     status: TicketStatusEnum
+    human_flagged: bool
     ticket_created_at: datetime
     created_at: datetime
     updated_at: datetime

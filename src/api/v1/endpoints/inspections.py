@@ -1,0 +1,281 @@
+"""Inspection CRUD endpoints with multipart upload support."""
+
+import json
+from uuid import UUID
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
+
+from src.api.v1.schemas.inspection import (
+    InspectionCreateRequest,
+    InspectionDetailResponse,
+    InspectionListResponse,
+    InspectionResponse,
+    InspectionUploadResponse,
+)
+from src.core.dependencies import DbSession
+from src.models.inspection import Inspection
+from src.models.ticket import Ticket, TicketStatus
+from src.services.file_upload import FileUploadHandler
+
+router = APIRouter(prefix="/inspections", tags=["inspections"])
+
+
+@router.post("", response_model=InspectionUploadResponse)
+async def create_inspection(
+    session: DbSession,
+    ticket_id: UUID = Form(..., description="Associated ticket ID"),
+    inspector_id: UUID | None = Form(None, description="Inspector UUID"),
+    metadata: str = Form("{}", description="JSON metadata for the inspection"),
+    notes: str | None = Form(None, description="Inspector notes"),
+    photos: list[UploadFile] = File(default=[], description="Inspection photos"),
+) -> InspectionUploadResponse:
+    """
+    Create a new inspection with optional photo uploads.
+
+    Supports multipart form data for file uploads.
+    """
+    # Verify ticket exists
+    ticket_query = select(Ticket).where(Ticket.id == ticket_id)
+    ticket_result = await session.execute(ticket_query)
+    ticket = ticket_result.scalar_one_or_none()
+
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    # Parse metadata JSON
+    try:
+        metadata_dict = json.loads(metadata) if metadata else {}
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid metadata JSON")
+
+    # Create inspection first to get ID
+    inspection = Inspection(
+        ticket_id=ticket_id,
+        inspector_id=inspector_id,
+        metadata_=metadata_dict,
+        notes=notes,
+        photo_urls=[],
+    )
+    session.add(inspection)
+    await session.flush()  # Get the ID without committing
+
+    # Upload photos
+    uploaded_urls = []
+    if photos:
+        handler = FileUploadHandler()
+        for photo in photos:
+            if photo.filename and photo.size and photo.size > 0:
+                content = await photo.read()
+                try:
+                    url = await handler.save_file(
+                        file_content=content,
+                        filename=photo.filename,
+                        content_type=photo.content_type or "image/jpeg",
+                        inspection_id=inspection.id,
+                    )
+                    uploaded_urls.append(url)
+                except ValueError as e:
+                    # Log but don't fail the whole request
+                    pass
+
+    # Update inspection with photo URLs
+    inspection.photo_urls = uploaded_urls
+
+    # Update ticket status to INSPECTED
+    ticket.status = TicketStatus.INSPECTED
+
+    await session.commit()
+    await session.refresh(inspection)
+
+    return InspectionUploadResponse(
+        inspection=InspectionResponse.model_validate(inspection),
+        uploaded_photos=len(uploaded_urls),
+        message=f"Inspection created with {len(uploaded_urls)} photos",
+    )
+
+
+@router.post("/json", response_model=InspectionResponse)
+async def create_inspection_json(
+    session: DbSession,
+    request: InspectionCreateRequest,
+) -> InspectionResponse:
+    """
+    Create a new inspection via JSON body (without file upload).
+    """
+    # Verify ticket exists
+    ticket_query = select(Ticket).where(Ticket.id == request.ticket_id)
+    ticket_result = await session.execute(ticket_query)
+    ticket = ticket_result.scalar_one_or_none()
+
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    inspection = Inspection(
+        ticket_id=request.ticket_id,
+        inspector_id=request.inspector_id,
+        metadata_=request.metadata_,
+        notes=request.notes,
+        photo_urls=[],
+    )
+    session.add(inspection)
+
+    # Update ticket status
+    ticket.status = TicketStatus.INSPECTED
+
+    await session.commit()
+    await session.refresh(inspection)
+
+    return InspectionResponse.model_validate(inspection)
+
+
+@router.get("/{inspection_id}", response_model=InspectionDetailResponse)
+async def get_inspection(
+    session: DbSession,
+    inspection_id: UUID,
+) -> InspectionDetailResponse:
+    """Get a single inspection by ID with ticket details."""
+    query = (
+        select(Inspection)
+        .options(selectinload(Inspection.ticket).selectinload(Ticket.building))
+        .where(Inspection.id == inspection_id)
+    )
+    result = await session.execute(query)
+    inspection = result.scalar_one_or_none()
+
+    if not inspection:
+        raise HTTPException(status_code=404, detail="Inspection not found")
+
+    response = InspectionDetailResponse.model_validate(inspection)
+    if inspection.ticket:
+        response.ticket_category = inspection.ticket.category
+        response.ticket_unit_id = inspection.ticket.unit_id
+        response.building_id = inspection.ticket.building_id
+        if inspection.ticket.building:
+            response.building_address = inspection.ticket.building.address
+
+    return response
+
+
+@router.get("", response_model=InspectionListResponse)
+async def list_inspections(
+    session: DbSession,
+    ticket_id: UUID | None = Query(None, description="Filter by ticket ID"),
+    inspector_id: UUID | None = Query(None, description="Filter by inspector ID"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(50, ge=1, le=100, description="Items per page"),
+) -> InspectionListResponse:
+    """
+    List inspections with optional filters.
+    """
+    query = select(Inspection)
+
+    if ticket_id:
+        query = query.where(Inspection.ticket_id == ticket_id)
+    if inspector_id:
+        query = query.where(Inspection.inspector_id == inspector_id)
+
+    # Get total count
+    count_query = select(func.count()).select_from(query.subquery())
+    total_result = await session.execute(count_query)
+    total = total_result.scalar() or 0
+
+    # Apply pagination
+    offset = (page - 1) * page_size
+    query = query.order_by(Inspection.created_at.desc()).offset(offset).limit(page_size)
+
+    result = await session.execute(query)
+    inspections = result.scalars().all()
+
+    total_pages = (total + page_size - 1) // page_size
+
+    return InspectionListResponse(
+        items=[InspectionResponse.model_validate(i) for i in inspections],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
+
+
+@router.get("/ticket/{ticket_id}", response_model=InspectionListResponse)
+async def get_inspections_by_ticket(
+    session: DbSession,
+    ticket_id: UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+) -> InspectionListResponse:
+    """Get all inspections for a specific ticket."""
+    # Verify ticket exists
+    ticket_query = select(Ticket).where(Ticket.id == ticket_id)
+    ticket_result = await session.execute(ticket_query)
+    ticket = ticket_result.scalar_one_or_none()
+
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    query = select(Inspection).where(Inspection.ticket_id == ticket_id)
+
+    # Get total count
+    count_query = select(func.count()).select_from(query.subquery())
+    total_result = await session.execute(count_query)
+    total = total_result.scalar() or 0
+
+    # Apply pagination
+    offset = (page - 1) * page_size
+    query = query.order_by(Inspection.created_at.desc()).offset(offset).limit(page_size)
+
+    result = await session.execute(query)
+    inspections = result.scalars().all()
+
+    total_pages = (total + page_size - 1) // page_size
+
+    return InspectionListResponse(
+        items=[InspectionResponse.model_validate(i) for i in inspections],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
+
+
+@router.post("/{inspection_id}/photos", response_model=InspectionResponse)
+async def add_photos_to_inspection(
+    session: DbSession,
+    inspection_id: UUID,
+    photos: list[UploadFile] = File(..., description="Photos to add"),
+) -> InspectionResponse:
+    """Add additional photos to an existing inspection."""
+    query = select(Inspection).where(Inspection.id == inspection_id)
+    result = await session.execute(query)
+    inspection = result.scalar_one_or_none()
+
+    if not inspection:
+        raise HTTPException(status_code=404, detail="Inspection not found")
+
+    handler = FileUploadHandler()
+    new_urls = []
+
+    for photo in photos:
+        if photo.filename and photo.size and photo.size > 0:
+            content = await photo.read()
+            try:
+                url = await handler.save_file(
+                    file_content=content,
+                    filename=photo.filename,
+                    content_type=photo.content_type or "image/jpeg",
+                    inspection_id=inspection.id,
+                )
+                new_urls.append(url)
+            except ValueError:
+                pass
+
+    # Append new URLs to existing
+    existing_urls = inspection.photo_urls or []
+    inspection.photo_urls = existing_urls + new_urls
+
+    await session.commit()
+    await session.refresh(inspection)
+
+    return InspectionResponse.model_validate(inspection)

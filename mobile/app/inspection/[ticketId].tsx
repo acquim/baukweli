@@ -1,0 +1,358 @@
+/**
+ * Inspection survey screen - logic-gated form based on ticket category
+ */
+
+import { useCallback, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Alert,
+  ActivityIndicator,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { apiClient } from '@/services/api/client';
+import { database } from '@/services/database/schema';
+import { useAppStore } from '@/store';
+import { SurveyEngine } from '@/components/survey/SurveyEngine';
+import { getSurveyManifest } from '@/constants/surveyManifests';
+import type { SurveyManifest } from '@/types';
+
+export default function InspectionScreen() {
+  const { ticketId } = useLocalSearchParams<{ ticketId: string }>();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { inspectorId, isOnline } = useAppStore();
+
+  const [surveyData, setSurveyData] = useState<Record<string, unknown>>({});
+  const [photos, setPhotos] = useState<{ uri: string; filename: string; type: string }[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Fetch ticket to get category
+  const { data: ticket, isLoading: loadingTicket } = useQuery({
+    queryKey: ['ticket', ticketId],
+    queryFn: () => apiClient.getTicket(ticketId!),
+    enabled: !!ticketId,
+  });
+
+  // Get survey manifest for this category
+  const manifest: SurveyManifest | null = ticket
+    ? getSurveyManifest(ticket.category)
+    : null;
+
+  const handleDataChange = useCallback((fieldId: string, value: unknown) => {
+    setSurveyData((prev) => ({ ...prev, [fieldId]: value }));
+  }, []);
+
+  const handlePhotoAdded = useCallback(
+    (photo: { uri: string; filename: string; type: string }) => {
+      setPhotos((prev) => [...prev, photo]);
+    },
+    []
+  );
+
+  const handleSubmit = useCallback(async () => {
+    if (!ticket || !manifest) return;
+
+    // Validate required fields
+    const missingRequired = manifest.sections
+      .flatMap((s) => s.fields)
+      .filter((f) => f.required && !surveyData[f.id]);
+
+    if (missingRequired.length > 0) {
+      Alert.alert(
+        'Missing Required Fields',
+        `Please fill in: ${missingRequired.map((f) => f.label).join(', ')}`
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      const inspectionId = `local-${Date.now()}`;
+      const now = new Date().toISOString();
+
+      // Save locally first
+      await database.saveInspection(
+        {
+          id: inspectionId,
+          ticket_id: ticketId!,
+          inspector_id: inspectorId,
+          metadata: surveyData,
+          photo_urls: [],
+          notes: surveyData.notes as string || null,
+          created_at: now,
+          updated_at: now,
+        },
+        true // local only
+      );
+
+      // Save photos locally
+      for (const photo of photos) {
+        await database.saveLocalPhoto({
+          id: `photo-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+          inspection_id: inspectionId,
+          local_uri: photo.uri,
+          filename: photo.filename,
+          mime_type: photo.type,
+          size_bytes: 0, // Would get actual size in production
+        });
+      }
+
+      // Add to sync queue
+      await database.addToSyncQueue({
+        id: inspectionId,
+        type: 'inspection',
+        data: {
+          ticket_id: ticketId,
+          inspector_id: inspectorId,
+          metadata: surveyData,
+          notes: surveyData.notes as string || null,
+          photos: photos.map((p) => p.uri),
+        },
+      });
+
+      // Update pending count
+      const pending = await database.getPendingSyncItems();
+      useAppStore.getState().setPendingSyncCount(pending.length);
+
+      // If online, try to sync immediately
+      if (isOnline) {
+        try {
+          const formData = new FormData();
+          formData.append('ticket_id', ticketId!);
+          if (inspectorId) formData.append('inspector_id', inspectorId);
+          formData.append('metadata', JSON.stringify(surveyData));
+          if (surveyData.notes) formData.append('notes', surveyData.notes as string);
+
+          // Would add photos here in production
+          // photos.forEach((photo, i) => {
+          //   formData.append('photos', { uri: photo.uri, name: photo.filename, type: photo.type });
+          // });
+
+          await apiClient.createInspection(formData);
+
+          // Mark as synced
+          await database.removeSyncItem(inspectionId);
+          const updatedPending = await database.getPendingSyncItems();
+          useAppStore.getState().setPendingSyncCount(updatedPending.length);
+        } catch (syncError) {
+          // Keep in queue for later
+          console.log('Will sync later:', syncError);
+        }
+      }
+
+      // Invalidate queries
+      queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
+      queryClient.invalidateQueries({ queryKey: ['ticket-inspections', ticketId] });
+
+      Alert.alert(
+        'Inspection Saved',
+        isOnline ? 'Inspection submitted successfully!' : 'Saved locally. Will sync when online.',
+        [{ text: 'OK', onPress: () => router.back() }]
+      );
+    } catch (error) {
+      Alert.alert('Error', 'Failed to save inspection. Please try again.');
+      console.error('Inspection save error:', error);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, [ticket, manifest, surveyData, photos, ticketId, inspectorId, isOnline, queryClient, router]);
+
+  if (loadingTicket) {
+    return (
+      <View style={styles.centerContainer}>
+        <ActivityIndicator size="large" color="#4f8cff" />
+      </View>
+    );
+  }
+
+  if (!ticket) {
+    return (
+      <View style={styles.centerContainer}>
+        <Text style={styles.errorText}>Ticket not found</Text>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.categoryBadge}>
+          <Text style={styles.categoryText}>{ticket.category}</Text>
+        </View>
+        <Text style={styles.ticketDescription} numberOfLines={2}>
+          {ticket.description_clean}
+        </Text>
+        {ticket.unit_id && (
+          <Text style={styles.unitInfo}>Unit: {ticket.unit_id}</Text>
+        )}
+      </View>
+
+      {/* Offline indicator */}
+      {!isOnline && (
+        <View style={styles.offlineBanner}>
+          <Text style={styles.offlineText}>
+            📵 Offline - inspection will be saved locally
+          </Text>
+        </View>
+      )}
+
+      {/* Survey Form */}
+      {manifest ? (
+        <SurveyEngine
+          manifest={manifest}
+          data={surveyData}
+          onDataChange={handleDataChange}
+          onPhotoAdded={handlePhotoAdded}
+        />
+      ) : (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>General Inspection</Text>
+          <Text style={styles.noManifestText}>
+            No specific survey for this category. Please take photos and add notes.
+          </Text>
+        </View>
+      )}
+
+      {/* Photos Summary */}
+      {photos.length > 0 && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Photos ({photos.length})</Text>
+          <View style={styles.photosGrid}>
+            {photos.map((photo, index) => (
+              <View key={index} style={styles.photoThumb}>
+                <Text style={styles.photoThumbText}>📷</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
+
+      {/* Submit Button */}
+      <View style={styles.submitContainer}>
+        <TouchableOpacity
+          style={[styles.submitButton, isSubmitting && styles.submitButtonDisabled]}
+          onPress={handleSubmit}
+          disabled={isSubmitting}
+        >
+          {isSubmitting ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.submitButtonText}>✅ Complete Inspection</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0f0f1e',
+  },
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#0f0f1e',
+  },
+  errorText: {
+    color: '#ff4444',
+    fontSize: 16,
+  },
+  header: {
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2a2a4e',
+  },
+  categoryBadge: {
+    backgroundColor: '#4f8cff',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    alignSelf: 'flex-start',
+    marginBottom: 12,
+  },
+  categoryText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  ticketDescription: {
+    color: '#fff',
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  unitInfo: {
+    color: '#888',
+    fontSize: 14,
+    marginTop: 8,
+  },
+  offlineBanner: {
+    backgroundColor: '#ff9f43',
+    padding: 10,
+    alignItems: 'center',
+  },
+  offlineText: {
+    color: '#1a1a2e',
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  section: {
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2a2a4e',
+  },
+  sectionTitle: {
+    color: '#888',
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    marginBottom: 12,
+  },
+  noManifestText: {
+    color: '#aaa',
+    fontSize: 14,
+  },
+  photosGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  photoThumb: {
+    width: 60,
+    height: 60,
+    backgroundColor: '#2a2a4e',
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  photoThumbText: {
+    fontSize: 24,
+  },
+  submitContainer: {
+    padding: 16,
+    paddingBottom: 32,
+  },
+  submitButton: {
+    backgroundColor: '#4ade80',
+    padding: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  submitButtonDisabled: {
+    opacity: 0.6,
+  },
+  submitButtonText: {
+    color: '#1a1a2e',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+});

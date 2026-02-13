@@ -1,0 +1,389 @@
+/**
+ * Ticket detail screen
+ */
+
+import { useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { apiClient } from '@/services/api/client';
+import type { TicketDetail, Inspection } from '@/types';
+
+export default function TicketDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const { data: ticket, isLoading } = useQuery({
+    queryKey: ['ticket', id],
+    queryFn: () => apiClient.getTicket(id!),
+    enabled: !!id,
+  });
+
+  const { data: inspectionsData } = useQuery({
+    queryKey: ['ticket-inspections', id],
+    queryFn: () => apiClient.getTicketInspections(id!),
+    enabled: !!id,
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: (status: string) => apiClient.updateTicketStatus(id!, status),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ticket', id] });
+    },
+  });
+
+  const handleStartInspection = useCallback(() => {
+    router.push(`/inspection/${id}`);
+  }, [router, id]);
+
+  const handleStatusChange = useCallback(
+    (status: string) => {
+      statusMutation.mutate(status);
+    },
+    [statusMutation]
+  );
+
+  if (isLoading) {
+    return (
+      <View style={styles.centerContainer}>
+        <ActivityIndicator size="large" color="#4f8cff" />
+      </View>
+    );
+  }
+
+  if (!ticket) {
+    return (
+      <View style={styles.centerContainer}>
+        <Text style={styles.errorText}>Ticket not found</Text>
+      </View>
+    );
+  }
+
+  const inspections = inspectionsData?.items || [];
+
+  return (
+    <ScrollView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.headerTop}>
+          <View style={styles.categoryBadge}>
+            <Text style={styles.categoryText}>{ticket.category}</Text>
+          </View>
+          <View
+            style={[
+              styles.statusBadge,
+              { backgroundColor: getStatusColor(ticket.status) },
+            ]}
+          >
+            <Text style={styles.statusText}>{ticket.status.toUpperCase()}</Text>
+          </View>
+        </View>
+
+        {ticket.is_ghost && (
+          <View style={styles.ghostBanner}>
+            <Text style={styles.ghostText}>👻 Recurring Issue</Text>
+          </View>
+        )}
+
+        {ticket.human_flagged && (
+          <View style={styles.flaggedBanner}>
+            <Text style={styles.flaggedText}>🚩 Human Flagged</Text>
+          </View>
+        )}
+      </View>
+
+      {/* Description */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Description</Text>
+        <Text style={styles.description}>{ticket.description_clean}</Text>
+      </View>
+
+      {/* Details */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Details</Text>
+        <View style={styles.detailRow}>
+          <Text style={styles.detailLabel}>Building</Text>
+          <Text style={styles.detailValue}>
+            {ticket.building_erp_id || 'Unknown'}
+          </Text>
+        </View>
+        {ticket.building_address && (
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>Address</Text>
+            <Text style={styles.detailValue}>{ticket.building_address}</Text>
+          </View>
+        )}
+        {ticket.unit_id && (
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>Unit</Text>
+            <Text style={styles.detailValue}>{ticket.unit_id}</Text>
+          </View>
+        )}
+        <View style={styles.detailRow}>
+          <Text style={styles.detailLabel}>Created</Text>
+          <Text style={styles.detailValue}>
+            {new Date(ticket.ticket_created_at).toLocaleDateString()}
+          </Text>
+        </View>
+        {ticket.category_raw && (
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>Original Category</Text>
+            <Text style={styles.detailValue}>{ticket.category_raw}</Text>
+          </View>
+        )}
+      </View>
+
+      {/* Actions */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Actions</Text>
+        <View style={styles.actionsRow}>
+          {ticket.status !== 'inspected' && ticket.status !== 'resolved' && (
+            <TouchableOpacity
+              style={[styles.actionButton, styles.primaryAction]}
+              onPress={handleStartInspection}
+            >
+              <Text style={styles.actionButtonText}>📸 Start Inspection</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Status change buttons */}
+        <View style={styles.statusButtons}>
+          {ticket.status === 'detected' && (
+            <TouchableOpacity
+              style={styles.statusButton}
+              onPress={() => handleStatusChange('assigned')}
+            >
+              <Text style={styles.statusButtonText}>Mark as Assigned</Text>
+            </TouchableOpacity>
+          )}
+          {ticket.status === 'inspected' && (
+            <TouchableOpacity
+              style={[styles.statusButton, styles.resolveButton]}
+              onPress={() => handleStatusChange('resolved')}
+            >
+              <Text style={styles.statusButtonText}>Mark as Resolved</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      {/* Inspections */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>
+          Inspections ({inspections.length})
+        </Text>
+        {inspections.length > 0 ? (
+          inspections.map((inspection) => (
+            <View key={inspection.id} style={styles.inspectionCard}>
+              <View style={styles.inspectionHeader}>
+                <Text style={styles.inspectionDate}>
+                  {new Date(inspection.created_at).toLocaleString()}
+                </Text>
+                {inspection.photo_urls && inspection.photo_urls.length > 0 && (
+                  <Text style={styles.photoCount}>
+                    📷 {inspection.photo_urls.length}
+                  </Text>
+                )}
+              </View>
+              {inspection.notes && (
+                <Text style={styles.inspectionNotes}>{inspection.notes}</Text>
+              )}
+            </View>
+          ))
+        ) : (
+          <Text style={styles.emptyText}>No inspections yet</Text>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+function getStatusColor(status: string): string {
+  switch (status) {
+    case 'resolved':
+      return '#4ade80';
+    case 'inspected':
+      return '#4f8cff';
+    case 'assigned':
+      return '#ff9f43';
+    default:
+      return '#888';
+  }
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0f0f1e',
+  },
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#0f0f1e',
+  },
+  errorText: {
+    color: '#ff4444',
+    fontSize: 16,
+  },
+  header: {
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2a2a4e',
+  },
+  headerTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  categoryBadge: {
+    backgroundColor: '#2a2a4e',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  categoryText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 4,
+  },
+  statusText: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: 'bold',
+  },
+  ghostBanner: {
+    backgroundColor: 'rgba(255, 159, 67, 0.1)',
+    padding: 8,
+    borderRadius: 6,
+    marginTop: 12,
+  },
+  ghostText: {
+    color: '#ff9f43',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  flaggedBanner: {
+    backgroundColor: 'rgba(255, 68, 68, 0.1)',
+    padding: 8,
+    borderRadius: 6,
+    marginTop: 8,
+  },
+  flaggedText: {
+    color: '#ff4444',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  section: {
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2a2a4e',
+  },
+  sectionTitle: {
+    color: '#888',
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    marginBottom: 12,
+  },
+  description: {
+    color: '#fff',
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1a1a2e',
+  },
+  detailLabel: {
+    color: '#888',
+    fontSize: 14,
+  },
+  detailValue: {
+    color: '#fff',
+    fontSize: 14,
+    flex: 1,
+    textAlign: 'right',
+    marginLeft: 16,
+  },
+  actionsRow: {
+    marginBottom: 12,
+  },
+  actionButton: {
+    padding: 16,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  primaryAction: {
+    backgroundColor: '#4f8cff',
+  },
+  actionButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  statusButtons: {
+    gap: 8,
+  },
+  statusButton: {
+    backgroundColor: '#2a2a4e',
+    padding: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  resolveButton: {
+    backgroundColor: '#4ade80',
+  },
+  statusButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  inspectionCard: {
+    backgroundColor: '#1a1a2e',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 8,
+  },
+  inspectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  inspectionDate: {
+    color: '#888',
+    fontSize: 12,
+  },
+  photoCount: {
+    color: '#4f8cff',
+    fontSize: 12,
+  },
+  inspectionNotes: {
+    color: '#aaa',
+    fontSize: 14,
+    marginTop: 8,
+  },
+  emptyText: {
+    color: '#666',
+    fontSize: 14,
+    fontStyle: 'italic',
+  },
+});

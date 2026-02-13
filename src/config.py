@@ -2,11 +2,17 @@
 
 from functools import lru_cache
 
+from pydantic import ConfigDict
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
+
+    model_config = ConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+    )
 
     # Database
     database_url: str = "postgresql+asyncpg://hmi_user:hmi_password@localhost:5432/hmi_db"
@@ -22,9 +28,9 @@ class Settings(BaseSettings):
     ghost_detection_window_days: int = 90
     ghost_similarity_threshold: float = 0.85
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
+    # File uploads
+    upload_dir: str = "uploads"
+    max_upload_size_mb: int = 10
 
 
 @lru_cache

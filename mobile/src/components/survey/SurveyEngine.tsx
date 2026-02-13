@@ -1,0 +1,296 @@
+/**
+ * Logic-gated survey engine that renders forms based on manifests
+ */
+
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, Switch } from 'react-native';
+import type { SurveyManifest, SurveySection, SurveyField } from '@/types';
+import { PhotoField } from './fields/PhotoField';
+import { MultiPointScan } from './fields/MultiPointScan';
+import { MeterReading } from './fields/MeterReading';
+
+interface SurveyEngineProps {
+  manifest: SurveyManifest;
+  data: Record<string, unknown>;
+  onDataChange: (fieldId: string, value: unknown) => void;
+  onPhotoAdded: (photo: { uri: string; filename: string; type: string }) => void;
+}
+
+export function SurveyEngine({
+  manifest,
+  data,
+  onDataChange,
+  onPhotoAdded,
+}: SurveyEngineProps) {
+  // Check if field condition is met
+  const isFieldVisible = (field: SurveyField): boolean => {
+    if (!field.condition) return true;
+
+    const { field: condField, operator, value } = field.condition;
+    const actualValue = data[condField];
+
+    switch (operator) {
+      case 'eq':
+        return actualValue === value;
+      case 'ne':
+        return actualValue !== value;
+      case 'gt':
+        return typeof actualValue === 'number' && actualValue > (value as number);
+      case 'lt':
+        return typeof actualValue === 'number' && actualValue < (value as number);
+      case 'in':
+        return Array.isArray(value) && value.includes(actualValue);
+      default:
+        return true;
+    }
+  };
+
+  const renderField = (field: SurveyField) => {
+    if (!isFieldVisible(field)) return null;
+
+    const value = data[field.id];
+
+    switch (field.type) {
+      case 'text':
+        return (
+          <View key={field.id} style={styles.fieldContainer}>
+            <Text style={styles.fieldLabel}>
+              {field.label}
+              {field.required && <Text style={styles.required}> *</Text>}
+            </Text>
+            <TextInput
+              style={styles.textInput}
+              value={(value as string) || ''}
+              onChangeText={(text) => onDataChange(field.id, text)}
+              placeholder={field.placeholder}
+              placeholderTextColor="#666"
+            />
+          </View>
+        );
+
+      case 'textarea':
+        return (
+          <View key={field.id} style={styles.fieldContainer}>
+            <Text style={styles.fieldLabel}>
+              {field.label}
+              {field.required && <Text style={styles.required}> *</Text>}
+            </Text>
+            <TextInput
+              style={[styles.textInput, styles.textArea]}
+              value={(value as string) || ''}
+              onChangeText={(text) => onDataChange(field.id, text)}
+              placeholder={field.placeholder}
+              placeholderTextColor="#666"
+              multiline
+              numberOfLines={4}
+            />
+          </View>
+        );
+
+      case 'number':
+        return (
+          <View key={field.id} style={styles.fieldContainer}>
+            <Text style={styles.fieldLabel}>
+              {field.label}
+              {field.required && <Text style={styles.required}> *</Text>}
+              {field.unit && <Text style={styles.unit}> ({field.unit})</Text>}
+            </Text>
+            <TextInput
+              style={styles.textInput}
+              value={value !== undefined ? String(value) : ''}
+              onChangeText={(text) => {
+                const num = parseFloat(text);
+                onDataChange(field.id, isNaN(num) ? undefined : num);
+              }}
+              keyboardType="numeric"
+              placeholder={field.placeholder}
+              placeholderTextColor="#666"
+            />
+          </View>
+        );
+
+      case 'select':
+        return (
+          <View key={field.id} style={styles.fieldContainer}>
+            <Text style={styles.fieldLabel}>
+              {field.label}
+              {field.required && <Text style={styles.required}> *</Text>}
+            </Text>
+            <View style={styles.selectContainer}>
+              {field.options?.map((option) => (
+                <TouchableOpacity
+                  key={option.value}
+                  style={[
+                    styles.selectOption,
+                    value === option.value && styles.selectOptionSelected,
+                  ]}
+                  onPress={() => onDataChange(field.id, option.value)}
+                >
+                  <Text
+                    style={[
+                      styles.selectOptionText,
+                      value === option.value && styles.selectOptionTextSelected,
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        );
+
+      case 'checkbox':
+        return (
+          <View key={field.id} style={styles.fieldContainer}>
+            <View style={styles.checkboxContainer}>
+              <Switch
+                value={!!value}
+                onValueChange={(checked) => onDataChange(field.id, checked)}
+                trackColor={{ false: '#2a2a4e', true: '#4f8cff' }}
+                thumbColor={value ? '#fff' : '#888'}
+              />
+              <Text style={styles.checkboxLabel}>{field.label}</Text>
+            </View>
+          </View>
+        );
+
+      case 'photo':
+        return (
+          <PhotoField
+            key={field.id}
+            field={field}
+            onPhotoAdded={onPhotoAdded}
+          />
+        );
+
+      case 'multipoint_scan':
+        return (
+          <MultiPointScan
+            key={field.id}
+            field={field}
+            value={(value as Record<string, number>) || {}}
+            onChange={(scanData) => onDataChange(field.id, scanData)}
+          />
+        );
+
+      case 'meter_reading':
+        return (
+          <MeterReading
+            key={field.id}
+            field={field}
+            value={(value as { reading: number; photo?: string }) || {}}
+            onChange={(meterData) => onDataChange(field.id, meterData)}
+            onPhotoAdded={onPhotoAdded}
+          />
+        );
+
+      default:
+        return null;
+    }
+  };
+
+  const renderSection = (section: SurveySection) => {
+    const visibleFields = section.fields.filter(isFieldVisible);
+    if (visibleFields.length === 0) return null;
+
+    return (
+      <View key={section.id} style={styles.section}>
+        <Text style={styles.sectionTitle}>{section.title}</Text>
+        {section.description && (
+          <Text style={styles.sectionDescription}>{section.description}</Text>
+        )}
+        {section.fields.map(renderField)}
+      </View>
+    );
+  };
+
+  return (
+    <View style={styles.container}>
+      {manifest.sections.map(renderSection)}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  section: {
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2a2a4e',
+  },
+  sectionTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 4,
+  },
+  sectionDescription: {
+    color: '#888',
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  fieldContainer: {
+    marginBottom: 16,
+  },
+  fieldLabel: {
+    color: '#aaa',
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  required: {
+    color: '#ff4444',
+  },
+  unit: {
+    color: '#666',
+    fontSize: 12,
+  },
+  textInput: {
+    backgroundColor: '#1a1a2e',
+    borderRadius: 8,
+    padding: 12,
+    color: '#fff',
+    fontSize: 16,
+    borderWidth: 1,
+    borderColor: '#2a2a4e',
+  },
+  textArea: {
+    minHeight: 100,
+    textAlignVertical: 'top',
+  },
+  selectContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  selectOption: {
+    backgroundColor: '#1a1a2e',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#2a2a4e',
+  },
+  selectOptionSelected: {
+    backgroundColor: '#4f8cff',
+    borderColor: '#4f8cff',
+  },
+  selectOptionText: {
+    color: '#aaa',
+    fontSize: 14,
+  },
+  selectOptionTextSelected: {
+    color: '#fff',
+    fontWeight: '600',
+  },
+  checkboxContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  checkboxLabel: {
+    color: '#fff',
+    fontSize: 16,
+    marginLeft: 12,
+  },
+});

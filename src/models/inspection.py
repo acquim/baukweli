@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ARRAY, ForeignKey, String
+from sqlalchemy import ARRAY, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -26,6 +26,11 @@ class Inspection(Base):
         nullable=False,
         index=True,
     )
+    inspector_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+        index=True,
+    )
     metadata_: Mapped[dict | None] = mapped_column(
         "metadata",
         JSONB,
@@ -35,6 +40,7 @@ class Inspection(Base):
         ARRAY(String),
         nullable=True,
     )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         default=datetime.utcnow,
@@ -46,6 +52,8 @@ class Inspection(Base):
         "Ticket",
         back_populates="inspections",
     )
+
+    __table_args__ = (Index("ix_inspections_inspector_id", "inspector_id"),)
 
     def __repr__(self) -> str:
         return f"<Inspection(id={self.id}, ticket_id={self.ticket_id})>"

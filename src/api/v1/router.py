@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from src.api.v1.endpoints import health, ingest, tickets
+from src.api.v1.endpoints import briefing, buildings, health, ingest, inspections, tickets
 
 router = APIRouter(prefix="/api/v1")
 
@@ -10,3 +10,6 @@ router = APIRouter(prefix="/api/v1")
 router.include_router(health.router)
 router.include_router(ingest.router)
 router.include_router(tickets.router)
+router.include_router(buildings.router)
+router.include_router(inspections.router)
+router.include_router(briefing.router)

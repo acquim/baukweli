@@ -1,0 +1,287 @@
+"""Seed the database with realistic test data for development."""
+
+import asyncio
+import json
+import uuid
+from datetime import datetime, timedelta
+
+from sqlalchemy import text
+
+from src.core.database import AsyncSessionLocal
+from src.models.building import Building
+from src.models.inspection import Inspection
+from src.models.ticket import Ticket, TicketStatus
+
+# Fixed UUIDs for reproducibility
+INSPECTOR_1 = uuid.UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
+INSPECTOR_2 = uuid.UUID("b2c3d4e5-f6a7-8901-bcde-f12345678901")
+
+NOW = datetime.utcnow()
+
+
+def days_ago(n: int) -> datetime:
+    return NOW - timedelta(days=n)
+
+
+BUILDINGS = [
+    {
+        "erp_id": "IW24-1001",
+        "address": "Schillerstraße 12, 10625 Berlin",
+        "risk_score": 72.5,
+        "floor_count": 5,
+        "units_per_floor": 4,
+    },
+    {
+        "erp_id": "IW24-1002",
+        "address": "Goethestraße 45, 10625 Berlin",
+        "risk_score": 35.0,
+        "floor_count": 4,
+        "units_per_floor": 3,
+    },
+    {
+        "erp_id": "IW24-1003",
+        "address": "Mozartweg 8, 12047 Berlin",
+        "risk_score": 88.0,
+        "floor_count": 6,
+        "units_per_floor": 4,
+    },
+    {
+        "erp_id": "HF-2001",
+        "address": "Bachstraße 22, 10555 Berlin",
+        "risk_score": 15.0,
+        "floor_count": 3,
+        "units_per_floor": 2,
+    },
+    {
+        "erp_id": "HF-2002",
+        "address": "Kantstraße 99, 10627 Berlin",
+        "risk_score": 55.0,
+        "floor_count": 5,
+        "units_per_floor": 3,
+    },
+]
+
+# Tickets per building index: (raw_text, description_clean, category_raw, category, unit_id, status, is_ghost, ghost_related_ids, human_flagged, days_ago)
+TICKETS = {
+    0: [  # Schillerstraße - high risk building
+        (
+            "Starke Schimmelbildung im Bad, Wand komplett schwarz. Mieter droht mit Mietminderung.",
+            "Starke Schimmelbildung im Bad, Wand schwarz. Mieter droht mit Mietminderung.",
+            "Schimmel", "LEGAL_MOLD", "301", TicketStatus.ASSIGNED, True, None, True, 5,
+        ),
+        (
+            "Schimmelflecken an der Decke im Schlafzimmer, ca. 30x30cm.",
+            "Schimmelflecken an der Decke im Schlafzimmer.",
+            "Schimmel", "LEGAL_MOLD", "301", TicketStatus.DETECTED, True, None, False, 45,
+        ),
+        (
+            "Wasserschaden durch undichten Heizkörper in Küche. Wasser tropft auf Parkett.",
+            "Wasserschaden durch undichten Heizkörper in Küche. Wasser tropft auf Parkett.",
+            "Heizung", "MEP_HEATING", "204", TicketStatus.INSPECTED, False, None, False, 12,
+        ),
+        (
+            "Aufzug bleibt regelmäßig im 3. OG stecken. Bereits dritter Vorfall diesen Monat.",
+            "Aufzug bleibt regelmäßig im 3. OG stecken. Dritter Vorfall diesen Monat.",
+            "Aufzug", "MEP_ELEVATOR", None, TicketStatus.ASSIGNED, True, None, True, 3,
+        ),
+        (
+            "Steckdose in Flur funkelt beim Einstecken. Brandgefahr!",
+            "Steckdose in Flur funkelt beim Einstecken. Brandgefahr.",
+            "Elektro", "SAFETY_FIRE", "102", TicketStatus.DETECTED, False, None, True, 1,
+        ),
+        (
+            "Toilettenspülung läuft permanent. Wasserverschwendung.",
+            "Toilettenspülung läuft permanent.",
+            "Sanitär", "MEP_PLUMBING", "405", TicketStatus.RESOLVED, False, None, False, 30,
+        ),
+    ],
+    1: [  # Goethestraße - low-medium risk
+        (
+            "Fassadenriss an der Nordseite, ca. 2m lang. Sichtbar vom Hof.",
+            "Fassadenriss an der Nordseite, ca. 2m lang.",
+            "Fassade", "STRUCTURAL_FACADE", None, TicketStatus.ASSIGNED, False, None, False, 20,
+        ),
+        (
+            "Heizung in Wohnzimmer wird nicht warm. Entlüften hat nicht geholfen.",
+            "Heizung in Wohnzimmer wird nicht warm. Entlüften hilft nicht.",
+            "Heizung", "MEP_HEATING", "203", TicketStatus.DETECTED, False, None, False, 8,
+        ),
+    ],
+    2: [  # Mozartweg - highest risk
+        (
+            "Massiver Wassereintritt durch Dach in Dachgeschosswohnung. Eimer stehen überall.",
+            "Massiver Wassereintritt durch Dach in DG-Wohnung.",
+            "Dach", "STRUCTURAL_ROOF", "601", TicketStatus.ASSIGNED, False, None, True, 2,
+        ),
+        (
+            "Schimmel hinter Einbauschrank entdeckt. Großflächiger Befall ca. 2qm. Gesundheitsgefahr.",
+            "Schimmel hinter Einbauschrank. Großflächiger Befall ca. 2qm. Gesundheitsgefahr.",
+            "Schimmel", "LEGAL_MOLD", "304", TicketStatus.DETECTED, True, None, True, 7,
+        ),
+        (
+            "Schimmel im Keller Lagerraum. Feuchtigkeitsschaden an der Wand.",
+            "Schimmel im Keller Lagerraum. Feuchtigkeitsschaden.",
+            "Schimmel", "LEGAL_MOLD", "B1-01", TicketStatus.DETECTED, True, None, False, 60,
+        ),
+        (
+            "Brandmelder in Treppenhaus piept seit 3 Tagen. Batterie leer?",
+            "Brandmelder in Treppenhaus piept seit 3 Tagen.",
+            "Brandschutz", "SAFETY_FIRE", None, TicketStatus.RESOLVED, False, None, False, 15,
+        ),
+        (
+            "Rohrbruch im Badezimmer. Wasser läuft in darunterliegende Wohnung.",
+            "Rohrbruch im Badezimmer. Wasser läuft in Wohnung darunter.",
+            "Sanitär", "MEP_PLUMBING", "502", TicketStatus.ASSIGNED, False, None, True, 1,
+        ),
+        (
+            "Elektrischer Durchlauferhitzer defekt. Kein Warmwasser seit gestern.",
+            "Durchlauferhitzer defekt. Kein Warmwasser.",
+            "Elektro", "MEP_ELECTRIC", "203", TicketStatus.DETECTED, False, None, False, 4,
+        ),
+        (
+            "Feuchtigkeit an Kellerwand breitet sich aus. Zusammenhang mit Schimmelbefall möglich.",
+            "Feuchtigkeit an Kellerwand. Zusammenhang mit Schimmelbefall möglich.",
+            "Schimmel", "LEGAL_MOLD", "B1-02", TicketStatus.ASSIGNED, True, None, False, 30,
+        ),
+    ],
+    3: [  # Bachstraße - low risk
+        (
+            "Klingelanlage im EG funktioniert nicht. Besucher können nicht klingeln.",
+            "Klingelanlage im EG funktioniert nicht.",
+            "Elektro", "MEP_ELECTRIC", "EG-01", TicketStatus.RESOLVED, False, None, False, 40,
+        ),
+    ],
+    4: [  # Kantstraße - medium risk
+        (
+            "Aufzug defekt seit Montag. Ältere Bewohner im 4. OG betroffen.",
+            "Aufzug defekt seit Montag. Ältere Bewohner betroffen.",
+            "Aufzug", "MEP_ELEVATOR", None, TicketStatus.ASSIGNED, False, None, True, 6,
+        ),
+        (
+            "Heizungsanlage macht laute Klopfgeräusche. Mehrere Mieter beschweren sich.",
+            "Heizungsanlage macht laute Klopfgeräusche. Mehrere Beschwerden.",
+            "Heizung", "MEP_HEATING", None, TicketStatus.DETECTED, True, None, False, 10,
+        ),
+        (
+            "Wasserfleck an Decke in Wohnzimmer. Kommt von oben.",
+            "Wasserfleck an Decke in Wohnzimmer.",
+            "Sanitär", "MEP_PLUMBING", "302", TicketStatus.INSPECTED, False, None, False, 18,
+        ),
+    ],
+}
+
+# Inspections: (ticket_building_idx, ticket_idx, inspector, notes, metadata, days_ago)
+INSPECTIONS = [
+    (0, 2, INSPECTOR_1, "Heizkörperventil undicht. Parkett auf ca. 1qm beschädigt. Ventiltausch und Parkettausbesserung nötig.",
+     {"severity": "medium", "moisture_level": "high", "estimated_cost": 850}, 10),
+    (0, 5, INSPECTOR_2, "Spülkasten-Dichtung erneuert. Problem behoben.",
+     {"severity": "low", "repair_completed": True}, 25),
+    (2, 3, INSPECTOR_1, "Batterie im Brandmelder gewechselt. Alle Melder im Treppenhaus geprüft.",
+     {"severity": "low", "repair_completed": True, "devices_checked": 6}, 13),
+    (4, 2, INSPECTOR_2, "Decke geöffnet. Ursache: undichte Silikonfuge in Bad darüber. Silikon erneuert, Decke muss neu verputzt werden.",
+     {"severity": "medium", "moisture_level": "moderate", "follow_up_needed": True}, 14),
+]
+
+
+async def seed():
+    async with AsyncSessionLocal() as session:
+        # Check if data already exists
+        result = await session.execute(text("SELECT count(*) FROM buildings"))
+        count = result.scalar()
+        if count > 0:
+            print(f"Database already has {count} buildings. Clearing existing data...")
+            await session.execute(text("DELETE FROM inspections"))
+            await session.execute(text("DELETE FROM tickets"))
+            await session.execute(text("DELETE FROM raw_tickets"))
+            await session.execute(text("DELETE FROM buildings"))
+            await session.commit()
+
+        # Create buildings
+        building_objs = []
+        for b in BUILDINGS:
+            building = Building(**b)
+            session.add(building)
+            building_objs.append(building)
+
+        await session.flush()  # Get IDs assigned
+        print(f"Created {len(building_objs)} buildings")
+
+        # Create tickets using raw SQL to avoid enum name/value mismatch
+        ticket_objs = {}  # (building_idx, ticket_idx) -> ticket_id
+        total_tickets = 0
+        for building_idx, tickets in TICKETS.items():
+            for ticket_idx, t in enumerate(tickets):
+                (raw_text, desc, cat_raw, category, unit_id, status,
+                 is_ghost, ghost_ids, human_flagged, age) = t
+
+                ticket_id = uuid.uuid4()
+
+                # Link ghost tickets to earlier ones in same building
+                ghost_related = None
+                if is_ghost and ticket_idx > 0:
+                    prev_key = (building_idx, 0)
+                    if prev_key in ticket_objs:
+                        ghost_related = [str(ticket_objs[prev_key])]
+
+                await session.execute(
+                    text("""
+                        INSERT INTO tickets (id, building_id, raw_text, description_clean,
+                            category_raw, category, unit_id, status, is_ghost,
+                            ghost_related_ids, human_flagged, ticket_created_at,
+                            created_at, updated_at)
+                        VALUES (:id, :building_id, :raw_text, :desc,
+                            :cat_raw, :category, :unit_id,
+                            CAST(:status AS ticketstatus), :is_ghost,
+                            CAST(:ghost_related AS jsonb), :human_flagged,
+                            :ticket_created_at, :created_at, :updated_at)
+                    """),
+                    {
+                        "id": ticket_id,
+                        "building_id": building_objs[building_idx].id,
+                        "raw_text": raw_text,
+                        "desc": desc,
+                        "cat_raw": cat_raw,
+                        "category": category,
+                        "unit_id": unit_id,
+                        "status": status.value,
+                        "is_ghost": is_ghost,
+                        "ghost_related": json.dumps(ghost_related) if ghost_related else None,
+                        "human_flagged": human_flagged,
+                        "ticket_created_at": days_ago(age),
+                        "created_at": NOW,
+                        "updated_at": NOW,
+                    },
+                )
+                ticket_objs[(building_idx, ticket_idx)] = ticket_id
+                total_tickets += 1
+
+        print(f"Created {total_tickets} tickets")
+
+        # Create inspections
+        total_inspections = 0
+        for (b_idx, t_idx, inspector, notes, metadata, age) in INSPECTIONS:
+            ticket_id = ticket_objs[(b_idx, t_idx)]
+            inspection = Inspection(
+                ticket_id=ticket_id,
+                inspector_id=inspector,
+                notes=notes,
+                metadata_=metadata,
+                created_at=days_ago(age),
+            )
+            session.add(inspection)
+            total_inspections += 1
+
+        await session.commit()
+        print(f"Created {total_inspections} inspections")
+        print("\nSeed complete!")
+
+        # Summary
+        print("\n--- Summary ---")
+        for i, b in enumerate(building_objs):
+            ticket_count = len(TICKETS.get(i, []))
+            ghost_count = sum(1 for t in TICKETS.get(i, []) if t[6])  # is_ghost index
+            print(f"  {b.erp_id} | {b.address} | {ticket_count} tickets ({ghost_count} ghost) | risk: {b.risk_score}")
+
+
+if __name__ == "__main__":
+    asyncio.run(seed())
