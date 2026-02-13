@@ -1,0 +1,47 @@
+"""Building ORM model."""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import Float, Index, String
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from src.core.database import Base
+
+
+class Building(Base):
+    """Building entity representing a property in the system."""
+
+    __tablename__ = "buildings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    erp_id: Mapped[str] = mapped_column(
+        String(128),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    address: Mapped[str] = mapped_column(String(512), nullable=False)
+    risk_score: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+    )
+
+    # Relationships
+    tickets: Mapped[list["Ticket"]] = relationship(  # noqa: F821
+        "Ticket",
+        back_populates="building",
+        lazy="selectin",
+    )
+
+    __table_args__ = (Index("ix_buildings_erp_id", "erp_id"),)
+
+    def __repr__(self) -> str:
+        return f"<Building(id={self.id}, erp_id={self.erp_id})>"

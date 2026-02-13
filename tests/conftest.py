@@ -1,0 +1,124 @@
+"""Pytest configuration and fixtures."""
+
+import asyncio
+from collections.abc import AsyncGenerator, Generator
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import create_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from src.core.database import Base, get_async_session
+from src.main import app
+
+# Test database URLs (using SQLite for unit tests)
+TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+TEST_DATABASE_URL_SYNC = "sqlite:///:memory:"
+
+
+@pytest.fixture(scope="session")
+def event_loop() -> Generator[asyncio.AbstractEventLoop, None, None]:
+    """Create event loop for async tests."""
+    loop = asyncio.get_event_loop_policy().new_event_loop()
+    yield loop
+    loop.close()
+
+
+@pytest_asyncio.fixture
+async def async_session() -> AsyncGenerator[AsyncSession, None]:
+    """Create async database session for testing."""
+    engine = create_async_engine(
+        TEST_DATABASE_URL,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async_session_maker = async_sessionmaker(
+        engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
+    async with async_session_maker() as session:
+        yield session
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def client(async_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+    """Create async HTTP client for API testing."""
+
+    async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
+        yield async_session
+
+    app.dependency_overrides[get_async_session] = override_get_session
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as ac:
+        yield ac
+
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def sample_immoware24_csv() -> bytes:
+    """Sample Immoware24 CSV data."""
+    return """Belegnummer;Objektnr;Einheit;Beschreibung;Gewerk;Erstellt am;Status;Adresse;Name;Telefon
+12345;OBJ001;WE01;Starke Schimmelbildung hinter dem Kleiderschrank im Schlafzimmer;Sanitaer;15.01.2024 10:30;Offen;Musterstrasse 1, 12345 Berlin;Max Mustermann;+49 30 1234567
+12346;OBJ001;WE02;Der Heizkoerper im Bad wird nicht warm, Thermostatventil defekt;Heizung;16.01.2024 14:00;Offen;Musterstrasse 1, 12345 Berlin;Anna Schmidt;0171 9876543
+12347;OBJ002;;Feuchtigkeitsschaden an der Fassade durch defekte Dachrinne;Dach;17.01.2024 09:15;In Bearbeitung;Beispielweg 5, 54321 Muenchen;Peter Weber;
+""".encode("utf-8")
+
+
+@pytest.fixture
+def sample_haufe_csv() -> bytes:
+    """Sample Haufe CSV data."""
+    return """Ticket-ID;Objekt-Nr;Einheit-Nr;Beschreibung;Kategorie;Erstellt am;Status;Adresse;Melder;Telefon;E-Mail
+H-001;HAU001;W1;Flackerndes Licht im Treppenhaus und lose Steckdose in Wohnung;Elektro;18.01.2024;Neu;Testplatz 10, 80331 Muenchen;Klaus Meier;089 5551234;klaus@example.com
+H-002;HAU001;W2;Abwasserrueckstau in Grundleitung, Wasser im Aufzugsschacht;Sanitaer;19.01.2024;Neu;Testplatz 10, 80331 Muenchen;Maria Huber;0172 3334455;maria.huber@test.de
+""".encode("utf-8")
+
+
+@pytest.fixture
+def german_test_cases() -> list[dict[str, Any]]:
+    """German edge case test data."""
+    return [
+        {
+            "input": "Starke Schimmelbildung hinter dem Kleiderschrank, Mieter droht mit Mietminderung",
+            "expected": "LEGAL_MOLD",
+            "challenge": "Compound word 'Schimmelbildung' + legal term",
+        },
+        {
+            "input": "Der Heizkörper im Bad wird nicht warm, Thermostatventil scheint defekt zu sein",
+            "expected": "MEP_HEATING",
+            "challenge": "Technical compounds 'Heizkörper', 'Thermostatventil'",
+        },
+        {
+            "input": "Feuchtigkeitsschaden an der Fassade durch defekte Dachrinne verursacht",
+            "expected": "STRUCTURAL_ROOF",
+            "challenge": "Root cause (Dachrinne) > symptom location (Fassade)",
+        },
+        {
+            "input": "Flackerndes Licht im Treppenhaus und lose Steckdose im Flur",
+            "expected": "MEP_ELECTRIC",
+            "challenge": "Multiple keywords 'Flackerndes Licht', 'Steckdose'",
+        },
+        {
+            "input": "Abwasserrückstau in Grundleitung, Wasser steht im Aufzugsschacht",
+            "expected": "MEP_PLUMBING",
+            "challenge": "Plumbing > Elevator priority (Abwasserrückstau > Aufzugsschacht)",
+        },
+    ]

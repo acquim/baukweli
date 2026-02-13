@@ -1,0 +1,51 @@
+"""Inspection ORM model."""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import ARRAY, ForeignKey, String
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from src.core.database import Base
+
+
+class Inspection(Base):
+    """Inspection entity for ticket follow-up."""
+
+    __tablename__ = "inspections"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tickets.id"),
+        nullable=False,
+        index=True,
+    )
+    metadata_: Mapped[dict | None] = mapped_column(
+        "metadata",
+        JSONB,
+        nullable=True,
+    )
+    photo_urls: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+    )
+
+    # Relationships
+    ticket: Mapped["Ticket"] = relationship(  # noqa: F821
+        "Ticket",
+        back_populates="inspections",
+    )
+
+    def __repr__(self) -> str:
+        return f"<Inspection(id={self.id}, ticket_id={self.ticket_id})>"

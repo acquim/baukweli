@@ -1,0 +1,7 @@
+Ticket-ID;Objekt-Nr;Einheit-Nr;Beschreibung;Kategorie;Erstellt am;Status;Adresse;Melder;Telefon;E-Mail
+H-2024-001;HAU001;W1;Warmwasserversorgung im gesamten Haus ausgefallen seit gestern Morgen;Heizung/Sanitär;21.01.2024;Neu;Hauptstraße 25, 60311 Frankfurt;Friedrich Meyer;069 1234567;f.meyer@outlook.de
+H-2024-002;HAU001;W2;Aufzug steckt zwischen 3. und 4. Etage fest, niemand eingeschlossen;Aufzug;22.01.2024;In Bearbeitung;Hauptstraße 25, 60311 Frankfurt;Sabine Müller;0160 9988776;sabine.m@gmail.com
+H-2024-003;HAU002;;Brandschutztür im Keller schließt nicht mehr richtig;Brandschutz;23.01.2024;Neu;Nebenstraße 12, 60312 Frankfurt;Thomas Braun;;t.braun@firma.de
+H-2024-004;HAU001;W1;Warmwasser immer noch nicht verfügbar, bitte dringend um Lösung;Heizung/Sanitär;23.01.2024;Eskaliert;Hauptstraße 25, 60311 Frankfurt;Friedrich Meyer;069 1234567;f.meyer@outlook.de
+H-2024-005;HAU003;W5;Wasserschaden in der Küche, Rohrbruch unter der Spüle;Sanitär;24.01.2024;Dringend;Ringstraße 8, 60313 Frankfurt;Lisa Wagner;0171 2223344;l.wagner@web.de
+H-2024-006;HAU003;W5;Folgeschaden vom Wasserschaden: Schimmelbildung an der Wand sichtbar;Sanitär;15.02.2024;Neu;Ringstraße 8, 60313 Frankfurt;Lisa Wagner;0171 2223344;l.wagner@web.de

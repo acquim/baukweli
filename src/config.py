@@ -1,0 +1,33 @@
+"""Application configuration using Pydantic settings."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    # Database
+    database_url: str = "postgresql+asyncpg://hmi_user:hmi_password@localhost:5432/hmi_db"
+    database_url_sync: str = "postgresql://hmi_user:hmi_password@localhost:5432/hmi_db"
+
+    # API
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    debug: bool = False
+
+    # NLP
+    spacy_model: str = "de_core_news_sm"
+    ghost_detection_window_days: int = 90
+    ghost_similarity_threshold: float = 0.85
+
+    class Config:
+        env_file = ".env"
+        env_file_encoding = "utf-8"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Get cached settings instance."""
+    return Settings()

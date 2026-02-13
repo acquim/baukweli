@@ -1,0 +1,64 @@
+"""Ticket-related Pydantic schemas."""
+
+from datetime import datetime
+from enum import Enum
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+
+class TicketStatusEnum(str, Enum):
+    """Ticket status enum for API."""
+
+    DETECTED = "detected"
+    ASSIGNED = "assigned"
+    INSPECTED = "inspected"
+    RESOLVED = "resolved"
+
+
+class TicketResponse(BaseModel):
+    """Ticket response schema."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    building_id: UUID
+    description_clean: str
+    category_raw: str | None
+    category: str
+    is_ghost: bool
+    ghost_related_ids: dict | None
+    unit_id: str | None
+    status: TicketStatusEnum
+    ticket_created_at: datetime
+    created_at: datetime
+    updated_at: datetime
+
+
+class TicketDetailResponse(TicketResponse):
+    """Detailed ticket response with building info."""
+
+    building_erp_id: str | None = None
+    building_address: str | None = None
+
+
+class TicketListResponse(BaseModel):
+    """Paginated list of tickets."""
+
+    items: list[TicketResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class TicketQueryParams(BaseModel):
+    """Query parameters for ticket listing."""
+
+    building_id: UUID | None = None
+    category: str | None = None
+    is_ghost: bool | None = None
+    status: TicketStatusEnum | None = None
+    unit_id: str | None = None
+    page: int = 1
+    page_size: int = 50

@@ -1,0 +1,8 @@
+Belegnummer;Objektnr;Einheit;Beschreibung;Gewerk;Erstellt am;Status;Adresse;Name;Telefon;E-Mail
+IM-2024-001;OBJ001;WE01;Starke Schimmelbildung hinter dem Kleiderschrank im Schlafzimmer. Mieter droht mit Mietminderung.;Sanitär;15.01.2024 10:30;Offen;Musterstraße 1, 12345 Berlin;Max Mustermann;+49 30 1234567;max.mustermann@example.com
+IM-2024-002;OBJ001;WE02;Der Heizkörper im Bad wird nicht warm, Thermostatventil scheint defekt zu sein;Heizung;16.01.2024 14:00;Offen;Musterstraße 1, 12345 Berlin;Anna Schmidt;0171 9876543;anna.schmidt@test.de
+IM-2024-003;OBJ002;;Feuchtigkeitsschaden an der Fassade durch defekte Dachrinne verursacht;Dach;17.01.2024 09:15;In Bearbeitung;Beispielweg 5, 54321 München;Peter Weber;;
+IM-2024-004;OBJ002;WE03;Flackerndes Licht im Treppenhaus und lose Steckdose im Flur;Elektro;18.01.2024 11:45;Offen;Beispielweg 5, 54321 München;Maria Klein;089 5551234;m.klein@email.de
+IM-2024-005;OBJ001;WE01;Abwasserrückstau in Grundleitung, Wasser steht im Aufzugsschacht;Sanitär;19.01.2024 08:00;Dringend;Musterstraße 1, 12345 Berlin;Max Mustermann;+49 30 1234567;max.mustermann@example.com
+IM-2024-006;OBJ003;WE04;Rauchmelder im Flur piept ständig, Batterie wurde bereits gewechselt;Brandschutz;20.01.2024 16:30;Offen;Testplatz 10, 80331 München;Klaus Huber;0172 3334455;
+IM-2024-007;OBJ001;WE01;Erneuter Schimmelbefall im Schlafzimmer trotz vorheriger Behandlung;Sanitär;25.02.2024 09:00;Offen;Musterstraße 1, 12345 Berlin;Max Mustermann;+49 30 1234567;max.mustermann@example.com

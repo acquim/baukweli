@@ -1,0 +1,1 @@
+# Ghost detector service
