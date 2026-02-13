@@ -189,7 +189,36 @@ export interface UnitRiskData {
   floor: number;
   position: number;
   risk_level: string;
-  open_tickets: number;
+  ticket_count: number;
+  open_ticket_count: number;
+  max_priority: number;
+  has_ghost: boolean;
+  categories: string[];
+}
+
+export interface TicketListItem {
+  id: string;
+  building_id: string;
+  description_clean: string;
+  category_raw: string | null;
+  category: string;
+  is_ghost: boolean;
+  ghost_related_ids: string[] | null;
+  unit_id: string | null;
+  status: string;
+  human_flagged: boolean;
+  vendor_id: string | null;
+  ticket_created_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TicketListResponse {
+  items: TicketListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
 }
 
 export interface BuildingHeatmapResponse {
@@ -197,4 +226,49 @@ export interface BuildingHeatmapResponse {
   floor_count: number;
   units_per_floor: number;
   units: UnitRiskData[];
+}
+
+// --- Dispatch / Quick Task ---
+
+export interface Inspector {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InspectorListResponse {
+  inspectors: Inspector[];
+}
+
+export interface DispatchTaskCreate {
+  building_id: string;
+  assigned_to?: string | null;
+  title: string;
+  message: string;
+  priority: string;
+  ticket_ids?: string[] | null;
+}
+
+export interface DispatchTaskResponse {
+  id: string;
+  building_id: string;
+  building_address: string;
+  assigned_to: string | null;
+  inspector_name: string | null;
+  title: string;
+  message: string;
+  priority: string;
+  status: string;
+  ticket_ids: string[] | null;
+  acknowledged_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DispatchTaskListResponse {
+  tasks: DispatchTaskResponse[];
 }

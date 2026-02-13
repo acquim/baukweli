@@ -1,4 +1,5 @@
-import { Ghost } from 'lucide-react';
+import { Ghost, ExternalLink } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { GhostTimelineEntry } from '@/types/api';
 import { formatCategory } from '@/lib/utils';
 
@@ -91,6 +92,19 @@ export function GhostTimeline({ timeline, currentTicketId }: GhostTimelineProps)
                   </div>
 
                   <p className="text-sm mb-2" style={{ color: 'var(--text-primary)' }}>{entry.description}</p>
+
+                  {!isCurrent && (
+                    <Link
+                      to={`/ticket/${entry.ticket_id}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium mb-2 transition-colors"
+                      style={{ color: 'var(--accent)' }}
+                      onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent-hover)'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--accent)'; }}
+                    >
+                      View Original Report
+                      <ExternalLink size={12} />
+                    </Link>
+                  )}
 
                   {entry.vendor_name && (
                     <div className="text-xs" style={{ color: 'var(--text-muted)' }}>

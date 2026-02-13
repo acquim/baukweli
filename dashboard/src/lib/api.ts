@@ -7,6 +7,10 @@ import type {
   VendorDeepDiveResponse,
   TicketEvidenceResponse,
   BuildingHeatmapResponse,
+  InspectorListResponse,
+  DispatchTaskCreate,
+  DispatchTaskResponse,
+  TicketListResponse,
 } from '@/types/api';
 
 const BASE_URL = '/api/v1';
@@ -23,10 +27,15 @@ async function fetchJSON<T>(url: string): Promise<T> {
 export const api = {
   getSummary: () => fetchJSON<DashboardSummary>(`${DASH}/summary`),
   getMap: () => fetchJSON<DashboardMapResponse>(`${DASH}/map`),
-  getLiabilityShield: (vendorId?: string) =>
-    fetchJSON<LiabilityShieldResponse>(
-      vendorId ? `${DASH}/liability-shield?vendor_id=${vendorId}` : `${DASH}/liability-shield`,
-    ),
+  getLiabilityShield: (vendorId?: string, buildingId?: string) => {
+    const params = new URLSearchParams();
+    if (vendorId) params.set('vendor_id', vendorId);
+    if (buildingId) params.set('building_id', buildingId);
+    const qs = params.toString();
+    return fetchJSON<LiabilityShieldResponse>(
+      qs ? `${DASH}/liability-shield?${qs}` : `${DASH}/liability-shield`,
+    );
+  },
   getVendorAccountability: () => fetchJSON<VendorAccountabilityResponse>(`${DASH}/vendor-accountability`),
   getVendorDeepDive: (vendorId: string) =>
     fetchJSON<VendorDeepDiveResponse>(`${DASH}/vendors/${vendorId}/deep-dive`),
@@ -48,5 +57,29 @@ export const api = {
     const res = await fetch(`${DASH}/tickets/${ticketId}/report`, { method: 'POST' });
     if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
     return res.blob();
+  },
+  getTickets: (params: {
+    building_id?: string;
+    unit_id?: string;
+    category?: string;
+    status?: string;
+    page?: number;
+    page_size?: number;
+  }) => {
+    const urlParams = new URLSearchParams();
+    for (const [key, val] of Object.entries(params)) {
+      if (val !== undefined) urlParams.set(key, String(val));
+    }
+    return fetchJSON<TicketListResponse>(`${BASE_URL}/tickets?${urlParams.toString()}`);
+  },
+  getInspectors: () => fetchJSON<InspectorListResponse>(`${BASE_URL}/dispatch/inspectors`),
+  createDispatchTask: async (payload: DispatchTaskCreate): Promise<DispatchTaskResponse> => {
+    const res = await fetch(`${BASE_URL}/dispatch/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.json() as Promise<DispatchTaskResponse>;
   },
 };

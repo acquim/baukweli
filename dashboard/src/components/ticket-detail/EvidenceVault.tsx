@@ -1,16 +1,28 @@
 import { useState } from 'react';
-import { Camera, Droplets, MessageSquare, X } from 'lucide-react';
+import { Camera, Droplets, MessageSquare, X, Bell } from 'lucide-react';
 import type { InspectionEvidence } from '@/types/api';
+import { QuickTaskModal } from '@/components/QuickTaskModal';
 
 interface EvidenceVaultProps {
   inspections: InspectionEvidence[];
+  buildingId: string;
+  buildingAddress: string;
 }
 
-function PhotoCarousel({ inspections }: { inspections: InspectionEvidence[] }) {
+function PhotoCarousel({
+  inspections,
+  buildingId,
+  buildingAddress,
+}: {
+  inspections: InspectionEvidence[];
+  buildingId: string;
+  buildingAddress: string;
+}) {
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  const [showTaskModal, setShowTaskModal] = useState(false);
 
-  const allPhotos = inspections.flatMap(insp =>
-    (insp.photo_urls ?? []).map(url => ({
+  const allPhotos = inspections.flatMap((insp) =>
+    (insp.photo_urls ?? []).map((url) => ({
       url,
       date: new Date(insp.created_at).toLocaleDateString('de-DE'),
     }))
@@ -18,25 +30,69 @@ function PhotoCarousel({ inspections }: { inspections: InspectionEvidence[] }) {
 
   if (allPhotos.length === 0) {
     return (
-      <div className="flex items-center gap-3 px-4 py-6 rounded-lg" style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
-        <Camera size={20} style={{ color: 'var(--text-muted)' }} />
-        <span className="text-sm" style={{ color: 'var(--text-muted)' }}>No photos available</span>
-      </div>
+      <>
+        <div
+          className="flex flex-col gap-3 px-4 py-6 rounded-lg"
+          style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}
+        >
+          <div className="flex items-center gap-3">
+            <Camera size={20} style={{ color: 'var(--text-muted)' }} />
+            <span className="text-sm" style={{ color: 'var(--text-muted)' }}>
+              Awaiting Caretaker Upload
+            </span>
+          </div>
+          <button
+            onClick={() => setShowTaskModal(true)}
+            className="self-start flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer transition-colors"
+            style={{
+              backgroundColor: 'rgba(251,191,36,0.15)',
+              color: 'var(--warning)',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = 'rgba(251,191,36,0.25)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'rgba(251,191,36,0.15)';
+            }}
+          >
+            <Bell size={14} />
+            Send Reminder
+          </button>
+        </div>
+
+        {showTaskModal && (
+          <QuickTaskModal
+            buildingId={buildingId}
+            buildingAddress={buildingAddress}
+            onClose={() => setShowTaskModal(false)}
+            onSent={() => setShowTaskModal(false)}
+          />
+        )}
+      </>
     );
   }
 
+  const useGrid = allPhotos.length >= 4;
+
   return (
     <>
-      <div className="flex gap-3 overflow-x-auto pb-2">
+      <div className={useGrid ? 'grid grid-cols-2 gap-3' : 'flex gap-3 overflow-x-auto pb-2'}>
         {allPhotos.map((photo, i) => (
           <button
             key={i}
             onClick={() => setSelectedPhoto(photo.url)}
-            className="shrink-0 rounded-lg overflow-hidden border transition-transform hover:scale-105"
-            style={{ borderColor: 'var(--border)' }}
+            className="rounded-lg overflow-hidden border transition-transform hover:scale-105"
+            style={{ borderColor: 'var(--border)', ...(useGrid ? {} : { flexShrink: 0 }) }}
           >
-            <img src={photo.url} alt={`Evidence ${i + 1}`} className="w-28 h-20 object-cover" />
-            <div className="text-xs px-2 py-1" style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-card)' }}>
+            <img
+              src={photo.url}
+              alt={`Evidence ${i + 1}`}
+              className={useGrid ? 'w-full h-32 object-cover' : 'w-28 h-20 object-cover'}
+            />
+            <div
+              className="text-xs px-2 py-1"
+              style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-card)' }}
+            >
               {photo.date}
             </div>
           </button>
@@ -66,21 +122,26 @@ function PhotoCarousel({ inspections }: { inspections: InspectionEvidence[] }) {
 
 function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] }) {
   const rows = inspections
-    .filter(insp => insp.metadata_)
-    .map(insp => ({
+    .filter((insp) => insp.metadata_)
+    .map((insp) => ({
       date: new Date(insp.created_at).toLocaleDateString('de-DE'),
-      severity: (insp.metadata_?.severity as string) ?? '—',
-      moisture: (insp.metadata_?.moisture_level as string) ?? '—',
-      area: insp.metadata_?.area_sqm != null ? `${insp.metadata_.area_sqm} m²` : '—',
-      type: (insp.metadata_?.mold_type as string) ?? '—',
-      cost: insp.metadata_?.estimated_cost != null ? `€${insp.metadata_.estimated_cost}` : '—',
+      severity: (insp.metadata_?.severity as string) ?? '\u2014',
+      moisture: (insp.metadata_?.moisture_level as string) ?? '\u2014',
+      area: insp.metadata_?.area_sqm != null ? `${insp.metadata_.area_sqm} m\u00B2` : '\u2014',
+      type: (insp.metadata_?.mold_type as string) ?? '\u2014',
+      cost: insp.metadata_?.estimated_cost != null ? `\u20AC${insp.metadata_.estimated_cost}` : '\u2014',
     }));
 
   if (rows.length === 0) {
     return (
-      <div className="flex items-center gap-3 px-4 py-6 rounded-lg" style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
+      <div
+        className="flex items-center gap-3 px-4 py-6 rounded-lg"
+        style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}
+      >
         <Droplets size={20} style={{ color: 'var(--text-muted)' }} />
-        <span className="text-sm" style={{ color: 'var(--text-muted)' }}>No sensor data recorded</span>
+        <span className="text-sm" style={{ color: 'var(--text-muted)' }}>
+          Awaiting sensor data upload
+        </span>
       </div>
     );
   }
@@ -90,8 +151,12 @@ function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] })
       <table className="w-full text-sm min-w-[500px]">
         <thead>
           <tr style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
-            {['Date', 'Severity', 'Moisture', 'Area', 'Type', 'Cost'].map(h => (
-              <th key={h} className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-secondary)' }}>
+            {['Date', 'Severity', 'Moisture', 'Area', 'Type', 'Cost'].map((h) => (
+              <th
+                key={h}
+                className="text-left px-3 py-2 font-medium"
+                style={{ color: 'var(--text-secondary)' }}
+              >
                 {h}
               </th>
             ))}
@@ -100,24 +165,38 @@ function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] })
         <tbody>
           {rows.map((row, i) => (
             <tr key={i} className="border-t" style={{ borderColor: 'var(--border)' }}>
-              <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{row.date}</td>
+              <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
+                {row.date}
+              </td>
               <td className="px-3 py-2">
                 <span
                   className="px-2 py-0.5 rounded text-xs font-medium capitalize"
                   style={{
-                    backgroundColor: row.severity === 'high' || row.severity === 'critical'
-                      ? 'rgba(248,113,113,0.15)' : 'rgba(251,191,36,0.15)',
-                    color: row.severity === 'high' || row.severity === 'critical'
-                      ? 'var(--danger)' : 'var(--warning)',
+                    backgroundColor:
+                      row.severity === 'high' || row.severity === 'critical'
+                        ? 'rgba(248,113,113,0.15)'
+                        : 'rgba(251,191,36,0.15)',
+                    color:
+                      row.severity === 'high' || row.severity === 'critical'
+                        ? 'var(--danger)'
+                        : 'var(--warning)',
                   }}
                 >
                   {row.severity}
                 </span>
               </td>
-              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{row.moisture}</td>
-              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{row.area}</td>
-              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{row.type}</td>
-              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{row.cost}</td>
+              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>
+                {row.moisture}
+              </td>
+              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>
+                {row.area}
+              </td>
+              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>
+                {row.type}
+              </td>
+              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>
+                {row.cost}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -128,13 +207,18 @@ function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] })
 
 function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
   const tenantKeywords = /mieter|bewohner|tenant|mieterin|interview|befragung|aussage|angabe/i;
-  const tenantNotes = inspections.filter(insp => insp.notes && tenantKeywords.test(insp.notes));
+  const tenantNotes = inspections.filter((insp) => insp.notes && tenantKeywords.test(insp.notes));
 
   if (tenantNotes.length === 0) {
     return (
-      <div className="flex items-center gap-3 px-4 py-6 rounded-lg" style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
+      <div
+        className="flex items-center gap-3 px-4 py-6 rounded-lg"
+        style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}
+      >
         <MessageSquare size={20} style={{ color: 'var(--text-muted)' }} />
-        <span className="text-sm" style={{ color: 'var(--text-muted)' }}>No tenant statements recorded</span>
+        <span className="text-sm" style={{ color: 'var(--text-muted)' }}>
+          Awaiting tenant statement
+        </span>
       </div>
     );
   }
@@ -146,14 +230,16 @@ function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
           <div className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
             {new Date(insp.created_at).toLocaleDateString('de-DE')}
           </div>
-          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{insp.notes}</p>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+            {insp.notes}
+          </p>
         </div>
       ))}
     </div>
   );
 }
 
-export function EvidenceVault({ inspections }: EvidenceVaultProps) {
+export function EvidenceVault({ inspections, buildingId, buildingAddress }: EvidenceVaultProps) {
   return (
     <div
       className="rounded-xl border p-5 space-y-6"
@@ -163,24 +249,39 @@ export function EvidenceVault({ inspections }: EvidenceVaultProps) {
         animation: 'slideUp 0.3s ease-out both',
       }}
     >
-      <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Evidence Vault</h3>
+      <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
+        Evidence Vault
+      </h3>
 
       <div className="space-y-2">
-        <h4 className="text-sm font-medium flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+        <h4
+          className="text-sm font-medium flex items-center gap-2"
+          style={{ color: 'var(--text-secondary)' }}
+        >
           <Camera size={14} /> Photos
         </h4>
-        <PhotoCarousel inspections={inspections} />
+        <PhotoCarousel
+          inspections={inspections}
+          buildingId={buildingId}
+          buildingAddress={buildingAddress}
+        />
       </div>
 
       <div className="space-y-2">
-        <h4 className="text-sm font-medium flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+        <h4
+          className="text-sm font-medium flex items-center gap-2"
+          style={{ color: 'var(--text-secondary)' }}
+        >
           <Droplets size={14} /> Sensor Logs
         </h4>
         <SensorLogsTable inspections={inspections} />
       </div>
 
       <div className="space-y-2">
-        <h4 className="text-sm font-medium flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+        <h4
+          className="text-sm font-medium flex items-center gap-2"
+          style={{ color: 'var(--text-secondary)' }}
+        >
           <MessageSquare size={14} /> Tenant Statements
         </h4>
         <TenantSummary inspections={inspections} />

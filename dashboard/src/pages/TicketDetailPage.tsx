@@ -1,4 +1,4 @@
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, AlertTriangle } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -11,6 +11,7 @@ import { HeatmapCorrelation } from '@/components/ticket-detail/HeatmapCorrelatio
 
 export function TicketDetailPage() {
   const { ticketId } = useParams<{ ticketId: string }>();
+  const navigate = useNavigate();
 
   const { data: evidence, isLoading, error } = useQuery({
     queryKey: ['ticket-evidence', ticketId],
@@ -93,14 +94,20 @@ export function TicketDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left column */}
         <div className="lg:col-span-2 space-y-6">
-          <EvidenceVault inspections={evidence.inspections} />
+          <EvidenceVault
+            inspections={evidence.inspections}
+            buildingId={evidence.building_id}
+            buildingAddress={evidence.building_address}
+          />
           <GhostTimeline timeline={evidence.ghost_timeline} currentTicketId={evidence.ticket_id} />
           {heatmap && (
             <HeatmapCorrelation
+              buildingId={evidence.building_id}
               units={heatmap.units}
               floorCount={heatmap.floor_count}
               unitsPerFloor={heatmap.units_per_floor}
               highlightUnitId={evidence.unit_id}
+              onUnitSwitch={(newTicketId) => navigate(`/ticket/${newTicketId}`)}
             />
           )}
         </div>
@@ -113,6 +120,7 @@ export function TicketDetailPage() {
             status={evidence.status}
             vendor={evidence.vendor}
             category={evidence.category}
+            evidenceReadiness={evidence.evidence_readiness}
           />
         </div>
       </div>

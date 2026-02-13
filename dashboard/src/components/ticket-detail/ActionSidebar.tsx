@@ -2,16 +2,17 @@ import { useState } from 'react';
 import { Wrench, FileText, Mail, Loader2 } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { VendorInfo } from '@/types/api';
+import type { VendorInfo, EvidenceReadiness } from '@/types/api';
 
 interface ActionSidebarProps {
   ticketId: string;
   status: string;
   vendor: VendorInfo | null;
   category: string;
+  evidenceReadiness: EvidenceReadiness;
 }
 
-export function ActionSidebar({ ticketId, status, vendor, category }: ActionSidebarProps) {
+export function ActionSidebar({ ticketId, status, vendor, category, evidenceReadiness }: ActionSidebarProps) {
   const queryClient = useQueryClient();
   const [reportLoading, setReportLoading] = useState(false);
 
@@ -38,6 +39,7 @@ export function ActionSidebar({ ticketId, status, vendor, category }: ActionSide
   };
 
   const canApprove = status === 'detected';
+  const canGenerateReport = evidenceReadiness.completion_pct >= 80;
 
   return (
     <div
@@ -72,16 +74,21 @@ export function ActionSidebar({ ticketId, status, vendor, category }: ActionSide
       {/* Generate Legal Report */}
       <button
         onClick={handleGenerateReport}
-        disabled={reportLoading}
-        className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors"
+        disabled={reportLoading || !canGenerateReport}
+        className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         style={{
-          backgroundColor: 'rgba(251, 191, 36, 0.15)',
+          backgroundColor: canGenerateReport ? 'rgba(251, 191, 36, 0.15)' : 'rgba(251, 191, 36, 0.05)',
           color: 'var(--warning)',
         }}
       >
         {reportLoading ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
         Generate Legal Report
       </button>
+      {!canGenerateReport && (
+        <p className="text-xs px-1" style={{ color: 'var(--text-muted)' }}>
+          Evidence readiness must be &ge;80% to generate report
+        </p>
+      )}
 
       {/* Contact Vendor */}
       {vendor && (
