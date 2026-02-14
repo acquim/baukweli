@@ -102,7 +102,8 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 │   │   │   ├── buildings.py    # Building list, detail, heatmap
 │   │   │   ├── inspections.py  # CRUD with multipart upload
 │   │   │   ├── briefing.py     # Morning briefing priorities
-│   │   │   └── dashboard.py    # Management dashboard KPIs, map, liability, vendors
+│   │   │   ├── dashboard.py    # Management dashboard KPIs, map, liability, vendors
+│   │   │   └── organization.py # Admin org settings (GET/PATCH)
 │   │   └── schemas/            # Pydantic models
 │   ├── core/
 │   │   ├── database.py         # SQLAlchemy async engine
@@ -112,7 +113,10 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 │   │   ├── ticket.py           # Ticket with vendor_id FK
 │   │   ├── inspection.py
 │   │   ├── raw_ticket.py
-│   │   └── vendor.py           # Vendor entity
+│   │   ├── vendor.py           # Vendor entity
+│   │   ├── organization.py     # Organization (multi-tenant)
+│   │   ├── user.py             # User with RBAC roles
+│   │   └── scim_token.py       # SCIM provisioning tokens
 │   ├── services/
 │   │   ├── csv_handler/        # CSV parsing with ERP auto-detection
 │   │   ├── nlp/                # Category normalization & PII redaction
@@ -132,7 +136,8 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 │       ├── pages/
 │       │   ├── DashboardPage.tsx    # KPIs + map + status/category charts
 │       │   ├── LiabilityPage.tsx    # LEGAL_MOLD evidence tracker
-│       │   └── VendorPage.tsx       # Vendor ghost rate analysis
+│       │   ├── VendorPage.tsx       # Vendor ghost rate analysis
+│       │   └── SettingsPage.tsx     # Org settings, SSO status, SCIM tokens
 │       ├── lib/
 │       │   ├── api.ts              # API client (fetch wrapper)
 │       │   └── utils.ts            # Risk colors, formatting helpers
@@ -167,7 +172,7 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 │
 ├── alembic/                    # Database migrations (001–003)
 ├── scripts/seed_data.py        # Seed script with buildings, vendors, tickets, inspections
-└── tests/                      # Backend tests (119 tests)
+└── tests/                      # Backend tests (249 tests)
     ├── conftest.py             # SQLite test DB with PG type adapters
     ├── unit/
     │   ├── test_dashboard_api.py   # Dashboard endpoint tests (18 tests)
@@ -177,7 +182,8 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
     │   ├── test_ghost_detector.py
     │   ├── test_german_edge_cases.py
     │   ├── test_pii_redactor.py
-    │   └── test_file_upload.py
+    │   ├── test_file_upload.py
+    │   └── test_organization_api.py # Org settings endpoint tests (6 tests)
     └── integration/
         └── test_csv_ingestion.py
 ```
@@ -221,6 +227,12 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 
 15. **Accessibility / Fat-Finger**: All interactive elements ≥ 48dp minHeight. Submit button pinned to bottom viewport on inspection screen with shadow separator. Photo buttons ≥ 64dp, remove buttons 32x32.
 
+16. **Organization Settings**: Admin-only Settings page with three sections: SSO & Domain (view/edit org name + domain, computed `sso_enabled` badge from `auth0_org_id`), SCIM Tokens (generate, one-time display, copy, revoke with confirmation), and Audit Logs (placeholder).
+
+17. **Auth & RBAC**: Auth0 JWT authentication with dev-mode bypass (`auth_enabled=False`). Role hierarchy: ADMIN > MANAGER > INSPECTOR > VIEWER. `AdminUser`, `ManagerUser`, `InspectorUser` type aliases enforce minimum role via `require_role()` dependency. Auto-provisioning on first login.
+
+18. **SCIM 2.0 Provisioning**: RFC 7643/7644-compliant user provisioning at `/scim/v2/Users`. Bearer token auth (hashed, max 2 active per org). Supports Create, Read, List (with filter), Patch (replace active), Delete (deactivate).
+
 ### Database Schema
 
 - **buildings**: Property registry with erp_id, floor_count, units_per_floor, latitude, longitude
@@ -228,6 +240,9 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 - **raw_tickets**: Immutable original data for audit trail
 - **inspections**: Follow-up data with inspector_id, metadata (JSONB), photo_urls, notes
 - **vendors**: Service providers with name, contact_email, phone, specializations
+- **organizations**: Multi-tenant orgs with slug, auth0_org_id, domain, settings (JSONB)
+- **users**: Auth0-backed users with role (ADMIN/MANAGER/INSPECTOR/VIEWER), org_id FK
+- **scim_tokens**: SCIM bearer tokens with hash, is_active, optional expires_at
 
 ### Database Migrations
 
@@ -269,6 +284,15 @@ HMI System is a Property Maintenance Interface with a Python backend, React mana
 - `GET /api/v1/dashboard/vendor-accountability` - Vendor ghost rates sorted desc
 - `GET /api/v1/dashboard/vendors` - List vendors
 - `POST /api/v1/dashboard/vendors` - Create vendor
+
+**Organization:**
+- `GET /api/v1/organization` - Get current org details (Admin only)
+- `PATCH /api/v1/organization` - Update org name/domain (Admin only)
+
+**SCIM Admin:**
+- `POST /api/v1/scim-admin/tokens` - Generate SCIM bearer token (Admin, max 2 active)
+- `GET /api/v1/scim-admin/tokens` - List org's SCIM tokens
+- `DELETE /api/v1/scim-admin/tokens/{id}` - Revoke a SCIM token
 
 **Health:**
 - `GET /api/v1/health` - Health check
