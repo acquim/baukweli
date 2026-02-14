@@ -1,14 +1,14 @@
 /**
- * Tab navigation layout with identity header and profile drawer.
+ * Tab navigation layout with identity header.
+ * Profile drawer is managed at the root layout level.
  */
 
-import { useState } from 'react';
 import { Tabs, Redirect } from 'expo-router';
 import { View, Text, StyleSheet } from 'react-native';
 import { useAppStore } from '@/store';
 import { useAuth } from '@/contexts/AuthContext';
+import { useDrawer } from '../_layout';
 import { IdentityHeader } from '@/components/profile/IdentityHeader';
-import { ProfileDrawer } from '@/components/profile/ProfileDrawer';
 
 // Simple icon components
 function BriefingIcon({ focused }: { focused: boolean }) {
@@ -52,60 +52,57 @@ function SyncIcon({ focused }: { focused: boolean }) {
 
 export default function TabsLayout() {
   const { isAuthenticated, isLoading } = useAuth();
-  const [drawerVisible, setDrawerVisible] = useState(false);
+  const { openDrawer } = useDrawer();
 
   if (isLoading) return null;
   if (!isAuthenticated) return <Redirect href="/login" />;
 
   return (
-    <>
-      <Tabs
-        screenOptions={{
-          header: () => (
-            <IdentityHeader onAvatarPress={() => setDrawerVisible(true)} />
-          ),
-          tabBarStyle: {
-            backgroundColor: '#1a1a2e',
-            borderTopColor: '#2a2a4e',
-          },
-          tabBarActiveTintColor: '#4f8cff',
-          tabBarInactiveTintColor: '#888',
+    <Tabs
+      screenOptions={{
+        header: ({ options }) => (
+          <IdentityHeader
+            title={options.title || ''}
+            onAvatarPress={openDrawer}
+          />
+        ),
+        tabBarStyle: {
+          backgroundColor: '#1a1a2e',
+          borderTopColor: '#2a2a4e',
+        },
+        tabBarActiveTintColor: '#4f8cff',
+        tabBarInactiveTintColor: '#888',
+      }}
+    >
+      <Tabs.Screen
+        name="briefing"
+        options={{
+          title: 'Briefing',
+          tabBarIcon: ({ focused }) => <BriefingIcon focused={focused} />,
         }}
-      >
-        <Tabs.Screen
-          name="briefing"
-          options={{
-            title: 'Briefing',
-            tabBarIcon: ({ focused }) => <BriefingIcon focused={focused} />,
-          }}
-        />
-        <Tabs.Screen
-          name="buildings"
-          options={{
-            title: 'Buildings',
-            tabBarIcon: ({ focused }) => <BuildingsIcon focused={focused} />,
-          }}
-        />
-        <Tabs.Screen
-          name="tasks"
-          options={{
-            title: 'Tasks',
-            tabBarIcon: ({ focused }) => <TasksIcon focused={focused} />,
-          }}
-        />
-        <Tabs.Screen
-          name="sync"
-          options={{
-            title: 'Sync',
-            tabBarIcon: ({ focused }) => <SyncIcon focused={focused} />,
-          }}
-        />
-      </Tabs>
-      <ProfileDrawer
-        visible={drawerVisible}
-        onClose={() => setDrawerVisible(false)}
       />
-    </>
+      <Tabs.Screen
+        name="buildings"
+        options={{
+          title: 'Buildings',
+          tabBarIcon: ({ focused }) => <BuildingsIcon focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="tasks"
+        options={{
+          title: 'Tasks',
+          tabBarIcon: ({ focused }) => <TasksIcon focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="sync"
+        options={{
+          title: 'Sync',
+          tabBarIcon: ({ focused }) => <SyncIcon focused={focused} />,
+        }}
+      />
+    </Tabs>
   );
 }
 

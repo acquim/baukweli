@@ -6,6 +6,23 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Building, Ticket, Briefing } from '@/types';
 
+// Sync log types
+export type SyncLogType =
+  | 'sync_start'
+  | 'sync_complete'
+  | 'item_synced'
+  | 'item_failed'
+  | 'reconnected'
+  | 'disconnected';
+
+export interface SyncLogEntry {
+  id: string;
+  timestamp: string;
+  type: SyncLogType;
+  message: string;
+  details?: string;
+}
+
 // Lazy MMKV initialization to avoid TypeScript issues
 function getMMKVStorage() {
   try {
@@ -70,6 +87,11 @@ interface AppState {
   // API configuration
   apiUrl: string;
   setApiUrl: (url: string) => void;
+
+  // Sync log (ephemeral, not persisted)
+  syncLog: SyncLogEntry[];
+  addSyncLogEntry: (entry: Omit<SyncLogEntry, 'id' | 'timestamp'>) => void;
+  clearSyncLog: () => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -112,6 +134,21 @@ export const useAppStore = create<AppState>()(
       // API configuration
       apiUrl: 'http://localhost:8000/api/v1',
       setApiUrl: (url) => set({ apiUrl: url }),
+
+      // Sync log (ephemeral)
+      syncLog: [],
+      addSyncLogEntry: (entry) =>
+        set((state) => ({
+          syncLog: [
+            {
+              ...entry,
+              id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              timestamp: new Date().toISOString(),
+            },
+            ...state.syncLog,
+          ].slice(0, 50),
+        })),
+      clearSyncLog: () => set({ syncLog: [] }),
     }),
     {
       name: 'app-storage',

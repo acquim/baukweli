@@ -8,10 +8,10 @@ import {
   View,
   Text,
   TouchableOpacity,
-  Image,
   ScrollView,
   Animated,
   Dimensions,
+  Platform,
   StyleSheet,
   Easing,
 } from 'react-native';
@@ -29,6 +29,44 @@ interface ProfileDrawerProps {
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const DRAWER_WIDTH = Math.min(SCREEN_WIDTH * 0.8, 320);
+
+function DrawerAvatar({ picture }: { picture?: string }) {
+  const [error, setError] = useState(false);
+
+  if (picture && !error) {
+    if (Platform.OS === 'web') {
+      return (
+        <View style={[styles.largeAvatarFallback, { overflow: 'hidden' }]}>
+          <img
+            src={picture}
+            crossOrigin="anonymous"
+            referrerPolicy="no-referrer"
+            style={{ width: 80, height: 80, borderRadius: 40, objectFit: 'cover' }}
+            onError={() => setError(true)}
+          />
+        </View>
+      );
+    }
+    // Not importing Image at top-level to avoid unused import on web
+    const { Image } = require('react-native');
+    return (
+      <Image
+        source={{ uri: picture }}
+        style={styles.largeAvatar}
+        onError={() => setError(true)}
+      />
+    );
+  }
+
+  return (
+    <View style={styles.largeAvatarFallback}>
+      <Svg width={40} height={40} viewBox="0 0 24 24" fill="none">
+        <Circle cx="12" cy="8" r="4" fill="#fff" />
+        <Path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6" fill="#fff" />
+      </Svg>
+    </View>
+  );
+}
 
 export function ProfileDrawer({ visible, onClose }: ProfileDrawerProps) {
   const insets = useSafeAreaInsets();
@@ -125,16 +163,7 @@ export function ProfileDrawer({ visible, onClose }: ProfileDrawerProps) {
         >
           {/* User identity */}
           <View style={styles.identitySection}>
-            {user?.picture ? (
-              <Image source={{ uri: user.picture }} style={styles.largeAvatar} />
-            ) : (
-              <View style={styles.largeAvatarFallback}>
-                <Svg width={40} height={40} viewBox="0 0 24 24" fill="none">
-                  <Circle cx="12" cy="8" r="4" fill="#fff" />
-                  <Path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6" fill="#fff" />
-                </Svg>
-              </View>
-            )}
+            <DrawerAvatar picture={user?.picture} />
             <Text style={styles.userName}>{user?.name || 'Inspector'}</Text>
             <Text style={styles.userEmail}>{user?.email || ''}</Text>
             {user?.role && (

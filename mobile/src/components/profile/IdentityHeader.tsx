@@ -1,68 +1,33 @@
 /**
- * Custom tab header with user identity, name, and status indicators.
- * Replaces the default React Navigation header.
+ * Custom tab header: page title on left, status indicators + avatar on right.
  */
 
 import React from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Path } from 'react-native-svg';
-import { useAuth } from '@/contexts/AuthContext';
+import { AvatarButton } from './AvatarButton';
 import { StatusIndicators } from './StatusIndicators';
 
 interface IdentityHeaderProps {
+  title: string;
   onAvatarPress: () => void;
 }
 
-function DefaultAvatarIcon({ size = 22 }: { size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Circle cx="12" cy="8" r="4" fill="#fff" />
-      <Path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6" fill="#fff" />
-    </Svg>
-  );
-}
-
-export function IdentityHeader({ onAvatarPress }: IdentityHeaderProps) {
+export function IdentityHeader({ title, onAvatarPress }: IdentityHeaderProps) {
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.content}>
-        <TouchableOpacity
-          style={styles.identityRow}
-          onPress={onAvatarPress}
-          activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          {user?.picture ? (
-            <Image source={{ uri: user.picture }} style={styles.avatar} />
-          ) : (
-            <View style={styles.avatarFallback}>
-              <DefaultAvatarIcon size={22} />
-            </View>
-          )}
-          <View style={styles.nameContainer}>
-            <Text style={styles.userName} numberOfLines={1}>
-              {user?.name || user?.email || 'Inspector'}
-            </Text>
-            {user?.role && (
-              <Text style={styles.userRole} numberOfLines={1}>
-                {formatRole(user.role)}
-              </Text>
-            )}
-          </View>
-        </TouchableOpacity>
+        <Text style={styles.title} numberOfLines={1}>{title}</Text>
 
-        <StatusIndicators compact />
+        <View style={styles.rightSection}>
+          <StatusIndicators compact />
+          <AvatarButton size={36} onPress={onAvatarPress} />
+        </View>
       </View>
     </View>
   );
-}
-
-function formatRole(role: string): string {
-  return role.charAt(0).toUpperCase() + role.slice(1).toLowerCase();
 }
 
 const styles = StyleSheet.create({
@@ -75,41 +40,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingLeft: 16,
+    paddingRight: 4,
     height: 56,
   },
-  identityRow: {
+  title: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: 'bold',
+    flex: 1,
+  },
+  rightSection: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    flex: 1,
-    minHeight: 48,
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-  },
-  avatarFallback: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#4f8cff',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  nameContainer: {
-    flex: 1,
-    maxWidth: 160,
-  },
-  userName: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  userRole: {
-    color: '#888',
-    fontSize: 11,
-    marginTop: 1,
+    gap: 8,
   },
 });

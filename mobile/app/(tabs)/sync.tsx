@@ -1,5 +1,5 @@
 /**
- * Sync status screen
+ * Sync status console with hero card, activity timeline, and settings.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -9,33 +9,180 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   TextInput,
   Alert,
+  LayoutAnimation,
+  Platform,
+  UIManager,
 } from 'react-native';
 import { useAppStore } from '@/store';
+import type { SyncLogEntry, SyncLogType } from '@/store';
 import { apiClient } from '@/services/api/client';
 import { database } from '@/services/database/schema';
 import { syncManager } from '@/services/sync/SyncManager';
+import { formatRelativeTime } from '@/components/profile/StatusIndicators';
+
+// Enable LayoutAnimation on Android
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+// -- Helpers ------------------------------------------------------------------
+
+const DOT_COLORS: Record<SyncLogType, string> = {
+  item_synced: '#4ade80',
+  sync_complete: '#4f8cff',
+  sync_start: '#4f8cff',
+  item_failed: '#ff4444',
+  reconnected: '#ff9f43',
+  disconnected: '#ff9f43',
+};
+
+function formatTime(isoString: string): string {
+  const d = new Date(isoString);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+// -- Sub-components -----------------------------------------------------------
+
+function StatusHeroCard({
+  isOnline,
+  isSyncing,
+  pendingSyncCount,
+  lastSyncTime,
+}: {
+  isOnline: boolean;
+  isSyncing: boolean;
+  pendingSyncCount: number;
+  lastSyncTime: string | null;
+}) {
+  let tint: string;
+  let label: string;
+  let sublabel: string | null = null;
+  let icon: string;
+
+  if (isSyncing) {
+    tint = '#1a2a4e';
+    label = 'Syncing...';
+    icon = '↻';
+  } else if (!isOnline) {
+    tint = '#3a1a1a';
+    label = 'Offline';
+    sublabel = 'Items will sync when reconnected';
+    icon = '✕';
+  } else if (pendingSyncCount > 0) {
+    tint = '#3a2a1a';
+    label = `${pendingSyncCount} item${pendingSyncCount !== 1 ? 's' : ''} waiting`;
+    icon = '◷';
+  } else {
+    tint = '#1a3a2a';
+    label = 'All synced';
+    sublabel = lastSyncTime ? formatRelativeTime(lastSyncTime) : null;
+    icon = '✓';
+  }
+
+  return (
+    <View style={[styles.heroCard, { backgroundColor: tint }]}>
+      <Text style={styles.heroIcon}>{icon}</Text>
+      <Text style={styles.heroLabel}>{label}</Text>
+      {sublabel && <Text style={styles.heroSublabel}>{sublabel}</Text>}
+    </View>
+  );
+}
+
+function ActivityTimeline({ entries }: { entries: SyncLogEntry[] }) {
+  if (entries.length === 0) {
+    return (
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Activity</Text>
+        <Text style={styles.emptyText}>No sync activity this session</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>Activity</Text>
+      <View style={styles.timeline}>
+        {entries.slice(0, 20).map((entry) => (
+          <View key={entry.id} style={styles.timelineRow}>
+            <View
+              style={[
+                styles.timelineDot,
+                { backgroundColor: DOT_COLORS[entry.type] || '#888' },
+              ]}
+            />
+            <Text style={styles.timelineTime}>{formatTime(entry.timestamp)}</Text>
+            <Text style={styles.timelineMessage} numberOfLines={1}>
+              {entry.message}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function ConnectionStatus({
+  isOnline,
+  healthStatus,
+  latencyMs,
+}: {
+  isOnline: boolean;
+  healthStatus: 'unknown' | 'healthy' | 'error';
+  latencyMs: number | null;
+}) {
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>Connection</Text>
+      <View style={styles.connectionRow}>
+        <View style={[styles.connDot, isOnline ? styles.connOnline : styles.connOffline]} />
+        <Text style={styles.connectionLabel}>
+          Network: {isOnline ? 'Online' : 'Offline'}
+        </Text>
+      </View>
+      <View style={styles.connectionRow}>
+        <View
+          style={[
+            styles.connDot,
+            healthStatus === 'healthy'
+              ? styles.connOnline
+              : healthStatus === 'error'
+              ? styles.connOffline
+              : styles.connUnknown,
+          ]}
+        />
+        <Text style={styles.connectionLabel}>
+          API:{' '}
+          {healthStatus === 'healthy'
+            ? `Connected${latencyMs !== null ? ` (${latencyMs}ms)` : ''}`
+            : healthStatus === 'error'
+            ? 'Unreachable'
+            : 'Checking...'}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+// -- Main Screen --------------------------------------------------------------
 
 export default function SyncScreen() {
-  const {
-    isOnline,
-    pendingSyncCount,
-    lastSyncTime,
-    isSyncing,
-    setIsSyncing,
-    setPendingSyncCount,
-    setLastSyncTime,
-    apiUrl,
-    setApiUrl,
-  } = useAppStore();
+  const isOnline = useAppStore((s) => s.isOnline);
+  const pendingSyncCount = useAppStore((s) => s.pendingSyncCount);
+  const lastSyncTime = useAppStore((s) => s.lastSyncTime);
+  const isSyncing = useAppStore((s) => s.isSyncing);
+  const syncLog = useAppStore((s) => s.syncLog);
+  const apiUrl = useAppStore((s) => s.apiUrl);
+  const setApiUrl = useAppStore((s) => s.setApiUrl);
+  const setPendingSyncCount = useAppStore((s) => s.setPendingSyncCount);
 
   const [tempApiUrl, setTempApiUrl] = useState(apiUrl);
   const [healthStatus, setHealthStatus] = useState<'unknown' | 'healthy' | 'error'>('unknown');
-  const [syncLog, setSyncLog] = useState<string[]>([]);
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Check health on mount and when API URL changes
+  // Health check on mount and when API URL changes
   useEffect(() => {
     checkHealth();
   }, [apiUrl]);
@@ -46,8 +193,12 @@ export default function SyncScreen() {
   }, []);
 
   const checkHealth = async () => {
+    setHealthStatus('unknown');
+    setLatencyMs(null);
     try {
+      const start = Date.now();
       await apiClient.healthCheck();
+      setLatencyMs(Date.now() - start);
       setHealthStatus('healthy');
     } catch {
       setHealthStatus('error');
@@ -71,28 +222,15 @@ export default function SyncScreen() {
   }, [tempApiUrl, setApiUrl]);
 
   const handleSyncNow = useCallback(async () => {
-    if (isSyncing) return;
+    if (isSyncing || !isOnline) return;
+    await syncManager.syncAll();
+    await loadPendingCount();
+  }, [isSyncing, isOnline]);
 
-    setIsSyncing(true);
-    setSyncLog((prev) => [...prev, `[${new Date().toLocaleTimeString()}] Starting sync...`]);
-
-    try {
-      const result = await syncManager.syncAll();
-      setSyncLog((prev) => [
-        ...prev,
-        `[${new Date().toLocaleTimeString()}] Sync completed: ${result.success} success, ${result.failed} failed`,
-      ]);
-      setLastSyncTime(new Date().toISOString());
-      await loadPendingCount();
-    } catch (error) {
-      setSyncLog((prev) => [
-        ...prev,
-        `[${new Date().toLocaleTimeString()}] Sync error: ${error}`,
-      ]);
-    } finally {
-      setIsSyncing(false);
-    }
-  }, [isSyncing, setIsSyncing, setLastSyncTime, setPendingSyncCount]);
+  const toggleSettings = useCallback(() => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setSettingsOpen((prev) => !prev);
+  }, []);
 
   const handleClearData = useCallback(() => {
     Alert.alert(
@@ -108,10 +246,6 @@ export default function SyncScreen() {
             useAppStore.getState().setBuildings([]);
             useAppStore.getState().setCurrentBriefing(null);
             setPendingSyncCount(0);
-            setSyncLog((prev) => [
-              ...prev,
-              `[${new Date().toLocaleTimeString()}] Local data cleared`,
-            ]);
           },
         },
       ]
@@ -119,163 +253,245 @@ export default function SyncScreen() {
   }, [setPendingSyncCount]);
 
   return (
-    <ScrollView style={styles.container}>
-      {/* Connection Status */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Connection Status</Text>
-        <View style={styles.statusRow}>
-          <View style={[styles.statusDot, isOnline ? styles.statusOnline : styles.statusOffline]} />
-          <Text style={styles.statusText}>{isOnline ? 'Online' : 'Offline'}</Text>
-        </View>
-        <View style={styles.statusRow}>
-          <View
-            style={[
-              styles.statusDot,
-              healthStatus === 'healthy'
-                ? styles.statusOnline
-                : healthStatus === 'error'
-                ? styles.statusOffline
-                : styles.statusUnknown,
-            ]}
-          />
-          <Text style={styles.statusText}>
-            API:{' '}
-            {healthStatus === 'healthy'
-              ? 'Connected'
-              : healthStatus === 'error'
-              ? 'Error'
-              : 'Checking...'}
-          </Text>
-        </View>
-      </View>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {/* A) Status Hero Card */}
+      <StatusHeroCard
+        isOnline={isOnline}
+        isSyncing={isSyncing}
+        pendingSyncCount={pendingSyncCount}
+        lastSyncTime={lastSyncTime}
+      />
 
-      {/* API Configuration */}
+      {/* B) Activity Timeline */}
+      <ActivityTimeline entries={syncLog} />
+
+      {/* C) Connection */}
+      <ConnectionStatus
+        isOnline={isOnline}
+        healthStatus={healthStatus}
+        latencyMs={latencyMs}
+      />
+
+      {/* D) Manual Sync */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>API Configuration</Text>
-        <TextInput
-          style={styles.input}
-          value={tempApiUrl}
-          onChangeText={setTempApiUrl}
-          placeholder="API URL"
-          placeholderTextColor="#666"
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
         <TouchableOpacity
-          style={[styles.button, styles.secondaryButton]}
-          onPress={handleSaveApiUrl}
-        >
-          <Text style={styles.buttonText}>Save & Reconnect</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Sync Status */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Sync Status</Text>
-        <View style={styles.syncInfo}>
-          <View style={styles.syncRow}>
-            <Text style={styles.syncLabel}>Pending Items:</Text>
-            <Text style={[styles.syncValue, pendingSyncCount > 0 && styles.syncPending]}>
-              {pendingSyncCount}
-            </Text>
-          </View>
-          <View style={styles.syncRow}>
-            <Text style={styles.syncLabel}>Last Sync:</Text>
-            <Text style={styles.syncValue}>
-              {lastSyncTime
-                ? new Date(lastSyncTime).toLocaleString()
-                : 'Never'}
-            </Text>
-          </View>
-        </View>
-
-        <TouchableOpacity
-          style={[styles.button, styles.primaryButton, isSyncing && styles.buttonDisabled]}
+          style={[
+            styles.syncButton,
+            (isSyncing || !isOnline) && styles.syncButtonDisabled,
+          ]}
           onPress={handleSyncNow}
           disabled={isSyncing || !isOnline}
+          activeOpacity={0.7}
         >
-          {isSyncing ? (
-            <ActivityIndicator color="#fff" size="small" />
-          ) : (
-            <Text style={styles.buttonText}>🔄 Sync Now</Text>
-          )}
+          <Text
+            style={[
+              styles.syncButtonText,
+              (isSyncing || !isOnline) && styles.syncButtonTextDisabled,
+            ]}
+          >
+            {isSyncing ? 'Syncing...' : 'Sync Now'}
+          </Text>
         </TouchableOpacity>
-
         {!isOnline && (
-          <Text style={styles.offlineNote}>Sync requires internet connection</Text>
+          <Text style={styles.offlineHint}>Sync requires internet connection</Text>
         )}
       </View>
 
-      {/* Sync Log */}
+      {/* E) Settings (collapsible) */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Sync Log</Text>
-        <View style={styles.logContainer}>
-          {syncLog.length > 0 ? (
-            syncLog.slice(-10).map((log, index) => (
-              <Text key={index} style={styles.logText}>
-                {log}
-              </Text>
-            ))
-          ) : (
-            <Text style={styles.emptyLog}>No sync activity yet</Text>
-          )}
-        </View>
+        <TouchableOpacity onPress={toggleSettings} activeOpacity={0.7}>
+          <View style={styles.settingsHeader}>
+            <Text style={styles.sectionTitle}>Settings</Text>
+            <Text style={styles.chevron}>{settingsOpen ? '▾' : '▸'}</Text>
+          </View>
+        </TouchableOpacity>
+        {settingsOpen && (
+          <View style={styles.settingsBody}>
+            <Text style={styles.inputLabel}>API URL</Text>
+            <TextInput
+              style={styles.input}
+              value={tempApiUrl}
+              onChangeText={setTempApiUrl}
+              placeholder="API URL"
+              placeholderTextColor="#666"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <TouchableOpacity
+              style={styles.saveButton}
+              onPress={handleSaveApiUrl}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.saveButtonText}>Save & Reconnect</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
-      {/* Danger Zone */}
+      {/* F) Danger Zone */}
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, styles.dangerTitle]}>Danger Zone</Text>
         <TouchableOpacity
-          style={[styles.button, styles.dangerButton]}
+          style={styles.dangerButton}
           onPress={handleClearData}
+          activeOpacity={0.7}
         >
-          <Text style={styles.buttonText}>🗑️ Clear Local Data</Text>
+          <Text style={styles.dangerButtonText}>Clear Local Data</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>
   );
 }
 
+// -- Styles -------------------------------------------------------------------
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0f0f1e',
   },
+  content: {
+    paddingBottom: 40,
+  },
+
+  // Hero Card
+  heroCard: {
+    margin: 16,
+    borderRadius: 12,
+    padding: 24,
+    alignItems: 'center',
+    gap: 6,
+  },
+  heroIcon: {
+    fontSize: 28,
+    color: '#fff',
+    marginBottom: 4,
+  },
+  heroLabel: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  heroSublabel: {
+    color: '#aaa',
+    fontSize: 13,
+  },
+
+  // Section
   section: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1a1a2e',
   },
   sectionTitle: {
     color: '#888',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
-    marginBottom: 12,
+    marginBottom: 10,
   },
-  statusRow: {
+
+  // Timeline
+  timeline: {
+    gap: 8,
+  },
+  timelineRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
+    gap: 8,
   },
-  statusDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    marginRight: 8,
+  timelineDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  statusOnline: {
+  timelineTime: {
+    color: '#666',
+    fontSize: 12,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    width: 50,
+  },
+  timelineMessage: {
+    color: '#ccc',
+    fontSize: 13,
+    flex: 1,
+  },
+  emptyText: {
+    color: '#555',
+    fontSize: 13,
+    fontStyle: 'italic',
+  },
+
+  // Connection
+  connectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  connDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  connOnline: {
     backgroundColor: '#4ade80',
   },
-  statusOffline: {
+  connOffline: {
     backgroundColor: '#ff4444',
   },
-  statusUnknown: {
+  connUnknown: {
     backgroundColor: '#888',
   },
-  statusText: {
-    color: '#fff',
+  connectionLabel: {
+    color: '#ccc',
     fontSize: 14,
+  },
+
+  // Sync button (ghost/outline style)
+  syncButton: {
+    borderWidth: 1,
+    borderColor: '#4f8cff',
+    borderRadius: 8,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  syncButtonDisabled: {
+    borderColor: '#333',
+  },
+  syncButtonText: {
+    color: '#4f8cff',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  syncButtonTextDisabled: {
+    color: '#555',
+  },
+  offlineHint: {
+    color: '#ff9f43',
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+
+  // Settings
+  settingsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  chevron: {
+    color: '#888',
+    fontSize: 14,
+  },
+  settingsBody: {
+    marginTop: 8,
+    gap: 10,
+  },
+  inputLabel: {
+    color: '#888',
+    fontSize: 12,
   },
   input: {
     backgroundColor: '#1a1a2e',
@@ -284,78 +500,33 @@ const styles = StyleSheet.create({
     color: '#fff',
     borderWidth: 1,
     borderColor: '#2a2a4e',
-    marginBottom: 12,
   },
-  button: {
-    padding: 14,
-    borderRadius: 8,
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  primaryButton: {
-    backgroundColor: '#4f8cff',
-  },
-  secondaryButton: {
+  saveButton: {
     backgroundColor: '#2a2a4e',
+    borderRadius: 8,
+    paddingVertical: 12,
+    alignItems: 'center',
   },
-  dangerButton: {
-    backgroundColor: '#ff4444',
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
+  saveButtonText: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '600',
   },
-  syncInfo: {
-    backgroundColor: '#1a1a2e',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 12,
-  },
-  syncRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  syncLabel: {
-    color: '#888',
-    fontSize: 14,
-  },
-  syncValue: {
-    color: '#fff',
-    fontSize: 14,
-  },
-  syncPending: {
-    color: '#ff9f43',
-    fontWeight: 'bold',
-  },
-  offlineNote: {
-    color: '#ff9f43',
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  logContainer: {
-    backgroundColor: '#1a1a2e',
-    borderRadius: 8,
-    padding: 12,
-    maxHeight: 200,
-  },
-  logText: {
-    color: '#888',
-    fontSize: 12,
-    fontFamily: 'monospace',
-    marginBottom: 4,
-  },
-  emptyLog: {
-    color: '#666',
-    fontSize: 12,
-    fontStyle: 'italic',
-  },
+
+  // Danger
   dangerTitle: {
     color: '#ff4444',
+  },
+  dangerButton: {
+    borderWidth: 1,
+    borderColor: '#ff4444',
+    borderRadius: 8,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  dangerButtonText: {
+    color: '#ff4444',
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

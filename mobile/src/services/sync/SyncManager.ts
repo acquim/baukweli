@@ -15,9 +15,46 @@ interface SyncResult {
   total: number;
 }
 
+// Event emitter types
+export type SyncEventType =
+  | 'sync_start'
+  | 'sync_complete'
+  | 'item_synced'
+  | 'item_failed';
+
+export interface SyncEvent {
+  type: SyncEventType;
+  message: string;
+  details?: string;
+}
+
+export type SyncEventListener = (event: SyncEvent) => void;
+
 class SyncManager {
   private isSyncing: boolean = false;
   private syncInterval: NodeJS.Timeout | null = null;
+  private listeners: Set<SyncEventListener> = new Set();
+
+  /**
+   * Subscribe to sync events. Returns an unsubscribe function.
+   */
+  addEventListener(listener: SyncEventListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(type: SyncEventType, message: string, details?: string): void {
+    const event: SyncEvent = { type, message, details };
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch {
+        // Don't let listener errors break sync
+      }
+    }
+  }
 
   /**
    * Start background sync with periodic checks
@@ -28,7 +65,7 @@ class SyncManager {
     }
 
     this.syncInterval = setInterval(() => {
-      if (apiClient.getIsOnline()) {
+      if (useAppStore.getState().isOnline) {
         this.syncAll().catch(console.error);
       }
     }, intervalMs);
@@ -64,6 +101,12 @@ class SyncManager {
         status: string;
       }>;
 
+      if (pendingItems.length === 0) {
+        return { success: 0, failed: 0, total: 0 };
+      }
+
+      this.emit('sync_start', `Syncing ${pendingItems.length} item${pendingItems.length !== 1 ? 's' : ''}...`);
+
       let success = 0;
       let failed = 0;
 
@@ -71,14 +114,24 @@ class SyncManager {
         const result = await this.syncItem(item);
         if (result) {
           success++;
+          this.emit('item_synced', `Synced ${item.type}`, item.id);
         } else {
           failed++;
+          this.emit('item_failed', `Failed to sync ${item.type}`, item.id);
         }
       }
 
       // Update pending count
       const remaining = await database.getPendingSyncItems();
       useAppStore.getState().setPendingSyncCount(remaining.length);
+
+      // Set last sync time
+      useAppStore.getState().setLastSyncTime(new Date().toISOString());
+
+      this.emit(
+        'sync_complete',
+        `Sync complete: ${success} synced${failed > 0 ? `, ${failed} failed` : ''}`,
+      );
 
       return { success, failed, total: pendingItems.length };
     } finally {

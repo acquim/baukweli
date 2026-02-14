@@ -4,9 +4,55 @@
  * compact=false renders full text labels for the drawer.
  */
 
-import React from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, Animated, StyleSheet } from 'react-native';
 import { useAppStore } from '@/store';
+
+/**
+ * Pulsing blue dot shown while sync is in progress.
+ * Scale animates 1 → 1.6 → 1 over 1.2s with matching opacity.
+ */
+function PulsingSyncDot() {
+  const anim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(anim, {
+          toValue: 1,
+          duration: 600,
+          useNativeDriver: true,
+        }),
+        Animated.timing(anim, {
+          toValue: 0,
+          duration: 600,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [anim]);
+
+  const scale = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.6],
+  });
+
+  const opacity = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.4],
+  });
+
+  return (
+    <Animated.View
+      style={[
+        styles.syncDot,
+        { transform: [{ scale }], opacity },
+      ]}
+    />
+  );
+}
 
 interface StatusIndicatorsProps {
   compact?: boolean;
@@ -22,7 +68,7 @@ export function StatusIndicators({ compact = true }: StatusIndicatorsProps) {
     return (
       <View style={styles.compactRow}>
         <View style={[styles.dot, isOnline ? styles.dotOnline : styles.dotOffline]} />
-        {isSyncing && <ActivityIndicator size={12} color="#4f8cff" style={styles.compactSpinner} />}
+        {isSyncing && <PulsingSyncDot />}
         {pendingSyncCount > 0 && !isSyncing && (
           <View style={styles.syncBadge}>
             <Text style={styles.syncBadgeText}>
@@ -52,7 +98,7 @@ export function StatusIndicators({ compact = true }: StatusIndicatorsProps) {
       )}
       {isSyncing && (
         <View style={styles.fullRow}>
-          <ActivityIndicator size={12} color="#4f8cff" />
+          <PulsingSyncDot />
           <Text style={styles.fullLabel}>Syncing...</Text>
         </View>
       )}
@@ -61,7 +107,7 @@ export function StatusIndicators({ compact = true }: StatusIndicatorsProps) {
   );
 }
 
-function formatRelativeTime(isoString: string): string {
+export function formatRelativeTime(isoString: string): string {
   const now = Date.now();
   const then = new Date(isoString).getTime();
   const diffMs = now - then;
@@ -86,6 +132,12 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
   },
+  syncDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#4f8cff',
+  },
   dotOnline: {
     backgroundColor: '#4ade80',
   },
@@ -94,9 +146,6 @@ const styles = StyleSheet.create({
   },
   dotPending: {
     backgroundColor: '#ff9f43',
-  },
-  compactSpinner: {
-    marginLeft: 2,
   },
   syncBadge: {
     backgroundColor: '#ff9f43',
