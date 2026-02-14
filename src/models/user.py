@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, Enum, ForeignKey, String
+from sqlalchemy import Boolean, Enum, ForeignKey, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -24,6 +24,9 @@ class User(Base):
     """User entity linked to Auth0 identity."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        UniqueConstraint("external_id", "org_id", name="uq_users_external_id_org"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -32,6 +35,9 @@ class User(Base):
     )
     auth0_sub: Mapped[str] = mapped_column(
         String(256), unique=True, index=True, nullable=False
+    )
+    external_id: Mapped[str | None] = mapped_column(
+        String(256), nullable=True, index=True
     )
     email: Mapped[str] = mapped_column(String(256), index=True, nullable=False)
     name: Mapped[str | None] = mapped_column(String(256), nullable=True)

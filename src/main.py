@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from src.api.v1.endpoints.scim import router as scim_router
 from src.api.v1.router import router as api_router
 from src.config import get_settings
 
@@ -52,6 +53,8 @@ app.add_middleware(
 
 # Include API router
 app.include_router(api_router)
+# SCIM 2.0 endpoints (mounted at /scim/v2, not under /api/v1)
+app.include_router(scim_router)
 
 
 @app.get("/")

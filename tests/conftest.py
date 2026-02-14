@@ -262,6 +262,48 @@ async def make_auth_client(async_session: AsyncSession):
     app.dependency_overrides.pop(get_async_session, None)
 
 
+@pytest_asyncio.fixture
+async def scim_token(async_session: AsyncSession, test_org):
+    """Create a SCIM token for the test organization.
+
+    Returns a dict with 'raw' (plaintext) and 'model' (ScimToken).
+    """
+    from src.core.scim_auth import generate_token, hash_token
+    from src.models.scim_token import ScimToken
+
+    raw_token = generate_token()
+    token = ScimToken(
+        org_id=test_org.id,
+        token_hash=hash_token(raw_token),
+        description="Test SCIM token",
+        is_active=True,
+    )
+    async_session.add(token)
+    await async_session.flush()
+    return {"raw": raw_token, "model": token}
+
+
+@pytest_asyncio.fixture
+async def scim_client(
+    async_session: AsyncSession, scim_token
+) -> AsyncGenerator[AsyncClient, None]:
+    """HTTP client with SCIM Bearer token header (no JWT auth override)."""
+
+    async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
+        yield async_session
+
+    app.dependency_overrides[get_async_session] = override_get_session
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Authorization": f"Bearer {scim_token['raw']}"},
+    ) as ac:
+        yield ac
+
+    app.dependency_overrides.pop(get_async_session, None)
+
+
 @pytest.fixture
 def sample_immoware24_csv() -> bytes:
     """Sample Immoware24 CSV data."""

@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     auth0_client_id: str = ""
     auth_enabled: bool = True
 
+    # SCIM
+    scim_base_url: str = "http://localhost:8000"
+
     # CORS
     cors_origins: list[str] = [
         "http://localhost:5173",
