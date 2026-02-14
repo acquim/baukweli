@@ -45,7 +45,7 @@ export function DashboardLayout() {
         <div className="flex items-center justify-between px-6 py-5 border-b" style={{ borderColor: 'var(--border)' }}>
           <div className="flex items-center gap-3">
             <Building2 size={24} style={{ color: 'var(--accent)' }} />
-            <span className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>HMI Dashboard</span>
+            <span className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Baukweli</span>
           </div>
           <button
             className="md:hidden p-1 rounded-lg cursor-pointer"
@@ -118,7 +118,7 @@ export function DashboardLayout() {
           </button>
           <div className="flex items-center gap-2 flex-1">
             <Building2 size={18} style={{ color: 'var(--accent)' }} />
-            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>HMI Dashboard</span>
+            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Baukweli</span>
           </div>
           <button
             onClick={() => logout({ logoutParams: { returnTo: window.location.origin } })}

@@ -15,7 +15,7 @@ async def lifespan(app: FastAPI):
     """Application lifespan handler."""
     # Startup
     settings = get_settings()
-    print(f"Starting HMI System API on {settings.api_host}:{settings.api_port}")
+    print(f"Starting Baukweli API on {settings.api_host}:{settings.api_port}")
 
     # Pre-load spaCy model
     try:
@@ -29,11 +29,11 @@ async def lifespan(app: FastAPI):
     yield
 
     # Shutdown
-    print("Shutting down HMI System API")
+    print("Shutting down Baukweli API")
 
 
 app = FastAPI(
-    title="HMI System - Property Maintenance Interface",
+    title="Baukweli - Property Maintenance Platform",
     description="Core Engine for German ERP integration with NLP-based category normalization, PII redaction, and ghost ticket detection.",
     version="1.0.0",
     lifespan=lifespan,
@@ -61,7 +61,7 @@ app.include_router(scim_router)
 async def root():
     """Root endpoint with API information."""
     return {
-        "name": "HMI System - Property Maintenance Interface",
+        "name": "Baukweli - Property Maintenance Platform",
         "version": "1.0.0",
         "docs": "/docs",
         "health": "/api/v1/health",

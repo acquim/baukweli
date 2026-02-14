@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "HMI Mobile",
-    "slug": "hmi-mobile",
+    "name": "Baukweli",
+    "slug": "baukweli",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-    "scheme": "hmi-mobile",
+    "scheme": "baukweli",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
@@ -15,7 +15,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.hmi.mobile"
+      "bundleIdentifier": "com.baukweli.mobile"
     },
     "android": {
       "adaptiveIcon": {
@@ -24,7 +24,7 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.hmi.mobile"
+      "package": "com.baukweli.mobile"
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -40,13 +40,13 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow HMI to access your camera for inspection photos."
+          "cameraPermission": "Allow Baukweli to access your camera for inspection photos."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow HMI to access your photos for inspection uploads."
+          "photosPermission": "Allow Baukweli to access your photos for inspection uploads."
         }
       ]
     ]

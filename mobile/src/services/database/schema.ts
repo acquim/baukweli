@@ -4,7 +4,7 @@
 
 import * as SQLite from 'expo-sqlite';
 
-const DB_NAME = 'hmi_mobile.db';
+const DB_NAME = 'baukweli.db';
 
 // Current schema version
 const SCHEMA_VERSION = 1;

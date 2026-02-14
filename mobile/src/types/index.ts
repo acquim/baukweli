@@ -1,5 +1,5 @@
 /**
- * Type definitions for HMI Mobile App
+ * Type definitions for Baukweli Mobile App
  */
 
 // Building types

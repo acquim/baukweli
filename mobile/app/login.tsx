@@ -79,7 +79,7 @@ export default function LoginScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <View style={styles.card}>
-        <Text style={styles.title}>HMI Mobile</Text>
+        <Text style={styles.title}>Baukweli</Text>
         <Text style={styles.subtitle}>Property Maintenance Inspector</Text>
 
         <View style={styles.inputContainer}>

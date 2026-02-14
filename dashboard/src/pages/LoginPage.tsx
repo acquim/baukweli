@@ -94,7 +94,7 @@ export function LoginPage() {
             className="text-xl font-semibold"
             style={{ color: 'var(--text-primary)' }}
           >
-            HMI Dashboard
+            Baukweli
           </h1>
           <p
             className="text-sm text-center"

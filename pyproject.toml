@@ -1,5 +1,5 @@
 [project]
-name = "hmi-system"
+name = "baukweli"
 version = "0.1.0"
 description = "Property Maintenance Interface - Core Engine for German ERP integration"
 readme = "README.md"

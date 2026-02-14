@@ -85,7 +85,7 @@ npx tsc --noEmit
 
 ## Architecture
 
-HMI System is a Property Maintenance Interface with a Python backend, React management dashboard, and React Native mobile app for field inspectors.
+Baukweli is a Property Maintenance Platform with a Python backend, React management dashboard, and React Native mobile app for field inspectors.
 
 ### Project Structure
 

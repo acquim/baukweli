@@ -50,6 +50,8 @@ interface AuthUser {
   email: string;
   name?: string;
   picture?: string;
+  role?: string;
+  org_name?: string;
 }
 
 export interface LoginOptions {
@@ -93,7 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pendingLoginOptions = useRef<LoginOptions | undefined>(undefined);
 
   const redirectUri = AuthSession.makeRedirectUri({
-    scheme: 'hmi-mobile',
+    scheme: 'baukweli',
   });
 
   const [request, result, promptAsync] = AuthSession.useAuthRequest(
@@ -106,7 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       usePKCE: true,
     },
-    discovery ?? undefined,
+    discovery,
   );
 
   // Restore session on mount
@@ -117,12 +119,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const storedUser = await storage.getItemAsync(USER_KEY);
         if (storedToken && storedUser) {
           setUser(JSON.parse(storedUser));
-          // Refresh inspector_id on session restore
+          // Refresh inspector_id and role on session restore
           try {
             const me = await apiClient.getMe();
             if (me.inspector_id) {
               setInspectorId(me.inspector_id);
             }
+            setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name } : prev);
           } catch {
             // Non-fatal
           }
@@ -174,14 +177,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               setUser(authUser);
             }
 
-            // Fetch profile to resolve inspector_id
+            // Fetch profile to resolve inspector_id and role
             try {
               const me = await apiClient.getMe();
               if (me.inspector_id) {
                 setInspectorId(me.inspector_id);
               }
+              setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name } : prev);
             } catch {
-              // Non-fatal: inspector_id won't be set
+              // Non-fatal: inspector_id and role won't be set
             }
           }
         } catch (error) {
