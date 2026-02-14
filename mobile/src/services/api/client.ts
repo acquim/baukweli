@@ -7,6 +7,8 @@ import type {
   Building,
   BuildingHeatmap,
   Briefing,
+  DispatchTaskListResponse,
+  DispatchTask,
   Inspection,
   InspectionDetail,
   PaginatedResponse,
@@ -68,6 +70,23 @@ class APIClient {
         }
         return Promise.reject(error);
       }
+    );
+
+    // Request interceptor for auth token
+    this.client.interceptors.request.use(
+      async (config) => {
+        try {
+          const SecureStore = require('expo-secure-store');
+          const token = await SecureStore.getItemAsync('auth_access_token');
+          if (token) {
+            config.headers.Authorization = `Bearer ${token}`;
+          }
+        } catch {
+          // SecureStore not available (e.g., during tests)
+        }
+        return config;
+      },
+      (error) => Promise.reject(error)
     );
   }
 
@@ -198,6 +217,27 @@ class APIClient {
     const response = await this.client.post(`/inspections/${inspectionId}/photos`, photos, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+    return response.data;
+  }
+
+  // Dispatch Tasks
+  async getDispatchedTasks(inspectorId: string): Promise<DispatchTaskListResponse> {
+    const response = await this.client.get('/dispatch/tasks', {
+      params: {
+        assigned_to: inspectorId,
+        status: ['pending', 'acknowledged'],
+      },
+    });
+    return response.data;
+  }
+
+  async acknowledgeTask(taskId: string): Promise<DispatchTask> {
+    const response = await this.client.patch(`/dispatch/tasks/${taskId}/acknowledge`);
+    return response.data;
+  }
+
+  async updateTaskStatus(taskId: string, status: string): Promise<DispatchTask> {
+    const response = await this.client.patch(`/dispatch/tasks/${taskId}/status`, { status });
     return response.data;
   }
 

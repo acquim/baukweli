@@ -173,12 +173,34 @@ export interface SurveyManifest {
   sections: SurveySection[];
 }
 
+// Dispatch Task types
+export interface DispatchTask {
+  id: string;
+  building_id: string;
+  building_address: string;
+  assigned_to: string | null;
+  inspector_name: string | null;
+  title: string;
+  message: string;
+  priority: 'urgent' | 'normal';
+  status: 'pending' | 'acknowledged' | 'in_progress' | 'completed' | 'cancelled';
+  ticket_ids: string[] | null;
+  acknowledged_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DispatchTaskListResponse {
+  tasks: DispatchTask[];
+}
+
 // Sync types
 export type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed';
 
 export interface SyncQueueItem {
   id: string;
-  type: 'inspection' | 'photo';
+  type: 'inspection' | 'photo' | 'task_status';
   data: Record<string, unknown>;
   created_at: string;
   status: SyncStatus;

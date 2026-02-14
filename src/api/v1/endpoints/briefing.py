@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
 from src.api.v1.schemas.briefing import BriefingResponse, PriorityTicket
+from src.core.auth import CurrentUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.ticket import Ticket, TicketStatus
@@ -58,6 +59,7 @@ def calculate_priority_score(
 @router.get("/{building_id}/priorities", response_model=BriefingResponse)
 async def get_building_priorities(
     session: DbSession,
+    current_user: CurrentUser,
     building_id: UUID,
     limit: int = Query(3, ge=1, le=20, description="Number of top priorities to return"),
 ) -> BriefingResponse:
@@ -66,10 +68,12 @@ async def get_building_priorities(
 
     Returns the top N tickets sorted by priority score,
     calculated using the formula:
-    Score = (Severity × 0.5) + (Recurrence × 0.3) + (Human Flag × 0.2)
+    Score = (Severity x 0.5) + (Recurrence x 0.3) + (Human Flag x 0.2)
     """
-    # Get building
-    building_query = select(Building).where(Building.id == building_id)
+    # Get building scoped to org
+    building_query = select(Building).where(
+        Building.id == building_id, Building.org_id == current_user.org_id
+    )
     building_result = await session.execute(building_query)
     building = building_result.scalar_one_or_none()
 
@@ -138,13 +142,16 @@ async def get_building_priorities(
 @router.patch("/{building_id}/tickets/{ticket_id}/flag")
 async def toggle_human_flag(
     session: DbSession,
+    current_user: CurrentUser,
     building_id: UUID,
     ticket_id: UUID,
     flagged: bool = Query(..., description="Set human flag value"),
 ) -> dict:
     """Toggle the human_flagged status on a ticket."""
-    # Verify building exists
-    building_query = select(Building).where(Building.id == building_id)
+    # Verify building exists and belongs to org
+    building_query = select(Building).where(
+        Building.id == building_id, Building.org_id == current_user.org_id
+    )
     building_result = await session.execute(building_query)
     building = building_result.scalar_one_or_none()
 

@@ -36,6 +36,7 @@ from src.api.v1.schemas.dashboard import (
     VendorListResponse,
     VendorResponse,
 )
+from src.core.auth import CurrentUser
 from src.core.database import get_async_session
 from src.models.building import Building
 from src.models.inspection import Inspection
@@ -47,32 +48,45 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 @router.get("/summary", response_model=DashboardSummaryResponse)
 async def get_dashboard_summary(
+    current_user: CurrentUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Portfolio KPIs: total buildings, tickets by status/category, avg risk score."""
+    org_id = current_user.org_id
+
     # Total buildings
-    result = await session.execute(select(func.count(Building.id)))
+    result = await session.execute(
+        select(func.count(Building.id)).where(Building.org_id == org_id)
+    )
     total_buildings = result.scalar() or 0
 
     # Total tickets
-    result = await session.execute(select(func.count(Ticket.id)))
+    result = await session.execute(
+        select(func.count(Ticket.id)).where(Ticket.org_id == org_id)
+    )
     total_tickets = result.scalar() or 0
 
     # Open tickets (not resolved)
     result = await session.execute(
-        select(func.count(Ticket.id)).where(Ticket.status != TicketStatus.RESOLVED)
+        select(func.count(Ticket.id)).where(
+            Ticket.org_id == org_id, Ticket.status != TicketStatus.RESOLVED
+        )
     )
     open_tickets = result.scalar() or 0
 
     # Ghost tickets
     result = await session.execute(
-        select(func.count(Ticket.id)).where(Ticket.is_ghost.is_(True))
+        select(func.count(Ticket.id)).where(
+            Ticket.org_id == org_id, Ticket.is_ghost.is_(True)
+        )
     )
     ghost_tickets = result.scalar() or 0
 
     # Tickets by status
     result = await session.execute(
-        select(Ticket.status, func.count(Ticket.id)).group_by(Ticket.status)
+        select(Ticket.status, func.count(Ticket.id))
+        .where(Ticket.org_id == org_id)
+        .group_by(Ticket.status)
     )
     status_counts = {row[0].value: row[1] for row in result.all()}
     tickets_by_status = StatusBreakdown(
@@ -89,6 +103,7 @@ async def get_dashboard_summary(
             func.count(Ticket.id),
             func.count(case((Ticket.is_ghost.is_(True), Ticket.id))),
         )
+        .where(Ticket.org_id == org_id)
         .group_by(Ticket.category)
         .order_by(func.count(Ticket.id).desc())
     )
@@ -98,12 +113,16 @@ async def get_dashboard_summary(
     ]
 
     # Average risk score
-    result = await session.execute(select(func.avg(Building.risk_score)))
+    result = await session.execute(
+        select(func.avg(Building.risk_score)).where(Building.org_id == org_id)
+    )
     avg_risk_score = round(result.scalar() or 0.0, 1)
 
     # High risk buildings (risk_score > 60)
     result = await session.execute(
-        select(func.count(Building.id)).where(Building.risk_score > 60)
+        select(func.count(Building.id)).where(
+            Building.org_id == org_id, Building.risk_score > 60
+        )
     )
     high_risk_building_count = result.scalar() or 0
 
@@ -121,10 +140,13 @@ async def get_dashboard_summary(
 
 @router.get("/map", response_model=DashboardMapResponse)
 async def get_dashboard_map(
+    current_user: CurrentUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Buildings with coordinates and risk data for Leaflet map."""
-    # Get buildings with aggregated ticket stats
+    org_id = current_user.org_id
+
+    # Get buildings with aggregated ticket stats scoped to org
     result = await session.execute(
         select(
             Building.id,
@@ -141,6 +163,7 @@ async def get_dashboard_map(
             ).label("ghost_ticket_count"),
         )
         .outerjoin(Ticket, Building.id == Ticket.building_id)
+        .where(Building.org_id == org_id)
         .group_by(Building.id)
     )
     rows = result.all()
@@ -188,15 +211,17 @@ async def get_dashboard_map(
 
 @router.get("/risk-trend", response_model=RiskTrendResponse)
 async def get_risk_trend(
+    current_user: CurrentUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Monthly risk trend over last 6 months."""
+    org_id = current_user.org_id
     six_months_ago = datetime.utcnow() - timedelta(days=180)
 
     result = await session.execute(
         select(Ticket.ticket_created_at, Ticket.is_ghost, Building.risk_score)
         .join(Building, Ticket.building_id == Building.id)
-        .where(Ticket.ticket_created_at >= six_months_ago)
+        .where(Ticket.org_id == org_id, Ticket.ticket_created_at >= six_months_ago)
         .order_by(Ticket.ticket_created_at)
     )
     rows = result.all()
@@ -231,19 +256,25 @@ async def get_risk_trend(
 
 @router.get("/liability-shield", response_model=LiabilityShieldResponse)
 async def get_liability_shield(
+    current_user: CurrentUser,
     vendor_id: UUID | None = None,
+    building_id: UUID | None = None,
     session: AsyncSession = Depends(get_async_session),
 ):
-    """LEGAL_MOLD cases with evidence completeness tracking. Optional vendor_id filter."""
-    # Get LEGAL_MOLD tickets with building info
+    """LEGAL_MOLD cases with evidence completeness tracking. Optional vendor_id/building_id filter."""
+    org_id = current_user.org_id
+
+    # Get LEGAL_MOLD tickets with building info scoped to org
     stmt = (
         select(Ticket)
-        .where(Ticket.category == "LEGAL_MOLD")
+        .where(Ticket.category == "LEGAL_MOLD", Ticket.org_id == org_id)
         .options(selectinload(Ticket.building), selectinload(Ticket.inspections))
         .order_by(Ticket.ticket_created_at.desc())
     )
     if vendor_id is not None:
         stmt = stmt.where(Ticket.vendor_id == vendor_id)
+    if building_id is not None:
+        stmt = stmt.where(Ticket.building_id == building_id)
     result = await session.execute(stmt)
     tickets = result.scalars().all()
 
@@ -298,12 +329,17 @@ async def get_liability_shield(
 
 @router.get("/vendor-accountability", response_model=VendorAccountabilityResponse)
 async def get_vendor_accountability(
+    current_user: CurrentUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Vendor ghost rate analysis for accountability tracking."""
-    # Get all vendors with their tickets and inspections
+    org_id = current_user.org_id
+
+    # Get all vendors with their tickets and inspections scoped to org
     result = await session.execute(
-        select(Vendor).options(
+        select(Vendor)
+        .where(Vendor.org_id == org_id)
+        .options(
             selectinload(Vendor.tickets).selectinload(Ticket.inspections)
         )
     )
@@ -369,11 +405,12 @@ async def get_vendor_accountability(
 
 @router.get("/vendors", response_model=VendorListResponse)
 async def list_vendors(
+    current_user: CurrentUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """List all vendors."""
     result = await session.execute(
-        select(Vendor).order_by(Vendor.name)
+        select(Vendor).where(Vendor.org_id == current_user.org_id).order_by(Vendor.name)
     )
     vendors = result.scalars().all()
     return VendorListResponse(
@@ -384,12 +421,15 @@ async def list_vendors(
 @router.post("/vendors", response_model=VendorResponse, status_code=201)
 async def create_vendor(
     request: VendorCreateRequest,
+    current_user: CurrentUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Create a new vendor."""
-    # Check for duplicate name
+    org_id = current_user.org_id
+
+    # Check for duplicate name within org
     result = await session.execute(
-        select(Vendor).where(Vendor.name == request.name)
+        select(Vendor).where(Vendor.name == request.name, Vendor.org_id == org_id)
     )
     existing = result.scalar_one_or_none()
     if existing:
@@ -400,6 +440,7 @@ async def create_vendor(
         contact_email=request.contact_email,
         phone=request.phone,
         specializations=request.specializations,
+        org_id=org_id,
     )
     session.add(vendor)
     await session.flush()
@@ -428,11 +469,16 @@ def _compute_ghost_cost(tickets: list) -> float | None:
 @router.get("/vendors/{vendor_id}/deep-dive", response_model=VendorDeepDiveResponse)
 async def get_vendor_deep_dive(
     vendor_id: UUID,
+    current_user: CurrentUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Vendor deep-dive: recurrence gap, ghost cost, alternative vendors."""
+    org_id = current_user.org_id
+
     result = await session.execute(
-        select(Vendor).where(Vendor.id == vendor_id).options(
+        select(Vendor)
+        .where(Vendor.id == vendor_id, Vendor.org_id == org_id)
+        .options(
             selectinload(Vendor.tickets).selectinload(Ticket.inspections)
         )
     )
@@ -495,9 +541,9 @@ async def get_vendor_deep_dive(
     # Alternative vendors with lower ghost rate in same categories
     vendor_cats = set(t.category for t in vendor.tickets)
     result = await session.execute(
-        select(Vendor).where(Vendor.id != vendor_id).options(
-            selectinload(Vendor.tickets)
-        )
+        select(Vendor)
+        .where(Vendor.id != vendor_id, Vendor.org_id == org_id)
+        .options(selectinload(Vendor.tickets))
     )
     other_vendors = result.scalars().all()
 
@@ -696,12 +742,13 @@ async def _build_ticket_evidence(
 @router.get("/tickets/{ticket_id}/evidence", response_model=TicketEvidenceResponse)
 async def get_ticket_evidence(
     ticket_id: UUID,
+    current_user: CurrentUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Full evidence view for a single ticket."""
     result = await session.execute(
         select(Ticket)
-        .where(Ticket.id == ticket_id)
+        .where(Ticket.id == ticket_id, Ticket.org_id == current_user.org_id)
         .options(
             selectinload(Ticket.building),
             selectinload(Ticket.inspections),
@@ -718,6 +765,7 @@ async def get_ticket_evidence(
 @router.post("/tickets/{ticket_id}/report")
 async def generate_ticket_report(
     ticket_id: UUID,
+    current_user: CurrentUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Generate a PDF evidence report for a ticket."""
@@ -725,7 +773,7 @@ async def generate_ticket_report(
 
     result = await session.execute(
         select(Ticket)
-        .where(Ticket.id == ticket_id)
+        .where(Ticket.id == ticket_id, Ticket.org_id == current_user.org_id)
         .options(
             selectinload(Ticket.building),
             selectinload(Ticket.inspections),

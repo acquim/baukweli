@@ -122,6 +122,9 @@ class SyncManager {
         case 'photo':
           await this.syncPhoto(data);
           break;
+        case 'task_status':
+          await this.syncTaskStatus(data);
+          break;
         default:
           throw new Error(`Unknown sync type: ${item.type}`);
       }
@@ -194,6 +197,21 @@ class SyncManager {
 
     // For now, just mark as synced
     await database.markPhotoUploaded(data.inspection_id, `synced:${data.filename}`);
+  }
+
+  /**
+   * Sync a task status update (acknowledge or status change)
+   */
+  private async syncTaskStatus(data: {
+    task_id: string;
+    action: 'acknowledge' | 'status';
+    status?: string;
+  }): Promise<void> {
+    if (data.action === 'acknowledge') {
+      await apiClient.acknowledgeTask(data.task_id);
+    } else if (data.action === 'status' && data.status) {
+      await apiClient.updateTaskStatus(data.task_id, data.status);
+    }
   }
 
   /**

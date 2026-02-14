@@ -12,6 +12,7 @@ from src.api.v1.schemas.ticket import (
     TicketResponse,
     TicketStatusEnum,
 )
+from src.core.auth import CurrentUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.ticket import Ticket, TicketStatus
@@ -22,6 +23,7 @@ router = APIRouter(prefix="/tickets", tags=["tickets"])
 @router.get("", response_model=TicketListResponse)
 async def list_tickets(
     session: DbSession,
+    current_user: CurrentUser,
     building_id: UUID | None = Query(None, description="Filter by building ID"),
     category: str | None = Query(None, description="Filter by normalized category"),
     is_ghost: bool | None = Query(None, description="Filter ghost tickets"),
@@ -35,8 +37,8 @@ async def list_tickets(
 
     Supports pagination and filtering by building, category, ghost status, etc.
     """
-    # Build query
-    query = select(Ticket)
+    # Build query scoped to org
+    query = select(Ticket).where(Ticket.org_id == current_user.org_id)
 
     if building_id:
         query = query.where(Ticket.building_id == building_id)
@@ -77,10 +79,15 @@ async def list_tickets(
 @router.get("/{ticket_id}", response_model=TicketDetailResponse)
 async def get_ticket(
     session: DbSession,
+    current_user: CurrentUser,
     ticket_id: UUID,
 ) -> TicketDetailResponse:
     """Get a single ticket by ID with building details."""
-    query = select(Ticket).options(selectinload(Ticket.building)).where(Ticket.id == ticket_id)
+    query = (
+        select(Ticket)
+        .options(selectinload(Ticket.building))
+        .where(Ticket.id == ticket_id, Ticket.org_id == current_user.org_id)
+    )
 
     result = await session.execute(query)
     ticket = result.scalar_one_or_none()
@@ -99,14 +106,17 @@ async def get_ticket(
 @router.get("/building/{building_id}", response_model=TicketListResponse)
 async def get_tickets_by_building(
     session: DbSession,
+    current_user: CurrentUser,
     building_id: UUID,
     is_ghost: bool | None = Query(None, description="Filter ghost tickets"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
 ) -> TicketListResponse:
     """Get all tickets for a specific building."""
-    # Verify building exists
-    building_query = select(Building).where(Building.id == building_id)
+    # Verify building exists and belongs to org
+    building_query = select(Building).where(
+        Building.id == building_id, Building.org_id == current_user.org_id
+    )
     building_result = await session.execute(building_query)
     building = building_result.scalar_one_or_none()
 
@@ -114,7 +124,9 @@ async def get_tickets_by_building(
         raise HTTPException(status_code=404, detail="Building not found")
 
     # Build ticket query
-    query = select(Ticket).where(Ticket.building_id == building_id)
+    query = select(Ticket).where(
+        Ticket.building_id == building_id, Ticket.org_id == current_user.org_id
+    )
 
     if is_ghost is not None:
         query = query.where(Ticket.is_ghost == is_ghost)
@@ -145,11 +157,14 @@ async def get_tickets_by_building(
 @router.patch("/{ticket_id}/status")
 async def update_ticket_status(
     session: DbSession,
+    current_user: CurrentUser,
     ticket_id: UUID,
     status: TicketStatusEnum,
 ) -> TicketResponse:
     """Update a ticket's status."""
-    query = select(Ticket).where(Ticket.id == ticket_id)
+    query = select(Ticket).where(
+        Ticket.id == ticket_id, Ticket.org_id == current_user.org_id
+    )
     result = await session.execute(query)
     ticket = result.scalar_one_or_none()
 

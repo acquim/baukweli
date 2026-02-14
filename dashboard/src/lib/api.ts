@@ -16,8 +16,31 @@ import type {
 const BASE_URL = '/api/v1';
 const DASH = `${BASE_URL}/dashboard`;
 
-async function fetchJSON<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+let tokenGetter: (() => Promise<string>) | null = null;
+
+export function setTokenGetter(getter: () => Promise<string>) {
+  tokenGetter = getter;
+}
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  if (!tokenGetter) return {};
+  try {
+    const token = await tokenGetter();
+    return { Authorization: `Bearer ${token}` };
+  } catch {
+    return {};
+  }
+}
+
+async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
+  const authHeaders = await getAuthHeaders();
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      ...authHeaders,
+      ...init?.headers,
+    },
+  });
   if (!res.ok) {
     throw new Error(`API error: ${res.status} ${res.statusText}`);
   }
@@ -45,16 +68,21 @@ export const api = {
   getBuildingHeatmap: (buildingId: string) =>
     fetchJSON<BuildingHeatmapResponse>(`${BASE_URL}/buildings/${buildingId}/heatmap`),
   updateTicketStatus: async (ticketId: string, status: string) => {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/tickets/${ticketId}/status`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ status }),
     });
     if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
     return res.json();
   },
   generateTicketReport: async (ticketId: string): Promise<Blob> => {
-    const res = await fetch(`${DASH}/tickets/${ticketId}/report`, { method: 'POST' });
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${DASH}/tickets/${ticketId}/report`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
     if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
     return res.blob();
   },
@@ -74,9 +102,10 @@ export const api = {
   },
   getInspectors: () => fetchJSON<InspectorListResponse>(`${BASE_URL}/dispatch/inspectors`),
   createDispatchTask: async (payload: DispatchTaskCreate): Promise<DispatchTaskResponse> => {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/dispatch/tasks`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);

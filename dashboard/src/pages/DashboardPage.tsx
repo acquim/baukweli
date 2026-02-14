@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { Building2, Ticket, Ghost, AlertTriangle, Shield } from 'lucide-react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { api } from '@/lib/api';
 import { KpiCard } from '@/components/KpiCard';
 import { PortfolioMap, type ActiveFilter } from '@/components/PortfolioMap';
 import { ErrorFallback } from '@/components/ErrorFallback';
-import { AlertsFeed } from '@/components/AlertsFeed';
+import { AlertsFeed, type Alert } from '@/components/AlertsFeed';
+import { QuickTaskModal } from '@/components/QuickTaskModal';
 import { RiskTrendOverlay } from '@/components/RiskTrendOverlay';
 import { KpiCardSkeleton, MapSkeleton, ChartSkeleton } from '@/components/Skeleton';
 import { formatCategory, STATUS_COLORS, CATEGORY_COLORS } from '@/lib/utils';
@@ -50,6 +52,31 @@ function CategoryTick({ x, y, payload }: { x: number; y: number; payload: { valu
 
 export function DashboardPage() {
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>(null);
+  const [focusBuildingId, setFocusBuildingId] = useState<string | null>(null);
+  const [quickTaskBuilding, setQuickTaskBuilding] = useState<{ id: string; address: string } | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+
+  const handleAlertClick = useCallback((alert: Alert) => {
+    switch (alert.type) {
+      case 'high_risk':
+        setFocusBuildingId(alert.buildingId);
+        mapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        break;
+      case 'no_inspection':
+        setFocusBuildingId(alert.buildingId);
+        mapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setQuickTaskBuilding({ id: alert.buildingId, address: alert.buildingAddress });
+        break;
+      case 'recurring':
+        navigate(`/liability?building_id=${alert.buildingId}`);
+        break;
+    }
+  }, [navigate]);
+
+  const handleFocusComplete = useCallback(() => {
+    setFocusBuildingId(null);
+  }, []);
 
   const { data: summary, isLoading: summaryLoading, isError: summaryError, refetch: refetchSummary } = useQuery({
     queryKey: ['dashboard-summary'],
@@ -159,13 +186,18 @@ export function DashboardPage() {
       </div>
 
       {/* Map */}
-      <div style={{ animation: 'fadeIn 0.5s ease-out 0.2s both' }}>
+      <div ref={mapRef} style={{ animation: 'fadeIn 0.5s ease-out 0.2s both' }}>
         <h2 className="text-lg font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>
           Portfolio Map
           {activeFilter === 'buildings' && <span className="text-sm font-normal ml-2" style={{ color: 'var(--text-muted)' }}>showing high-risk only</span>}
           {activeFilter === 'ghost_tickets' && <span className="text-sm font-normal ml-2" style={{ color: 'var(--text-muted)' }}>highlighting ghost buildings</span>}
         </h2>
-        <PortfolioMap buildings={mapData.buildings} activeFilter={activeFilter} />
+        <PortfolioMap
+          buildings={mapData.buildings}
+          activeFilter={activeFilter}
+          focusBuildingId={focusBuildingId}
+          onFocusComplete={handleFocusComplete}
+        />
       </div>
 
       {/* Charts */}
@@ -267,11 +299,21 @@ export function DashboardPage() {
       </div>
 
       {/* Alerts Feed */}
-      <AlertsFeed buildings={mapData.buildings} />
+      <AlertsFeed buildings={mapData.buildings} onAlertClick={handleAlertClick} />
 
       {/* Risk Trend Overlay */}
       {activeFilter === 'avg_risk' && (
         <RiskTrendOverlay onClose={() => setActiveFilter(null)} />
+      )}
+
+      {/* Quick Task Modal */}
+      {quickTaskBuilding && (
+        <QuickTaskModal
+          buildingId={quickTaskBuilding.id}
+          buildingAddress={quickTaskBuilding.address}
+          onClose={() => setQuickTaskBuilding(null)}
+          onSent={() => setQuickTaskBuilding(null)}
+        />
       )}
     </div>
   );

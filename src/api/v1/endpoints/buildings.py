@@ -12,6 +12,7 @@ from src.api.v1.schemas.building import (
     BuildingResponse,
     UnitRiskData,
 )
+from src.core.auth import CurrentUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.ticket import Ticket, TicketStatus
@@ -90,20 +91,29 @@ def parse_unit_position(unit_id: str, floor_count: int, units_per_floor: int) ->
 @router.get("", response_model=BuildingListResponse)
 async def list_buildings(
     session: DbSession,
+    current_user: CurrentUser,
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(50, ge=1, le=100, description="Items per page"),
 ) -> BuildingListResponse:
     """
     List all buildings with pagination.
     """
-    # Get total count
-    count_query = select(func.count()).select_from(Building)
+    # Get total count scoped to org
+    count_query = select(func.count()).select_from(
+        select(Building).where(Building.org_id == current_user.org_id).subquery()
+    )
     total_result = await session.execute(count_query)
     total = total_result.scalar() or 0
 
     # Apply pagination
     offset = (page - 1) * page_size
-    query = select(Building).order_by(Building.created_at.desc()).offset(offset).limit(page_size)
+    query = (
+        select(Building)
+        .where(Building.org_id == current_user.org_id)
+        .order_by(Building.created_at.desc())
+        .offset(offset)
+        .limit(page_size)
+    )
 
     result = await session.execute(query)
     buildings = result.scalars().all()
@@ -122,10 +132,13 @@ async def list_buildings(
 @router.get("/{building_id}", response_model=BuildingResponse)
 async def get_building(
     session: DbSession,
+    current_user: CurrentUser,
     building_id: UUID,
 ) -> BuildingResponse:
     """Get a single building by ID."""
-    query = select(Building).where(Building.id == building_id)
+    query = select(Building).where(
+        Building.id == building_id, Building.org_id == current_user.org_id
+    )
     result = await session.execute(query)
     building = result.scalar_one_or_none()
 
@@ -138,6 +151,7 @@ async def get_building(
 @router.get("/{building_id}/heatmap", response_model=BuildingHeatmapResponse)
 async def get_building_heatmap(
     session: DbSession,
+    current_user: CurrentUser,
     building_id: UUID,
 ) -> BuildingHeatmapResponse:
     """
@@ -146,8 +160,10 @@ async def get_building_heatmap(
     Returns risk data for each unit based on ticket count,
     category priority, and ghost status.
     """
-    # Get building
-    building_query = select(Building).where(Building.id == building_id)
+    # Get building scoped to org
+    building_query = select(Building).where(
+        Building.id == building_id, Building.org_id == current_user.org_id
+    )
     building_result = await session.execute(building_query)
     building = building_result.scalar_one_or_none()
 

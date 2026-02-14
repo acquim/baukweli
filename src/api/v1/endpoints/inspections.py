@@ -14,6 +14,7 @@ from src.api.v1.schemas.inspection import (
     InspectionResponse,
     InspectionUploadResponse,
 )
+from src.core.auth import CurrentUser
 from src.core.dependencies import DbSession
 from src.models.inspection import Inspection
 from src.models.ticket import Ticket, TicketStatus
@@ -25,6 +26,7 @@ router = APIRouter(prefix="/inspections", tags=["inspections"])
 @router.post("", response_model=InspectionUploadResponse)
 async def create_inspection(
     session: DbSession,
+    current_user: CurrentUser,
     ticket_id: UUID = Form(..., description="Associated ticket ID"),
     inspector_id: UUID | None = Form(None, description="Inspector UUID"),
     metadata: str = Form("{}", description="JSON metadata for the inspection"),
@@ -36,8 +38,10 @@ async def create_inspection(
 
     Supports multipart form data for file uploads.
     """
-    # Verify ticket exists
-    ticket_query = select(Ticket).where(Ticket.id == ticket_id)
+    # Verify ticket exists and belongs to org
+    ticket_query = select(Ticket).where(
+        Ticket.id == ticket_id, Ticket.org_id == current_user.org_id
+    )
     ticket_result = await session.execute(ticket_query)
     ticket = ticket_result.scalar_one_or_none()
 
@@ -57,6 +61,7 @@ async def create_inspection(
         metadata_=metadata_dict,
         notes=notes,
         photo_urls=[],
+        org_id=current_user.org_id,
     )
     session.add(inspection)
     await session.flush()  # Get the ID without committing
@@ -99,13 +104,16 @@ async def create_inspection(
 @router.post("/json", response_model=InspectionResponse)
 async def create_inspection_json(
     session: DbSession,
+    current_user: CurrentUser,
     request: InspectionCreateRequest,
 ) -> InspectionResponse:
     """
     Create a new inspection via JSON body (without file upload).
     """
-    # Verify ticket exists
-    ticket_query = select(Ticket).where(Ticket.id == request.ticket_id)
+    # Verify ticket exists and belongs to org
+    ticket_query = select(Ticket).where(
+        Ticket.id == request.ticket_id, Ticket.org_id == current_user.org_id
+    )
     ticket_result = await session.execute(ticket_query)
     ticket = ticket_result.scalar_one_or_none()
 
@@ -118,6 +126,7 @@ async def create_inspection_json(
         metadata_=request.metadata_,
         notes=request.notes,
         photo_urls=[],
+        org_id=current_user.org_id,
     )
     session.add(inspection)
 
@@ -133,6 +142,7 @@ async def create_inspection_json(
 @router.get("", response_model=InspectionListResponse)
 async def list_inspections(
     session: DbSession,
+    current_user: CurrentUser,
     ticket_id: UUID | None = Query(None, description="Filter by ticket ID"),
     inspector_id: UUID | None = Query(None, description="Filter by inspector ID"),
     page: int = Query(1, ge=1, description="Page number"),
@@ -141,7 +151,7 @@ async def list_inspections(
     """
     List inspections with optional filters.
     """
-    query = select(Inspection)
+    query = select(Inspection).where(Inspection.org_id == current_user.org_id)
 
     if ticket_id:
         query = query.where(Inspection.ticket_id == ticket_id)
@@ -174,13 +184,16 @@ async def list_inspections(
 @router.get("/ticket/{ticket_id}", response_model=InspectionListResponse)
 async def get_inspections_by_ticket(
     session: DbSession,
+    current_user: CurrentUser,
     ticket_id: UUID,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
 ) -> InspectionListResponse:
     """Get all inspections for a specific ticket."""
-    # Verify ticket exists
-    ticket_query = select(Ticket).where(Ticket.id == ticket_id)
+    # Verify ticket exists and belongs to org
+    ticket_query = select(Ticket).where(
+        Ticket.id == ticket_id, Ticket.org_id == current_user.org_id
+    )
     ticket_result = await session.execute(ticket_query)
     ticket = ticket_result.scalar_one_or_none()
 
@@ -215,13 +228,14 @@ async def get_inspections_by_ticket(
 @router.get("/{inspection_id}", response_model=InspectionDetailResponse)
 async def get_inspection(
     session: DbSession,
+    current_user: CurrentUser,
     inspection_id: UUID,
 ) -> InspectionDetailResponse:
     """Get a single inspection by ID with ticket details."""
     query = (
         select(Inspection)
         .options(selectinload(Inspection.ticket).selectinload(Ticket.building))
-        .where(Inspection.id == inspection_id)
+        .where(Inspection.id == inspection_id, Inspection.org_id == current_user.org_id)
     )
     result = await session.execute(query)
     inspection = result.scalar_one_or_none()
@@ -243,11 +257,14 @@ async def get_inspection(
 @router.post("/{inspection_id}/photos", response_model=InspectionResponse)
 async def add_photos_to_inspection(
     session: DbSession,
+    current_user: CurrentUser,
     inspection_id: UUID,
     photos: list[UploadFile] = File(..., description="Photos to add"),
 ) -> InspectionResponse:
     """Add additional photos to an existing inspection."""
-    query = select(Inspection).where(Inspection.id == inspection_id)
+    query = select(Inspection).where(
+        Inspection.id == inspection_id, Inspection.org_id == current_user.org_id
+    )
     result = await session.execute(query)
     inspection = result.scalar_one_or_none()
 

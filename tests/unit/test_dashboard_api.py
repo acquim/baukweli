@@ -20,18 +20,22 @@ def days_ago(n: int) -> datetime:
 
 
 @pytest_asyncio.fixture
-async def seeded_session(async_session: AsyncSession):
+async def seeded_session(async_session: AsyncSession, test_org):
     """Seed the test DB with dashboard test data."""
+    org_id = test_org.id
+
     # Create vendors (no specializations — ARRAY not supported in SQLite)
     vendor_mold = Vendor(
         id=uuid.uuid4(),
         name="SchimmelEx Sanierung",
         contact_email="einsatz@schimmelex.de",
+        org_id=org_id,
     )
     vendor_plumbing = Vendor(
         id=uuid.uuid4(),
         name="Rohrfrei GmbH",
         contact_email="service@rohrfrei.de",
+        org_id=org_id,
     )
     async_session.add_all([vendor_mold, vendor_plumbing])
     await async_session.flush()
@@ -43,6 +47,7 @@ async def seeded_session(async_session: AsyncSession):
         risk_score=75.0,
         latitude=52.52,
         longitude=13.405,
+        org_id=org_id,
     )
     building2 = Building(
         erp_id="TEST-002",
@@ -50,6 +55,7 @@ async def seeded_session(async_session: AsyncSession):
         risk_score=30.0,
         latitude=52.51,
         longitude=13.41,
+        org_id=org_id,
     )
     async_session.add_all([building1, building2])
     await async_session.flush()
@@ -64,6 +70,7 @@ async def seeded_session(async_session: AsyncSession):
         is_ghost=True,
         vendor_id=vendor_mold.id,
         ticket_created_at=days_ago(30),
+        org_id=org_id,
     )
     async_session.add(ticket_mold2)
     await async_session.flush()
@@ -80,6 +87,7 @@ async def seeded_session(async_session: AsyncSession):
         vendor_id=vendor_mold.id,
         ghost_related_ids=[str(ticket_mold2.id)],
         ticket_created_at=days_ago(5),
+        org_id=org_id,
     )
     ticket_heating = Ticket(
         building_id=building1.id,
@@ -89,6 +97,7 @@ async def seeded_session(async_session: AsyncSession):
         status=TicketStatus.RESOLVED,
         vendor_id=vendor_plumbing.id,
         ticket_created_at=days_ago(20),
+        org_id=org_id,
     )
     # Ticket for building2
     ticket_plumbing = Ticket(
@@ -100,6 +109,7 @@ async def seeded_session(async_session: AsyncSession):
         is_ghost=True,
         vendor_id=vendor_plumbing.id,
         ticket_created_at=days_ago(3),
+        org_id=org_id,
     )
     async_session.add_all([ticket_mold1, ticket_heating, ticket_plumbing])
     await async_session.flush()
@@ -112,6 +122,7 @@ async def seeded_session(async_session: AsyncSession):
         inspector_id=uuid.uuid4(),
         notes="Feuchtigkeitsmessung durchgeführt",
         metadata_={"moisture_level": "critical", "severity": "high", "estimated_cost": 1500},
+        org_id=org_id,
     )
     # Inspection without moisture for ticket_mold2 (no moisture reading, no photos)
     inspection_mold2 = Inspection(
@@ -119,6 +130,7 @@ async def seeded_session(async_session: AsyncSession):
         inspector_id=uuid.uuid4(),
         notes="Sichtprüfung durchgeführt",
         metadata_={"severity": "medium"},
+        org_id=org_id,
     )
     async_session.add_all([inspection_mold, inspection_mold2])
     await async_session.commit()
@@ -139,8 +151,8 @@ class TestDashboardSummary:
     """Tests for GET /api/v1/dashboard/summary."""
 
     @pytest.mark.asyncio
-    async def test_summary_returns_kpis(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/summary")
+    async def test_summary_returns_kpis(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/summary")
         assert response.status_code == 200
         data = response.json()
 
@@ -151,8 +163,8 @@ class TestDashboardSummary:
         assert data["ghost_tickets"] == 3  # mold1, mold2, plumbing
 
     @pytest.mark.asyncio
-    async def test_summary_status_breakdown(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/summary")
+    async def test_summary_status_breakdown(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/summary")
         data = response.json()
         status = data["tickets_by_status"]
 
@@ -161,8 +173,8 @@ class TestDashboardSummary:
         assert status["resolved"] == 1
 
     @pytest.mark.asyncio
-    async def test_summary_category_breakdown(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/summary")
+    async def test_summary_category_breakdown(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/summary")
         data = response.json()
         categories = {c["category"]: c for c in data["tickets_by_category"]}
 
@@ -174,8 +186,8 @@ class TestDashboardSummary:
         assert categories["MEP_PLUMBING"]["ghost_count"] == 1
 
     @pytest.mark.asyncio
-    async def test_summary_risk_metrics(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/summary")
+    async def test_summary_risk_metrics(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/summary")
         data = response.json()
 
         assert data["avg_risk_score"] == 52.5  # (75 + 30) / 2
@@ -186,8 +198,8 @@ class TestDashboardMap:
     """Tests for GET /api/v1/dashboard/map."""
 
     @pytest.mark.asyncio
-    async def test_map_returns_buildings_with_coords(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/map")
+    async def test_map_returns_buildings_with_coords(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/map")
         assert response.status_code == 200
         data = response.json()
 
@@ -196,16 +208,16 @@ class TestDashboardMap:
         assert b1["latitude"] == 52.52
         assert b1["longitude"] == 13.405
         assert b1["risk_score"] == 75.0
-        # building1 has inspections → last_inspection_date should be non-null
+        # building1 has inspections -> last_inspection_date should be non-null
         assert b1["last_inspection_date"] is not None
 
         b2 = next(b for b in data["buildings"] if b["erp_id"] == "TEST-002")
-        # building2 has no inspections → last_inspection_date should be null
+        # building2 has no inspections -> last_inspection_date should be null
         assert b2["last_inspection_date"] is None
 
     @pytest.mark.asyncio
-    async def test_map_ticket_counts(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/map")
+    async def test_map_ticket_counts(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/map")
         data = response.json()
 
         b1 = next(b for b in data["buildings"] if b["erp_id"] == "TEST-001")
@@ -218,16 +230,16 @@ class TestLiabilityShield:
     """Tests for GET /api/v1/dashboard/liability-shield."""
 
     @pytest.mark.asyncio
-    async def test_liability_returns_mold_cases(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/liability-shield")
+    async def test_liability_returns_mold_cases(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/liability-shield")
         assert response.status_code == 200
         data = response.json()
 
         assert data["total_cases"] == 2  # 2 LEGAL_MOLD tickets
 
     @pytest.mark.asyncio
-    async def test_liability_evidence_completeness(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/liability-shield")
+    async def test_liability_evidence_completeness(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/liability-shield")
         data = response.json()
 
         # Find ticket_mold1 case (has inspection + moisture, no photos in SQLite)
@@ -249,16 +261,16 @@ class TestVendorAccountability:
     """Tests for GET /api/v1/dashboard/vendor-accountability."""
 
     @pytest.mark.asyncio
-    async def test_vendor_accountability_returns_stats(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/vendor-accountability")
+    async def test_vendor_accountability_returns_stats(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/vendor-accountability")
         assert response.status_code == 200
         data = response.json()
 
         assert len(data["vendors"]) == 2
 
     @pytest.mark.asyncio
-    async def test_vendor_ghost_rates(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/vendor-accountability")
+    async def test_vendor_ghost_rates(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/vendor-accountability")
         data = response.json()
 
         mold_vendor = next(v for v in data["vendors"] if v["vendor_name"] == "SchimmelEx Sanierung")
@@ -272,8 +284,8 @@ class TestVendorAccountability:
         assert plumbing_vendor["ghost_rate_pct"] == 50.0
 
     @pytest.mark.asyncio
-    async def test_vendor_sorted_by_ghost_rate_desc(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/vendor-accountability")
+    async def test_vendor_sorted_by_ghost_rate_desc(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/vendor-accountability")
         data = response.json()
 
         # SchimmelEx (100%) should be first, Rohrfrei (50%) second
@@ -285,8 +297,8 @@ class TestRiskTrend:
     """Tests for GET /api/v1/dashboard/risk-trend."""
 
     @pytest.mark.asyncio
-    async def test_risk_trend_returns_data(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/risk-trend")
+    async def test_risk_trend_returns_data(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/risk-trend")
         assert response.status_code == 200
         data = response.json()
 
@@ -295,8 +307,8 @@ class TestRiskTrend:
         assert len(data["trend"]) >= 1
 
     @pytest.mark.asyncio
-    async def test_risk_trend_point_structure(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/risk-trend")
+    async def test_risk_trend_point_structure(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/risk-trend")
         data = response.json()
         point = data["trend"][0]
 
@@ -306,8 +318,8 @@ class TestRiskTrend:
         assert "avg_risk" in point
 
     @pytest.mark.asyncio
-    async def test_risk_trend_totals(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/risk-trend")
+    async def test_risk_trend_totals(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/risk-trend")
         data = response.json()
 
         total_new = sum(p["new_tickets"] for p in data["trend"])
@@ -320,16 +332,16 @@ class TestVendorCRUD:
     """Tests for vendor CRUD endpoints."""
 
     @pytest.mark.asyncio
-    async def test_list_vendors(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/vendors")
+    async def test_list_vendors(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/vendors")
         assert response.status_code == 200
         data = response.json()
 
         assert len(data["vendors"]) == 2
 
     @pytest.mark.asyncio
-    async def test_create_vendor(self, client, seeded_session):
-        response = await client.post(
+    async def test_create_vendor(self, auth_client, seeded_session):
+        response = await auth_client.post(
             "/api/v1/dashboard/vendors",
             json={
                 "name": "Neuer Handwerker GmbH",
@@ -343,8 +355,8 @@ class TestVendorCRUD:
         assert data["contact_email"] == "info@neuer.de"
 
     @pytest.mark.asyncio
-    async def test_create_duplicate_vendor_fails(self, client, seeded_session):
-        response = await client.post(
+    async def test_create_duplicate_vendor_fails(self, auth_client, seeded_session):
+        response = await auth_client.post(
             "/api/v1/dashboard/vendors",
             json={"name": "SchimmelEx Sanierung"},
         )
@@ -355,9 +367,9 @@ class TestLiabilityShieldFiltered:
     """Tests for GET /api/v1/dashboard/liability-shield with vendor_id filter."""
 
     @pytest.mark.asyncio
-    async def test_filter_by_mold_vendor_returns_mold_cases(self, client, seeded_session):
+    async def test_filter_by_mold_vendor_returns_mold_cases(self, auth_client, seeded_session):
         vendor_id = str(seeded_session["vendor_mold"].id)
-        response = await client.get(f"/api/v1/dashboard/liability-shield?vendor_id={vendor_id}")
+        response = await auth_client.get(f"/api/v1/dashboard/liability-shield?vendor_id={vendor_id}")
         assert response.status_code == 200
         data = response.json()
 
@@ -365,9 +377,9 @@ class TestLiabilityShieldFiltered:
         assert data["total_cases"] == 2
 
     @pytest.mark.asyncio
-    async def test_filter_by_plumbing_vendor_returns_zero(self, client, seeded_session):
+    async def test_filter_by_plumbing_vendor_returns_zero(self, auth_client, seeded_session):
         vendor_id = str(seeded_session["vendor_plumbing"].id)
-        response = await client.get(f"/api/v1/dashboard/liability-shield?vendor_id={vendor_id}")
+        response = await auth_client.get(f"/api/v1/dashboard/liability-shield?vendor_id={vendor_id}")
         assert response.status_code == 200
         data = response.json()
 
@@ -375,11 +387,50 @@ class TestLiabilityShieldFiltered:
         assert data["total_cases"] == 0
 
     @pytest.mark.asyncio
-    async def test_no_filter_returns_all(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/liability-shield")
+    async def test_no_filter_returns_all(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/liability-shield")
         assert response.status_code == 200
         data = response.json()
 
+        assert data["total_cases"] == 2
+
+
+class TestLiabilityShieldBuildingFilter:
+    """Tests for GET /api/v1/dashboard/liability-shield with building_id filter."""
+
+    @pytest.mark.asyncio
+    async def test_filter_by_building_returns_only_building_cases(self, auth_client, seeded_session):
+        building_id = str(seeded_session["building1"].id)
+        response = await auth_client.get(f"/api/v1/dashboard/liability-shield?building_id={building_id}")
+        assert response.status_code == 200
+        data = response.json()
+
+        # building1 has 2 LEGAL_MOLD tickets
+        assert data["total_cases"] == 2
+        for case in data["cases"]:
+            assert case["building_id"] == building_id
+
+    @pytest.mark.asyncio
+    async def test_filter_by_building_with_no_mold_returns_zero(self, auth_client, seeded_session):
+        building_id = str(seeded_session["building2"].id)
+        response = await auth_client.get(f"/api/v1/dashboard/liability-shield?building_id={building_id}")
+        assert response.status_code == 200
+        data = response.json()
+
+        # building2 has no LEGAL_MOLD tickets
+        assert data["total_cases"] == 0
+
+    @pytest.mark.asyncio
+    async def test_filter_by_building_and_vendor_combined(self, auth_client, seeded_session):
+        building_id = str(seeded_session["building1"].id)
+        vendor_id = str(seeded_session["vendor_mold"].id)
+        response = await auth_client.get(
+            f"/api/v1/dashboard/liability-shield?building_id={building_id}&vendor_id={vendor_id}"
+        )
+        assert response.status_code == 200
+        data = response.json()
+
+        # building1 + vendor_mold -> 2 LEGAL_MOLD tickets
         assert data["total_cases"] == 2
 
 
@@ -387,16 +438,16 @@ class TestVendorAccountabilityEnhanced:
     """Tests for enhanced vendor accountability with ghost cost + portfolio avg."""
 
     @pytest.mark.asyncio
-    async def test_portfolio_avg_ghost_rate(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/vendor-accountability")
+    async def test_portfolio_avg_ghost_rate(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/vendor-accountability")
         data = response.json()
 
         # 3 ghost tickets out of 4 total = 75.0%
         assert data["portfolio_avg_ghost_rate"] == 75.0
 
     @pytest.mark.asyncio
-    async def test_estimated_ghost_cost(self, client, seeded_session):
-        response = await client.get("/api/v1/dashboard/vendor-accountability")
+    async def test_estimated_ghost_cost(self, auth_client, seeded_session):
+        response = await auth_client.get("/api/v1/dashboard/vendor-accountability")
         data = response.json()
 
         mold_vendor = next(v for v in data["vendors"] if v["vendor_name"] == "SchimmelEx Sanierung")
@@ -404,7 +455,7 @@ class TestVendorAccountabilityEnhanced:
         assert mold_vendor["estimated_ghost_cost"] == 1500.0
 
         plumbing_vendor = next(v for v in data["vendors"] if v["vendor_name"] == "Rohrfrei GmbH")
-        # plumbing ghost ticket has no inspection → None
+        # plumbing ghost ticket has no inspection -> None
         assert plumbing_vendor["estimated_ghost_cost"] is None
 
 
@@ -412,9 +463,9 @@ class TestVendorDeepDive:
     """Tests for GET /api/v1/dashboard/vendors/{vendor_id}/deep-dive."""
 
     @pytest.mark.asyncio
-    async def test_deep_dive_returns_data(self, client, seeded_session):
+    async def test_deep_dive_returns_data(self, auth_client, seeded_session):
         vendor_id = str(seeded_session["vendor_mold"].id)
-        response = await client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
+        response = await auth_client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
         assert response.status_code == 200
         data = response.json()
 
@@ -424,44 +475,44 @@ class TestVendorDeepDive:
         assert data["ghost_rate_pct"] == 100.0
 
     @pytest.mark.asyncio
-    async def test_deep_dive_404_for_missing_vendor(self, client, seeded_session):
+    async def test_deep_dive_404_for_missing_vendor(self, auth_client, seeded_session):
         fake_id = str(uuid.uuid4())
-        response = await client.get(f"/api/v1/dashboard/vendors/{fake_id}/deep-dive")
+        response = await auth_client.get(f"/api/v1/dashboard/vendors/{fake_id}/deep-dive")
         assert response.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_deep_dive_recurrence_gap(self, client, seeded_session):
+    async def test_deep_dive_recurrence_gap(self, auth_client, seeded_session):
         vendor_id = str(seeded_session["vendor_mold"].id)
-        response = await client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
+        response = await auth_client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
         data = response.json()
 
-        # ticket_mold1 (5 days ago) references ticket_mold2 (30 days ago) → gap = 25 days
+        # ticket_mold1 (5 days ago) references ticket_mold2 (30 days ago) -> gap = 25 days
         assert data["avg_recurrence_gap_days"] == 25.0
 
     @pytest.mark.asyncio
-    async def test_deep_dive_ghost_cost(self, client, seeded_session):
+    async def test_deep_dive_ghost_cost(self, auth_client, seeded_session):
         vendor_id = str(seeded_session["vendor_mold"].id)
-        response = await client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
+        response = await auth_client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
         data = response.json()
 
         assert data["estimated_ghost_cost"] == 1500.0
 
     @pytest.mark.asyncio
-    async def test_deep_dive_alternative_vendors(self, client, seeded_session):
+    async def test_deep_dive_alternative_vendors(self, auth_client, seeded_session):
         vendor_id = str(seeded_session["vendor_mold"].id)
-        response = await client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
+        response = await auth_client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
         data = response.json()
 
-        # Rohrfrei has no LEGAL_MOLD tickets → no shared categories → empty alternatives
+        # Rohrfrei has no LEGAL_MOLD tickets -> no shared categories -> empty alternatives
         assert isinstance(data["alternative_vendors"], list)
 
     @pytest.mark.asyncio
-    async def test_deep_dive_category_strengths(self, client, seeded_session):
+    async def test_deep_dive_category_strengths(self, auth_client, seeded_session):
         vendor_id = str(seeded_session["vendor_plumbing"].id)
-        response = await client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
+        response = await auth_client.get(f"/api/v1/dashboard/vendors/{vendor_id}/deep-dive")
         data = response.json()
 
-        # Rohrfrei: MEP_HEATING has 0 ghosts → strength; MEP_PLUMBING has 1 ghost → not strength
+        # Rohrfrei: MEP_HEATING has 0 ghosts -> strength; MEP_PLUMBING has 1 ghost -> not strength
         strength_cats = [s["category"] for s in data["category_strengths"]]
         assert "MEP_HEATING" in strength_cats
         assert "MEP_PLUMBING" not in strength_cats
@@ -471,35 +522,35 @@ class TestDashboardEmpty:
     """Tests for dashboard endpoints with empty database."""
 
     @pytest.mark.asyncio
-    async def test_summary_empty(self, client):
-        response = await client.get("/api/v1/dashboard/summary")
+    async def test_summary_empty(self, auth_client):
+        response = await auth_client.get("/api/v1/dashboard/summary")
         assert response.status_code == 200
         data = response.json()
         assert data["total_buildings"] == 0
         assert data["total_tickets"] == 0
 
     @pytest.mark.asyncio
-    async def test_map_empty(self, client):
-        response = await client.get("/api/v1/dashboard/map")
+    async def test_map_empty(self, auth_client):
+        response = await auth_client.get("/api/v1/dashboard/map")
         assert response.status_code == 200
         assert response.json()["buildings"] == []
 
     @pytest.mark.asyncio
-    async def test_liability_empty(self, client):
-        response = await client.get("/api/v1/dashboard/liability-shield")
+    async def test_liability_empty(self, auth_client):
+        response = await auth_client.get("/api/v1/dashboard/liability-shield")
         assert response.status_code == 200
         data = response.json()
         assert data["total_cases"] == 0
         assert data["avg_evidence_completion"] == 0.0
 
     @pytest.mark.asyncio
-    async def test_vendor_accountability_empty(self, client):
-        response = await client.get("/api/v1/dashboard/vendor-accountability")
+    async def test_vendor_accountability_empty(self, auth_client):
+        response = await auth_client.get("/api/v1/dashboard/vendor-accountability")
         assert response.status_code == 200
         assert response.json()["vendors"] == []
 
     @pytest.mark.asyncio
-    async def test_risk_trend_empty(self, client):
-        response = await client.get("/api/v1/dashboard/risk-trend")
+    async def test_risk_trend_empty(self, auth_client):
+        response = await auth_client.get("/api/v1/dashboard/risk-trend")
         assert response.status_code == 200
         assert response.json()["trend"] == []

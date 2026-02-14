@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { LayoutDashboard, Shield, Users, Building2, Menu, X } from 'lucide-react';
+import { useAuth0 } from '@auth0/auth0-react';
+import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut } from 'lucide-react';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Overview' },
@@ -10,6 +11,7 @@ const navItems = [
 
 export function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { user, logout } = useAuth0();
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -70,6 +72,30 @@ export function DashboardLayout() {
             </NavLink>
           ))}
         </nav>
+        {/* User section */}
+        <div className="px-4 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-center gap-3">
+            <div
+              className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium"
+              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+            >
+              {user?.name?.charAt(0)?.toUpperCase() || user?.email?.charAt(0)?.toUpperCase() || '?'}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                {user?.name || user?.email || 'User'}
+              </p>
+            </div>
+            <button
+              onClick={() => logout({ logoutParams: { returnTo: window.location.origin } })}
+              className="p-1.5 rounded-lg cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+              title="Logout"
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
+        </div>
         <div className="px-6 py-4 text-xs border-t" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
           Property Maintenance v3.0
         </div>
@@ -89,10 +115,18 @@ export function DashboardLayout() {
           >
             <Menu size={22} />
           </button>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-1">
             <Building2 size={18} style={{ color: 'var(--accent)' }} />
             <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>HMI Dashboard</span>
           </div>
+          <button
+            onClick={() => logout({ logoutParams: { returnTo: window.location.origin } })}
+            className="p-1.5 rounded-lg cursor-pointer"
+            style={{ color: 'var(--text-muted)' }}
+            title="Logout"
+          >
+            <LogOut size={16} />
+          </button>
         </header>
 
         {/* Page content */}

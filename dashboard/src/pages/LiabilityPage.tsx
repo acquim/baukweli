@@ -28,14 +28,23 @@ function LiabilitySkeleton() {
 export function LiabilityPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const vendorId = searchParams.get('vendor_id') || undefined;
+  const buildingId = searchParams.get('building_id') || undefined;
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['liability-shield', vendorId],
-    queryFn: () => api.getLiabilityShield(vendorId),
+    queryKey: ['liability-shield', vendorId, buildingId],
+    queryFn: () => api.getLiabilityShield(vendorId, buildingId),
   });
 
-  function clearFilter() {
-    setSearchParams({});
+  function clearVendorFilter() {
+    const next = new URLSearchParams(searchParams);
+    next.delete('vendor_id');
+    setSearchParams(next);
+  }
+
+  function clearBuildingFilter() {
+    const next = new URLSearchParams(searchParams);
+    next.delete('building_id');
+    setSearchParams(next);
   }
 
   if (isLoading) {
@@ -67,19 +76,38 @@ export function LiabilityPage() {
         </p>
       </div>
 
-      {vendorId && (
-        <div
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm"
-          style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-secondary)' }}
-        >
-          <span>Filtered by vendor</span>
-          <button
-            onClick={clearFilter}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium"
-            style={{ color: 'var(--accent)', cursor: 'pointer' }}
-          >
-            Clear filter <X size={12} />
-          </button>
+      {(vendorId || buildingId) && (
+        <div className="flex flex-wrap gap-2">
+          {vendorId && (
+            <div
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-secondary)' }}
+            >
+              <span>Filtered by vendor</span>
+              <button
+                onClick={clearVendorFilter}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium"
+                style={{ color: 'var(--accent)', cursor: 'pointer' }}
+              >
+                Clear <X size={12} />
+              </button>
+            </div>
+          )}
+          {buildingId && (
+            <div
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-secondary)' }}
+            >
+              <span>Filtered by building</span>
+              <button
+                onClick={clearBuildingFilter}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium"
+                style={{ color: 'var(--accent)', cursor: 'pointer' }}
+              >
+                Clear <X size={12} />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

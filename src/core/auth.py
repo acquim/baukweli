@@ -1,0 +1,175 @@
+"""FastAPI authentication dependencies."""
+
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.config import get_settings
+from src.core.database import get_async_session
+from src.models.organization import Organization
+from src.models.user import User, UserRole
+
+# Dev-mode default IDs
+_DEV_ORG_ID = uuid.UUID("00000000-0000-4000-a000-000000000001")
+_DEV_USER_ID = uuid.UUID("00000000-0000-4000-a000-000000000002")
+
+_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+async def _get_or_create_dev_user(session: AsyncSession) -> User:
+    """Get or create the dev-mode user + org for local development."""
+    # Ensure default org exists
+    result = await session.execute(
+        select(Organization).where(Organization.id == _DEV_ORG_ID)
+    )
+    org = result.scalar_one_or_none()
+    if org is None:
+        org = Organization(
+            id=_DEV_ORG_ID,
+            name="Default Organization",
+            slug="default",
+        )
+        session.add(org)
+        await session.flush()
+
+    # Ensure dev user exists
+    result = await session.execute(
+        select(User).where(User.id == _DEV_USER_ID)
+    )
+    user = result.scalar_one_or_none()
+    if user is None:
+        user = User(
+            id=_DEV_USER_ID,
+            auth0_sub="dev|local",
+            email="dev@localhost",
+            name="Dev User",
+            role=UserRole.ADMIN,
+            org_id=_DEV_ORG_ID,
+            is_active=True,
+        )
+        session.add(user)
+        await session.flush()
+
+    # Ensure the relationship is loaded
+    if user.organization is None:
+        user.organization = org
+
+    return user
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    session: AsyncSession = Depends(get_async_session),
+) -> User:
+    """Resolve the current authenticated user.
+
+    When auth_enabled=False (local dev), returns a dev user.
+    Otherwise, verifies the JWT and looks up / auto-provisions the user.
+    """
+    settings = get_settings()
+
+    # Dev mode bypass
+    if not settings.auth_enabled:
+        return await _get_or_create_dev_user(session)
+
+    # Auth required
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        from src.core.security import verify_token
+
+        payload = verify_token(credentials.credentials)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    auth0_sub: str = payload.get("sub", "")
+    if not auth0_sub:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token missing sub claim",
+        )
+
+    # Look up existing user
+    result = await session.execute(
+        select(User).where(User.auth0_sub == auth0_sub)
+    )
+    user = result.scalar_one_or_none()
+
+    if user is None:
+        # Auto-provision on first login
+        email = payload.get("email", f"{auth0_sub}@unknown")
+        name = payload.get("name") or payload.get("nickname") or email
+
+        # Determine org from Auth0 org claim or default
+        auth0_org_id = payload.get("org_id")
+        if auth0_org_id:
+            result = await session.execute(
+                select(Organization).where(
+                    Organization.auth0_org_id == auth0_org_id
+                )
+            )
+            org = result.scalar_one_or_none()
+        else:
+            org = None
+
+        if org is None:
+            # Fall back to default org
+            result = await session.execute(
+                select(Organization).where(Organization.slug == "default")
+            )
+            org = result.scalar_one_or_none()
+
+        if org is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No organization available for user provisioning",
+            )
+
+        user = User(
+            auth0_sub=auth0_sub,
+            email=email,
+            name=name,
+            role=UserRole.VIEWER,
+            org_id=org.id,
+            is_active=True,
+        )
+        session.add(user)
+        await session.flush()
+        user.organization = org
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is disabled",
+        )
+
+    # Update last login
+    user.last_login_at = datetime.utcnow()
+
+    return user
+
+
+async def get_current_org(
+    user: User = Depends(get_current_user),
+) -> Organization:
+    """Get the organization for the current user."""
+    return user.organization
+
+
+# Type aliases for dependency injection
+CurrentUser = Annotated[User, Depends(get_current_user)]
+CurrentOrg = Annotated[Organization, Depends(get_current_org)]

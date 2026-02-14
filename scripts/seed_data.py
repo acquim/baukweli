@@ -10,8 +10,14 @@ from sqlalchemy import text
 from src.core.database import AsyncSessionLocal
 from src.models.building import Building
 from src.models.inspection import Inspection
+from src.models.organization import Organization
 from src.models.ticket import Ticket, TicketStatus
+from src.models.user import User, UserRole
 from src.models.vendor import Vendor
+
+# Default org ID (matches migration 005)
+DEFAULT_ORG_ID = uuid.UUID("00000000-0000-4000-a000-000000000001")
+DEFAULT_USER_ID = uuid.UUID("00000000-0000-4000-a000-000000000002")
 
 # Fixed UUIDs for reproducibility
 INSPECTOR_1 = uuid.UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
@@ -246,12 +252,47 @@ async def seed():
             await session.execute(text("DELETE FROM raw_tickets"))
             await session.execute(text("DELETE FROM vendors"))
             await session.execute(text("DELETE FROM buildings"))
+            await session.execute(text("DELETE FROM users"))
             await session.commit()
+
+        # Ensure default organization exists
+        result = await session.execute(
+            text("SELECT id FROM organizations WHERE id = :id"),
+            {"id": str(DEFAULT_ORG_ID)},
+        )
+        if result.scalar_one_or_none() is None:
+            org = Organization(
+                id=DEFAULT_ORG_ID,
+                name="Default Organization",
+                slug="default",
+            )
+            session.add(org)
+            await session.flush()
+            print("Created default organization")
+
+        # Ensure default dev user exists
+        result = await session.execute(
+            text("SELECT id FROM users WHERE id = :id"),
+            {"id": str(DEFAULT_USER_ID)},
+        )
+        if result.scalar_one_or_none() is None:
+            user = User(
+                id=DEFAULT_USER_ID,
+                auth0_sub="dev|local",
+                email="dev@localhost",
+                name="Dev User",
+                role=UserRole.ADMIN,
+                org_id=DEFAULT_ORG_ID,
+                is_active=True,
+            )
+            session.add(user)
+            await session.flush()
+            print("Created default dev user")
 
         # Create vendors
         vendor_objs = []
         for v in VENDORS:
-            vendor = Vendor(**v)
+            vendor = Vendor(**v, org_id=DEFAULT_ORG_ID)
             session.add(vendor)
             vendor_objs.append(vendor)
 
@@ -261,7 +302,7 @@ async def seed():
         # Create buildings
         building_objs = []
         for b in BUILDINGS:
-            building = Building(**b)
+            building = Building(**b, org_id=DEFAULT_ORG_ID)
             session.add(building)
             building_objs.append(building)
 
@@ -289,13 +330,13 @@ async def seed():
                     text("""
                         INSERT INTO tickets (id, building_id, raw_text, description_clean,
                             category_raw, category, unit_id, status, is_ghost,
-                            ghost_related_ids, human_flagged, vendor_id, ticket_created_at,
-                            created_at, updated_at)
+                            ghost_related_ids, human_flagged, vendor_id, org_id,
+                            ticket_created_at, created_at, updated_at)
                         VALUES (:id, :building_id, :raw_text, :desc,
                             :cat_raw, :category, :unit_id,
                             CAST(:status AS ticketstatus), :is_ghost,
                             CAST(:ghost_related AS jsonb), :human_flagged, :vendor_id,
-                            :ticket_created_at, :created_at, :updated_at)
+                            :org_id, :ticket_created_at, :created_at, :updated_at)
                     """),
                     {
                         "id": ticket_id,
@@ -310,6 +351,7 @@ async def seed():
                         "ghost_related": json.dumps(ghost_related) if ghost_related else None,
                         "human_flagged": human_flagged,
                         "vendor_id": vendor_id,
+                        "org_id": DEFAULT_ORG_ID,
                         "ticket_created_at": days_ago(age),
                         "created_at": NOW,
                         "updated_at": NOW,
@@ -330,6 +372,7 @@ async def seed():
                 notes=notes,
                 metadata_=metadata,
                 created_at=days_ago(age),
+                org_id=DEFAULT_ORG_ID,
             )
             session.add(inspection)
             total_inspections += 1

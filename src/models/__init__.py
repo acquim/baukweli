@@ -1,9 +1,27 @@
 """ORM models."""
 
 from src.models.building import Building
+from src.models.dispatch_task import DispatchTask, TaskPriority, TaskStatus
 from src.models.inspection import Inspection
+from src.models.inspector import Inspector
+from src.models.organization import Organization
 from src.models.raw_ticket import RawTicket
 from src.models.ticket import Ticket, TicketStatus
+from src.models.user import User, UserRole
 from src.models.vendor import Vendor
 
-__all__ = ["Building", "Ticket", "TicketStatus", "RawTicket", "Inspection", "Vendor"]
+__all__ = [
+    "Building",
+    "DispatchTask",
+    "Inspection",
+    "Inspector",
+    "Organization",
+    "RawTicket",
+    "TaskPriority",
+    "TaskStatus",
+    "Ticket",
+    "TicketStatus",
+    "User",
+    "UserRole",
+    "Vendor",
+]

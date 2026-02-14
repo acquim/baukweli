@@ -1,6 +1,7 @@
 """Pytest configuration and fixtures."""
 
 import asyncio
+import uuid
 from collections.abc import AsyncGenerator, Generator
 from typing import Any
 
@@ -75,9 +76,22 @@ async def async_session() -> AsyncGenerator[AsyncSession, None]:
     await engine.dispose()
 
 
+# Alias for instructions compatibility
+@pytest_asyncio.fixture
+async def session(async_session: AsyncSession) -> AsyncGenerator[AsyncSession, None]:
+    """Alias for async_session."""
+    yield async_session
+
+
+@pytest.fixture
+def test_app():
+    """Return the FastAPI app instance for testing."""
+    return app
+
+
 @pytest_asyncio.fixture
 async def client(async_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
-    """Create async HTTP client for API testing."""
+    """Create async HTTP client for API testing (no auth override)."""
 
     async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
         yield async_session
@@ -91,6 +105,68 @@ async def client(async_session: AsyncSession) -> AsyncGenerator[AsyncClient, Non
         yield ac
 
     app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def test_org(async_session: AsyncSession):
+    """Create a test organization."""
+    from src.models.organization import Organization
+
+    org = Organization(
+        id=uuid.UUID("00000000-0000-4000-a000-000000000099"),
+        name="Test Organization",
+        slug="test-org",
+    )
+    async_session.add(org)
+    await async_session.flush()
+    return org
+
+
+@pytest_asyncio.fixture
+async def test_user(async_session: AsyncSession, test_org):
+    """Create a test user."""
+    from src.models.user import User, UserRole
+
+    user = User(
+        id=uuid.UUID("00000000-0000-4000-a000-000000000098"),
+        auth0_sub="test|user123",
+        email="test@example.com",
+        name="Test User",
+        role=UserRole.ADMIN,
+        org_id=test_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    # Attach org relationship
+    user.organization = test_org
+    return user
+
+
+@pytest_asyncio.fixture
+async def auth_client(
+    async_session: AsyncSession, test_user
+) -> AsyncGenerator[AsyncClient, None]:
+    """HTTP client with auth dependency overridden."""
+    from src.core.auth import get_current_user
+
+    async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
+        yield async_session
+
+    async def override_get_current_user():
+        return test_user
+
+    app.dependency_overrides[get_async_session] = override_get_session
+    app.dependency_overrides[get_current_user] = override_get_current_user
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as ac:
+        yield ac
+
+    app.dependency_overrides.pop(get_current_user, None)
+    app.dependency_overrides.pop(get_async_session, None)
 
 
 @pytest.fixture

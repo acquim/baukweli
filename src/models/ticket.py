@@ -68,6 +68,12 @@ class Ticket(Base):
         nullable=True,
         index=True,
     )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id"),
+        nullable=False,
+        index=True,
+    )
 
     # Relationships
     building: Mapped["Building"] = relationship(  # noqa: F821

@@ -23,6 +23,14 @@ function BuildingsIcon({ focused }: { focused: boolean }) {
   );
 }
 
+function TasksIcon({ focused }: { focused: boolean }) {
+  return (
+    <View style={[styles.iconContainer, focused && styles.iconFocused]}>
+      <Text style={[styles.iconText, focused && styles.iconTextFocused]}>📨</Text>
+    </View>
+  );
+}
+
 function SyncIcon({ focused }: { focused: boolean }) {
   const pendingCount = useAppStore((state) => state.pendingSyncCount);
 
@@ -66,6 +74,13 @@ export default function TabsLayout() {
         options={{
           title: 'Buildings',
           tabBarIcon: ({ focused }) => <BuildingsIcon focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="tasks"
+        options={{
+          title: 'Tasks',
+          tabBarIcon: ({ focused }) => <TasksIcon focused={focused} />,
         }}
       />
       <Tabs.Screen

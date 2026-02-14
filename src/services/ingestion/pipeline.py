@@ -58,6 +58,7 @@ async def run_ingestion_pipeline(
     session: AsyncSession,
     file: BinaryIO | bytes,
     force_erp: ERPSystem | None = None,
+    org_id: uuid.UUID | None = None,
 ) -> IngestionStats:
     """
     Run the full ingestion pipeline for a CSV file.
@@ -127,6 +128,7 @@ async def run_ingestion_pipeline(
                     building = Building(
                         erp_id=building_erp_id,
                         address=row.get("address") or f"Unknown - {building_erp_id}",
+                        org_id=org_id,
                     )
                     session.add(building)
                     await session.flush()
@@ -219,6 +221,7 @@ async def run_ingestion_pipeline(
                 status=TicketStatus.DETECTED,
                 ticket_created_at=pt.created_at,
                 content_hash=pt.content_hash,
+                org_id=org_id,
             )
             session.add(ticket)
             await session.flush()
@@ -230,6 +233,7 @@ async def run_ingestion_pipeline(
                 raw_data=pt.raw_data,
                 raw_text=pt.description_raw,
                 content_hash=pt.content_hash,
+                org_id=org_id,
             )
             session.add(raw_ticket)
 
@@ -277,6 +281,7 @@ async def ingest_single_ticket(
     created_at: datetime | None = None,
     address: str | None = None,
     source_system: str = "api",
+    org_id: uuid.UUID | None = None,
 ) -> tuple[Ticket, bool]:
     """
     Ingest a single ticket via API.
@@ -305,6 +310,7 @@ async def ingest_single_ticket(
         building = Building(
             erp_id=building_erp_id,
             address=address or f"Unknown - {building_erp_id}",
+            org_id=org_id,
         )
         session.add(building)
         await session.flush()
@@ -340,6 +346,7 @@ async def ingest_single_ticket(
         status=TicketStatus.DETECTED,
         ticket_created_at=created_at,
         content_hash=content_hash,
+        org_id=org_id,
     )
     session.add(ticket)
     await session.flush()
@@ -387,6 +394,7 @@ async def ingest_single_ticket(
         },
         raw_text=description,
         content_hash=content_hash,
+        org_id=org_id,
     )
     session.add(raw_ticket)
 

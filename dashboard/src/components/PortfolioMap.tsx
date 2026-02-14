@@ -1,4 +1,6 @@
-import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet';
+import { useEffect, useRef } from 'react';
+import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet';
+import type { CircleMarker as LeafletCircleMarker } from 'leaflet';
 import type { MapBuilding } from '@/types/api';
 import { getRiskColor, formatCategory, formatTimeAgo } from '@/lib/utils';
 
@@ -7,10 +9,49 @@ export type ActiveFilter = 'buildings' | 'open_tickets' | 'ghost_tickets' | 'avg
 interface PortfolioMapProps {
   buildings: MapBuilding[];
   activeFilter?: ActiveFilter;
+  focusBuildingId?: string | null;
+  onFocusComplete?: () => void;
 }
 
-export function PortfolioMap({ buildings, activeFilter }: PortfolioMapProps) {
+function FlyToBuilding({
+  buildingId,
+  buildings,
+  markerRefs,
+  onComplete,
+}: {
+  buildingId: string | null | undefined;
+  buildings: MapBuilding[];
+  markerRefs: React.MutableRefObject<Map<string, LeafletCircleMarker>>;
+  onComplete?: () => void;
+}) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!buildingId) return;
+
+    const building = buildings.find((b) => b.id === buildingId);
+    if (!building || building.latitude == null || building.longitude == null) return;
+
+    map.flyTo([building.latitude, building.longitude], 16, { duration: 1.2 });
+
+    // Open the popup after the fly animation completes
+    const timer = setTimeout(() => {
+      const marker = markerRefs.current.get(buildingId);
+      if (marker) {
+        marker.openPopup();
+      }
+      onComplete?.();
+    }, 1300);
+
+    return () => clearTimeout(timer);
+  }, [buildingId, buildings, map, markerRefs, onComplete]);
+
+  return null;
+}
+
+export function PortfolioMap({ buildings, activeFilter, focusBuildingId, onFocusComplete }: PortfolioMapProps) {
   const validBuildings = buildings.filter((b) => b.latitude != null && b.longitude != null);
+  const markerRefs = useRef<Map<string, LeafletCircleMarker>>(new Map());
 
   function getMarkerOpacity(b: MapBuilding): number {
     if (activeFilter === 'buildings') {
@@ -47,9 +88,22 @@ export function PortfolioMap({ buildings, activeFilter }: PortfolioMapProps) {
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
+        <FlyToBuilding
+          buildingId={focusBuildingId}
+          buildings={validBuildings}
+          markerRefs={markerRefs}
+          onComplete={onFocusComplete}
+        />
         {validBuildings.map((b) => (
           <CircleMarker
             key={b.id}
+            ref={(ref) => {
+              if (ref) {
+                markerRefs.current.set(b.id, ref);
+              } else {
+                markerRefs.current.delete(b.id);
+              }
+            }}
             center={[b.latitude!, b.longitude!]}
             radius={Math.max(8, Math.min(20, b.open_ticket_count * 4 + 6))}
             pathOptions={{

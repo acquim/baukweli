@@ -7,6 +7,7 @@ from src.api.v1.schemas.ingest import (
     APIIngestResponse,
     CSVIngestResponse,
 )
+from src.core.auth import CurrentUser
 from src.core.dependencies import DbSession
 from src.services.csv_handler.column_maps import ERPSystem
 from src.services.ingestion.pipeline import ingest_single_ticket, run_ingestion_pipeline
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/ingest", tags=["ingestion"])
 @router.post("/csv", response_model=CSVIngestResponse)
 async def ingest_csv(
     session: DbSession,
+    current_user: CurrentUser,
     file: UploadFile = File(...),
     force_erp: str | None = None,
 ) -> CSVIngestResponse:
@@ -62,6 +64,7 @@ async def ingest_csv(
             session=session,
             file=content,
             force_erp=erp_override,
+            org_id=current_user.org_id,
         )
     except Exception as e:
         raise HTTPException(
@@ -85,6 +88,7 @@ async def ingest_csv(
 @router.post("/api", response_model=APIIngestResponse)
 async def ingest_api(
     session: DbSession,
+    current_user: CurrentUser,
     request: APIIngestRequest,
 ) -> APIIngestResponse:
     """
@@ -102,6 +106,7 @@ async def ingest_api(
             created_at=request.created_at,
             address=request.address,
             source_system="api",
+            org_id=current_user.org_id,
         )
     except Exception as e:
         raise HTTPException(

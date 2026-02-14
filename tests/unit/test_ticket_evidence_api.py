@@ -20,13 +20,16 @@ def days_ago(n: int) -> datetime:
 
 
 @pytest_asyncio.fixture
-async def evidence_session(async_session: AsyncSession):
+async def evidence_session(async_session: AsyncSession, test_org):
     """Seed the test DB with evidence-specific data."""
+    org_id = test_org.id
+
     vendor = Vendor(
         id=uuid.uuid4(),
         name="TestVendor GmbH",
         contact_email="test@vendor.de",
         phone="+49 30 9999999",
+        org_id=org_id,
     )
     async_session.add(vendor)
     await async_session.flush()
@@ -39,6 +42,7 @@ async def evidence_session(async_session: AsyncSession):
         longitude=13.405,
         floor_count=5,
         units_per_floor=4,
+        org_id=org_id,
     )
     async_session.add(building)
     await async_session.flush()
@@ -54,6 +58,7 @@ async def evidence_session(async_session: AsyncSession):
         is_ghost=False,
         vendor_id=vendor.id,
         ticket_created_at=days_ago(60),
+        org_id=org_id,
     )
     async_session.add(related_ticket)
     await async_session.flush()
@@ -71,6 +76,7 @@ async def evidence_session(async_session: AsyncSession):
         vendor_id=vendor.id,
         unit_id="WE03",
         ticket_created_at=days_ago(5),
+        org_id=org_id,
     )
     async_session.add(ghost_ticket)
     await async_session.flush()
@@ -85,6 +91,7 @@ async def evidence_session(async_session: AsyncSession):
         status=TicketStatus.DETECTED,
         is_ghost=False,
         ticket_created_at=days_ago(2),
+        org_id=org_id,
     )
     async_session.add(normal_ticket)
     await async_session.flush()
@@ -95,6 +102,7 @@ async def evidence_session(async_session: AsyncSession):
         inspector_id=uuid.uuid4(),
         notes="Mieter berichtet Schimmelbildung seit 3 Monaten",
         metadata_={"moisture_level": "critical", "severity": "high", "area_sqm": 4.5},
+        org_id=org_id,
     )
     # Inspection for related ticket
     insp_related = Inspection(
@@ -102,6 +110,7 @@ async def evidence_session(async_session: AsyncSession):
         inspector_id=uuid.uuid4(),
         notes="Sichtprüfung Keller",
         metadata_={"severity": "medium"},
+        org_id=org_id,
     )
     async_session.add_all([insp_with_moisture, insp_related])
     await async_session.commit()
@@ -119,9 +128,9 @@ class TestTicketEvidence:
     """Tests for GET /api/v1/dashboard/tickets/{id}/evidence."""
 
     @pytest.mark.asyncio
-    async def test_evidence_returns_ticket_data(self, client, evidence_session):
+    async def test_evidence_returns_ticket_data(self, auth_client, evidence_session):
         tid = str(evidence_session["ghost_ticket"].id)
-        response = await client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
+        response = await auth_client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
         assert response.status_code == 200
         data = response.json()
 
@@ -134,9 +143,9 @@ class TestTicketEvidence:
         assert data["units_per_floor"] == 4
 
     @pytest.mark.asyncio
-    async def test_evidence_includes_inspections(self, client, evidence_session):
+    async def test_evidence_includes_inspections(self, auth_client, evidence_session):
         tid = str(evidence_session["ghost_ticket"].id)
-        response = await client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
+        response = await auth_client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
         data = response.json()
 
         assert len(data["inspections"]) == 1
@@ -145,9 +154,9 @@ class TestTicketEvidence:
         assert "Mieter" in insp["notes"]
 
     @pytest.mark.asyncio
-    async def test_evidence_readiness_computed(self, client, evidence_session):
+    async def test_evidence_readiness_computed(self, auth_client, evidence_session):
         tid = str(evidence_session["ghost_ticket"].id)
-        response = await client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
+        response = await auth_client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
         data = response.json()
 
         r = data["evidence_readiness"]
@@ -160,15 +169,15 @@ class TestTicketEvidence:
         assert r["level"] == "green"
 
     @pytest.mark.asyncio
-    async def test_evidence_404_missing_ticket(self, client, evidence_session):
+    async def test_evidence_404_missing_ticket(self, auth_client, evidence_session):
         fake_id = str(uuid.uuid4())
-        response = await client.get(f"/api/v1/dashboard/tickets/{fake_id}/evidence")
+        response = await auth_client.get(f"/api/v1/dashboard/tickets/{fake_id}/evidence")
         assert response.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_ghost_timeline_populated(self, client, evidence_session):
+    async def test_ghost_timeline_populated(self, auth_client, evidence_session):
         tid = str(evidence_session["ghost_ticket"].id)
-        response = await client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
+        response = await auth_client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
         data = response.json()
 
         # Related ticket + current ticket = 2 entries
@@ -179,9 +188,9 @@ class TestTicketEvidence:
         assert data["ghost_timeline"][1]["ticket_id"] == tid
 
     @pytest.mark.asyncio
-    async def test_non_ghost_empty_timeline(self, client, evidence_session):
+    async def test_non_ghost_empty_timeline(self, auth_client, evidence_session):
         tid = str(evidence_session["normal_ticket"].id)
-        response = await client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
+        response = await auth_client.get(f"/api/v1/dashboard/tickets/{tid}/evidence")
         data = response.json()
 
         assert data["ghost_timeline"] == []
@@ -192,16 +201,16 @@ class TestTicketReport:
     """Tests for POST /api/v1/dashboard/tickets/{id}/report."""
 
     @pytest.mark.asyncio
-    async def test_report_returns_pdf(self, client, evidence_session):
+    async def test_report_returns_pdf(self, auth_client, evidence_session):
         tid = str(evidence_session["ghost_ticket"].id)
-        response = await client.post(f"/api/v1/dashboard/tickets/{tid}/report")
+        response = await auth_client.post(f"/api/v1/dashboard/tickets/{tid}/report")
         assert response.status_code == 200
         assert response.headers["content-type"] == "application/pdf"
         # PDF starts with %PDF
         assert response.content[:5] == b"%PDF-"
 
     @pytest.mark.asyncio
-    async def test_report_404_missing_ticket(self, client, evidence_session):
+    async def test_report_404_missing_ticket(self, auth_client, evidence_session):
         fake_id = str(uuid.uuid4())
-        response = await client.post(f"/api/v1/dashboard/tickets/{fake_id}/report")
+        response = await auth_client.post(f"/api/v1/dashboard/tickets/{fake_id}/report")
         assert response.status_code == 404

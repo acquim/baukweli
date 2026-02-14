@@ -28,6 +28,18 @@ class Settings(BaseSettings):
     ghost_detection_window_days: int = 90
     ghost_similarity_threshold: float = 0.85
 
+    # Auth0
+    auth0_domain: str = ""
+    auth0_audience: str = ""
+    auth0_client_id: str = ""
+    auth_enabled: bool = True
+
+    # CORS
+    cors_origins: list[str] = [
+        "http://localhost:5173",
+        "http://localhost:8081",
+    ]
+
     # File uploads
     upload_dir: str = "uploads"
     max_upload_size_mb: int = 10
