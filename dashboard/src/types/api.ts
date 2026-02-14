@@ -272,3 +272,46 @@ export interface DispatchTaskResponse {
 export interface DispatchTaskListResponse {
   tasks: DispatchTaskResponse[];
 }
+
+// --- Organization Settings ---
+
+export interface OrganizationInfo {
+  id: string;
+  name: string;
+  slug: string;
+  domain: string | null;
+  auth0_org_id: string | null;
+  sso_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OrganizationUpdateRequest {
+  name?: string;
+  domain?: string;
+}
+
+export interface ScimTokenInfo {
+  id: string;
+  description: string | null;
+  is_active: boolean;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface ScimTokenListResponse {
+  tokens: ScimTokenInfo[];
+}
+
+export interface ScimTokenCreateRequest {
+  description?: string;
+  expires_in_days?: number;
+}
+
+export interface ScimTokenCreateResponse {
+  id: string;
+  token: string;
+  description: string | null;
+  expires_at: string | null;
+  created_at: string;
+}

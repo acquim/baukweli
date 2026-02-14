@@ -11,6 +11,11 @@ import type {
   DispatchTaskCreate,
   DispatchTaskResponse,
   TicketListResponse,
+  OrganizationInfo,
+  OrganizationUpdateRequest,
+  ScimTokenListResponse,
+  ScimTokenCreateRequest,
+  ScimTokenCreateResponse,
 } from '@/types/api';
 
 const BASE_URL = '/api/v1';
@@ -110,5 +115,39 @@ export const api = {
     });
     if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
     return res.json() as Promise<DispatchTaskResponse>;
+  },
+
+  // Organization settings
+  getOrganization: () => fetchJSON<OrganizationInfo>(`${BASE_URL}/organization`),
+  updateOrganization: async (data: OrganizationUpdateRequest): Promise<OrganizationInfo> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.json() as Promise<OrganizationInfo>;
+  },
+
+  // SCIM token management
+  getScimTokens: () => fetchJSON<ScimTokenListResponse>(`${BASE_URL}/scim-admin/tokens`),
+  createScimToken: async (data: ScimTokenCreateRequest): Promise<ScimTokenCreateResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/scim-admin/tokens`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.json() as Promise<ScimTokenCreateResponse>;
+  },
+  revokeScimToken: async (id: string): Promise<void> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/scim-admin/tokens/${id}`, {
+      method: 'DELETE',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
   },
 };

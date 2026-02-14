@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
-import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut } from 'lucide-react';
+import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings } from 'lucide-react';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Overview' },
   { to: '/liability', icon: Shield, label: 'Liability Shield' },
   { to: '/vendors', icon: Users, label: 'Vendors' },
+  { to: '/settings', icon: Settings, label: 'Settings' },
 ];
 
 export function DashboardLayout() {

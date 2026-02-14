@@ -5,6 +5,7 @@ import { DashboardPage } from '@/pages/DashboardPage'
 import { LiabilityPage } from '@/pages/LiabilityPage'
 import { VendorPage } from '@/pages/VendorPage'
 import { TicketDetailPage } from '@/pages/TicketDetailPage'
+import { SettingsPage } from '@/pages/SettingsPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { useEffect } from 'react'
 import { setTokenGetter } from '@/lib/api'
@@ -50,6 +51,7 @@ function App() {
         <Route path="liability" element={<LiabilityPage />} />
         <Route path="vendors" element={<VendorPage />} />
         <Route path="ticket/:ticketId" element={<TicketDetailPage />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
     </Routes>
   )

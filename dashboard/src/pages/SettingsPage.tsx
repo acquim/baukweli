@@ -1,0 +1,537 @@
+import { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, X } from 'lucide-react';
+import { api } from '@/lib/api';
+import type { OrganizationInfo, ScimTokenInfo } from '@/types/api';
+
+/* ------------------------------------------------------------------ */
+/*  SSO & Domain Section                                              */
+/* ------------------------------------------------------------------ */
+
+function SsoSection({ org }: { org: OrganizationInfo }) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(org.name);
+  const [domain, setDomain] = useState(org.domain ?? '');
+
+  const mutation = useMutation({
+    mutationFn: api.updateOrganization,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organization'] });
+      setEditing(false);
+    },
+  });
+
+  const handleSave = () => {
+    mutation.mutate({
+      ...(name !== org.name ? { name } : {}),
+      ...(domain !== (org.domain ?? '') ? { domain: domain || undefined } : {}),
+    });
+  };
+
+  const handleCancel = () => {
+    setName(org.name);
+    setDomain(org.domain ?? '');
+    setEditing(false);
+  };
+
+  return (
+    <div
+      className="rounded-xl border"
+      style={{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)',
+        animation: 'fadeIn 0.5s ease-out 0.1s both',
+      }}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center gap-3">
+          <Globe size={18} style={{ color: 'var(--accent)' }} />
+          <div>
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>SSO & Domain</h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Organization identity and single sign-on</p>
+          </div>
+        </div>
+        {!editing && (
+          <button
+            onClick={() => setEditing(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+            style={{ color: 'var(--accent)', border: '1px solid var(--border)' }}
+          >
+            <Pencil size={12} />
+            Edit
+          </button>
+        )}
+      </div>
+
+      {/* Body */}
+      <div className="px-6 py-5 space-y-4">
+        {/* Name */}
+        <div>
+          <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Organization Name</label>
+          {editing ? (
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="mt-1 block w-full px-3 py-2 rounded-lg text-sm"
+              style={{
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          ) : (
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-primary)' }}>{org.name}</p>
+          )}
+        </div>
+
+        {/* Slug (read-only) */}
+        <div>
+          <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Slug</label>
+          <p className="mt-1 text-sm font-mono" style={{ color: 'var(--text-muted)' }}>{org.slug}</p>
+        </div>
+
+        {/* Domain */}
+        <div>
+          <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Domain</label>
+          {editing ? (
+            <input
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              placeholder="example.com"
+              className="mt-1 block w-full px-3 py-2 rounded-lg text-sm"
+              style={{
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          ) : (
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-primary)' }}>{org.domain || '—'}</p>
+          )}
+        </div>
+
+        {/* SSO Status */}
+        <div>
+          <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>SSO Status</label>
+          <div className="mt-1 flex items-center gap-2">
+            <span
+              className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
+              style={{
+                backgroundColor: org.sso_enabled ? 'rgba(52, 211, 153, 0.15)' : 'rgba(156, 163, 175, 0.15)',
+                color: org.sso_enabled ? '#34d399' : 'var(--text-muted)',
+              }}
+            >
+              {org.sso_enabled ? 'Enabled' : 'Not configured'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+            SSO is configured in your Auth0 dashboard
+          </p>
+        </div>
+
+        {/* Edit actions */}
+        {editing && (
+          <div className="flex items-center gap-2 pt-2">
+            <button
+              onClick={handleSave}
+              disabled={mutation.isPending}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer transition-colors"
+              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+            >
+              {mutation.isPending ? 'Saving...' : 'Save Changes'}
+            </button>
+            <button
+              onClick={handleCancel}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer transition-colors"
+              style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+            >
+              Cancel
+            </button>
+            {mutation.isError && (
+              <span className="text-xs" style={{ color: 'var(--danger)' }}>Failed to save</span>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  SCIM Tokens Section                                               */
+/* ------------------------------------------------------------------ */
+
+function ScimTokensSection() {
+  const queryClient = useQueryClient();
+  const [showCreate, setShowCreate] = useState(false);
+  const [description, setDescription] = useState('');
+  const [expiryDays, setExpiryDays] = useState('');
+  const [newToken, setNewToken] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [revokeConfirm, setRevokeConfirm] = useState<string | null>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['scim-tokens'],
+    queryFn: api.getScimTokens,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: api.createScimToken,
+    onSuccess: (resp) => {
+      setNewToken(resp.token);
+      setShowCreate(false);
+      setDescription('');
+      setExpiryDays('');
+      queryClient.invalidateQueries({ queryKey: ['scim-tokens'] });
+    },
+  });
+
+  const revokeMutation = useMutation({
+    mutationFn: api.revokeScimToken,
+    onSuccess: () => {
+      setRevokeConfirm(null);
+      queryClient.invalidateQueries({ queryKey: ['scim-tokens'] });
+    },
+  });
+
+  const handleCopy = () => {
+    if (newToken) {
+      navigator.clipboard.writeText(newToken);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const handleCreate = () => {
+    createMutation.mutate({
+      description: description || undefined,
+      expires_in_days: expiryDays ? Number(expiryDays) : undefined,
+    });
+  };
+
+  return (
+    <div
+      className="rounded-xl border"
+      style={{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)',
+        animation: 'fadeIn 0.5s ease-out 0.2s both',
+      }}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center gap-3">
+          <Key size={18} style={{ color: 'var(--accent)' }} />
+          <div>
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>SCIM Tokens</h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Manage provisioning tokens for identity provider sync</p>
+          </div>
+        </div>
+        <button
+          onClick={() => { setShowCreate(true); setNewToken(null); }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+          style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+        >
+          <Plus size={12} />
+          Generate Token
+        </button>
+      </div>
+
+      <div className="px-6 py-5 space-y-4">
+        {/* One-time token display */}
+        {newToken && (
+          <div
+            className="rounded-lg p-4 space-y-2"
+            style={{
+              backgroundColor: 'rgba(251, 191, 36, 0.1)',
+              border: '1px solid rgba(251, 191, 36, 0.3)',
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={14} style={{ color: '#fbbf24' }} />
+              <span className="text-xs font-medium" style={{ color: '#fbbf24' }}>
+                Copy this token now — it won't be shown again
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <code
+                className="flex-1 text-xs p-2 rounded overflow-x-auto"
+                style={{
+                  backgroundColor: 'var(--bg-primary)',
+                  color: 'var(--text-primary)',
+                  fontFamily: 'monospace',
+                }}
+              >
+                {newToken}
+              </code>
+              <button
+                onClick={handleCopy}
+                className="p-2 rounded-lg cursor-pointer shrink-0"
+                style={{ color: copied ? '#34d399' : 'var(--text-secondary)', border: '1px solid var(--border)' }}
+              >
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Create form */}
+        {showCreate && (
+          <div
+            className="rounded-lg p-4 space-y-3"
+            style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)' }}
+          >
+            <div>
+              <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Description</label>
+              <input
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="e.g. Okta SCIM integration"
+                className="mt-1 block w-full px-3 py-2 rounded-lg text-sm"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Expires in (days)</label>
+              <input
+                value={expiryDays}
+                onChange={(e) => setExpiryDays(e.target.value)}
+                placeholder="Leave empty for no expiry"
+                type="number"
+                min={1}
+                className="mt-1 block w-full px-3 py-2 rounded-lg text-sm"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleCreate}
+                disabled={createMutation.isPending}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+              >
+                {createMutation.isPending ? 'Generating...' : 'Generate'}
+              </button>
+              <button
+                onClick={() => { setShowCreate(false); setDescription(''); setExpiryDays(''); }}
+                className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+              >
+                Cancel
+              </button>
+              {createMutation.isError && (
+                <span className="text-xs" style={{ color: 'var(--danger)' }}>Failed to generate token</span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Token table */}
+        {isLoading ? (
+          <div className="space-y-2">
+            {[1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-12 rounded-lg"
+                style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }}
+              />
+            ))}
+          </div>
+        ) : data && data.tokens.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm" style={{ color: 'var(--text-primary)' }}>
+              <thead>
+                <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Description</th>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Status</th>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Created</th>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Expires</th>
+                  <th className="text-right py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.tokens.map((token: ScimTokenInfo) => (
+                  <tr key={token.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
+                    <td className="py-3 text-sm">{token.description || '—'}</td>
+                    <td className="py-3">
+                      <span
+                        className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
+                        style={{
+                          backgroundColor: token.is_active ? 'rgba(52, 211, 153, 0.15)' : 'rgba(156, 163, 175, 0.15)',
+                          color: token.is_active ? '#34d399' : 'var(--text-muted)',
+                        }}
+                      >
+                        {token.is_active ? 'Active' : 'Revoked'}
+                      </span>
+                    </td>
+                    <td className="py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {new Date(token.created_at).toLocaleDateString()}
+                    </td>
+                    <td className="py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {token.expires_at ? new Date(token.expires_at).toLocaleDateString() : 'Never'}
+                    </td>
+                    <td className="py-3 text-right">
+                      {token.is_active && (
+                        revokeConfirm === token.id ? (
+                          <span className="inline-flex items-center gap-2">
+                            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Are you sure?</span>
+                            <button
+                              onClick={() => revokeMutation.mutate(token.id)}
+                              disabled={revokeMutation.isPending}
+                              className="text-xs font-medium cursor-pointer px-2 py-1 rounded"
+                              style={{ color: 'var(--danger)', border: '1px solid var(--danger)' }}
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              onClick={() => setRevokeConfirm(null)}
+                              className="text-xs cursor-pointer px-2 py-1 rounded"
+                              style={{ color: 'var(--text-muted)', border: '1px solid var(--border)' }}
+                            >
+                              Cancel
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => setRevokeConfirm(token.id)}
+                            className="text-xs font-medium cursor-pointer px-2 py-1 rounded transition-colors"
+                            style={{ color: 'var(--danger)' }}
+                          >
+                            Revoke
+                          </button>
+                        )
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm py-4 text-center" style={{ color: 'var(--text-muted)' }}>
+            No SCIM tokens created yet
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Audit Logs Placeholder                                            */
+/* ------------------------------------------------------------------ */
+
+function AuditLogsSection() {
+  return (
+    <div
+      className="rounded-xl border"
+      style={{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)',
+        animation: 'fadeIn 0.5s ease-out 0.3s both',
+      }}
+    >
+      <div className="flex items-center gap-3 px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <ScrollText size={18} style={{ color: 'var(--accent)' }} />
+        <div>
+          <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Audit Logs</h2>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Track admin actions and configuration changes</p>
+        </div>
+      </div>
+      <div className="px-6 py-8 text-center">
+        <ScrollText size={32} style={{ color: 'var(--text-muted)', margin: '0 auto' }} />
+        <p className="text-sm font-medium mt-3" style={{ color: 'var(--text-secondary)' }}>Coming soon</p>
+        <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+          Audit logging for organization changes will be available in a future update.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Settings Page                                                     */
+/* ------------------------------------------------------------------ */
+
+function SettingsSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div>
+        <div className="h-7 w-40 rounded" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
+        <div className="h-4 w-64 rounded mt-2" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
+      </div>
+      {[1, 2, 3].map((i) => (
+        <div
+          key={i}
+          className="h-48 rounded-xl"
+          style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function SettingsPage() {
+  const { data: org, isLoading, isError, refetch } = useQuery({
+    queryKey: ['organization'],
+    queryFn: api.getOrganization,
+  });
+
+  if (isLoading) {
+    return <SettingsSkeleton />;
+  }
+
+  if (isError || !org) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>Settings</h1>
+        </div>
+        <div
+          className="rounded-xl border p-8 flex flex-col items-center gap-4 text-center"
+          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
+        >
+          <AlertTriangle size={24} style={{ color: 'var(--danger)' }} />
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+            Could not load organization settings.
+          </p>
+          <button
+            onClick={() => refetch()}
+            className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+            style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6" style={{ animation: 'fadeIn 0.3s ease-out both' }}>
+      <div>
+        <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>
+          <Settings size={22} className="inline-block mr-2 -mt-1" style={{ color: 'var(--accent)' }} />
+          Settings
+        </h1>
+        <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
+          Manage your organization, SSO, and provisioning settings
+        </p>
+      </div>
+
+      <SsoSection org={org} />
+      <ScimTokensSection />
+      <AuditLogsSection />
+    </div>
+  );
+}
