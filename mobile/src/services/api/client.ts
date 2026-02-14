@@ -48,6 +48,16 @@ export interface DiscoverResponse {
   auth0_org_id?: string;
 }
 
+export interface MeResponse {
+  user_id: string;
+  email: string;
+  name: string | null;
+  role: string;
+  org_id: string;
+  org_name: string;
+  inspector_id: string | null;
+}
+
 class APIClient {
   private client: AxiosInstance;
   private isOnline: boolean = true;
@@ -82,13 +92,19 @@ class APIClient {
     this.client.interceptors.request.use(
       async (config) => {
         try {
-          const SecureStore = require('expo-secure-store');
-          const token = await SecureStore.getItemAsync('auth_access_token');
+          const { Platform } = require('react-native');
+          let token: string | null = null;
+          if (Platform.OS === 'web') {
+            token = localStorage.getItem('auth_access_token');
+          } else {
+            const SecureStore = require('expo-secure-store');
+            token = await SecureStore.getItemAsync('auth_access_token');
+          }
           if (token) {
             config.headers.Authorization = `Bearer ${token}`;
           }
         } catch {
-          // SecureStore not available (e.g., during tests)
+          // Storage not available (e.g., during tests)
         }
         return config;
       },
@@ -116,6 +132,12 @@ class APIClient {
         headers: { 'Content-Type': 'application/json' },
       }
     );
+    return response.data;
+  }
+
+  // Current user profile
+  async getMe(): Promise<MeResponse> {
+    const response = await this.client.get('/auth/me');
     return response.data;
   }
 

@@ -1,11 +1,13 @@
-"""Auth discovery endpoint for identifier-first login."""
+"""Auth discovery and profile endpoints."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.v1.schemas.auth import DiscoverRequest, DiscoverResponse
+from src.api.v1.schemas.auth import DiscoverRequest, DiscoverResponse, MeResponse
+from src.core.auth import CurrentUser
 from src.core.database import get_async_session
+from src.models.inspector import Inspector
 from src.models.organization import Organization
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -40,3 +42,35 @@ async def discover_tenant(
         )
 
     return DiscoverResponse(sso=False)
+
+
+@router.get("/me", response_model=MeResponse)
+async def get_me(
+    current_user: CurrentUser,
+    session: AsyncSession = Depends(get_async_session),
+) -> MeResponse:
+    """Return the current authenticated user's profile.
+
+    Also resolves inspector_id by matching user email to an inspector record.
+    """
+    inspector_id = None
+    result = await session.execute(
+        select(Inspector.id).where(
+            Inspector.email == current_user.email,
+            Inspector.org_id == current_user.org_id,
+        )
+    )
+    inspector = result.scalar_one_or_none()
+    if inspector:
+        inspector_id = inspector
+
+    org = current_user.organization
+    return MeResponse(
+        user_id=current_user.id,
+        email=current_user.email,
+        name=current_user.name,
+        role=current_user.role.value,
+        org_id=current_user.org_id,
+        org_name=org.name,
+        inspector_id=inspector_id,
+    )

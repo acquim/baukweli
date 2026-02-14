@@ -3,10 +3,37 @@
  */
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { Platform } from 'react-native';
 import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
+import { apiClient } from '@/services/api/client';
+import { useAppStore } from '@/store';
+
+// Web fallback for SecureStore (localStorage)
+const storage = {
+  getItemAsync: async (key: string): Promise<string | null> => {
+    if (Platform.OS === 'web') {
+      return localStorage.getItem(key);
+    }
+    return SecureStore.getItemAsync(key);
+  },
+  setItemAsync: async (key: string, value: string): Promise<void> => {
+    if (Platform.OS === 'web') {
+      localStorage.setItem(key, value);
+      return;
+    }
+    return SecureStore.setItemAsync(key, value);
+  },
+  deleteItemAsync: async (key: string): Promise<void> => {
+    if (Platform.OS === 'web') {
+      localStorage.removeItem(key);
+      return;
+    }
+    return SecureStore.deleteItemAsync(key);
+  },
+};
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -60,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const discovery = useAuthDiscovery();
+  const setInspectorId = useAppStore((state) => state.setInspectorId);
 
   // Store pending login options to pass as extraParams
   const pendingLoginOptions = useRef<LoginOptions | undefined>(undefined);
@@ -85,10 +113,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const storedToken = await SecureStore.getItemAsync(TOKEN_KEY);
-        const storedUser = await SecureStore.getItemAsync(USER_KEY);
+        const storedToken = await storage.getItemAsync(TOKEN_KEY);
+        const storedUser = await storage.getItemAsync(USER_KEY);
         if (storedToken && storedUser) {
           setUser(JSON.parse(storedUser));
+          // Refresh inspector_id on session restore
+          try {
+            const me = await apiClient.getMe();
+            if (me.inspector_id) {
+              setInspectorId(me.inspector_id);
+            }
+          } catch {
+            // Non-fatal
+          }
         }
       } catch {
         // Ignore errors on restore
@@ -116,9 +153,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           );
 
           if (tokenResult.accessToken) {
-            await SecureStore.setItemAsync(TOKEN_KEY, tokenResult.accessToken);
+            await storage.setItemAsync(TOKEN_KEY, tokenResult.accessToken);
             if (tokenResult.refreshToken) {
-              await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, tokenResult.refreshToken);
+              await storage.setItemAsync(REFRESH_TOKEN_KEY, tokenResult.refreshToken);
             }
 
             // Fetch user info
@@ -133,8 +170,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 name: userInfo.name,
                 picture: userInfo.picture,
               };
-              await SecureStore.setItemAsync(USER_KEY, JSON.stringify(authUser));
+              await storage.setItemAsync(USER_KEY, JSON.stringify(authUser));
               setUser(authUser);
+            }
+
+            // Fetch profile to resolve inspector_id
+            try {
+              const me = await apiClient.getMe();
+              if (me.inspector_id) {
+                setInspectorId(me.inspector_id);
+              }
+            } catch {
+              // Non-fatal: inspector_id won't be set
             }
           }
         } catch (error) {
@@ -169,14 +216,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [request, promptAsync]);
 
   const logout = useCallback(async () => {
-    await SecureStore.deleteItemAsync(TOKEN_KEY);
-    await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
-    await SecureStore.deleteItemAsync(USER_KEY);
+    await storage.deleteItemAsync(TOKEN_KEY);
+    await storage.deleteItemAsync(REFRESH_TOKEN_KEY);
+    await storage.deleteItemAsync(USER_KEY);
     setUser(null);
   }, []);
 
   const getAccessToken = useCallback(async () => {
-    return SecureStore.getItemAsync(TOKEN_KEY);
+    return storage.getItemAsync(TOKEN_KEY);
   }, []);
 
   return (

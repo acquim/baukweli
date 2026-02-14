@@ -1,4 +1,6 @@
-"""Auth schemas for tenant discovery."""
+"""Auth schemas for tenant discovery and user profile."""
+
+from uuid import UUID
 
 from pydantic import BaseModel, EmailStr
 
@@ -15,3 +17,15 @@ class DiscoverResponse(BaseModel):
     sso: bool
     organization_name: str | None = None
     auth0_org_id: str | None = None
+
+
+class MeResponse(BaseModel):
+    """Current user profile returned by /auth/me."""
+
+    user_id: UUID
+    email: str
+    name: str | None
+    role: str
+    org_id: UUID
+    org_name: str
+    inspector_id: UUID | None = None
