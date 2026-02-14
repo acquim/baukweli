@@ -2,9 +2,10 @@
  * Tab navigation layout
  */
 
-import { Tabs } from 'expo-router';
+import { Tabs, Redirect } from 'expo-router';
 import { View, Text, StyleSheet } from 'react-native';
 import { useAppStore } from '@/store';
+import { useAuth } from '@/contexts/AuthContext';
 
 // Simple icon components (would use Lucide or similar in production)
 function BriefingIcon({ focused }: { focused: boolean }) {
@@ -47,6 +48,11 @@ function SyncIcon({ focused }: { focused: boolean }) {
 }
 
 export default function TabsLayout() {
+  const { isAuthenticated, isLoading } = useAuth();
+
+  if (isLoading) return null;
+  if (!isAuthenticated) return <Redirect href="/login" />;
+
   return (
     <Tabs
       screenOptions={{

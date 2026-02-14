@@ -30,6 +30,11 @@
       "favicon": "./assets/favicon.png",
       "bundler": "metro"
     },
+    "extra": {
+      "auth0Domain": "baukweli-dev.eu.auth0.com",
+      "auth0ClientId": "CXUZQcBstyWAmC178aYp4C7YLM49C8Qx",
+      "auth0Audience": "https://baukweli-dev.eu.auth0.com/api/v2/"
+    },
     "plugins": [
       "expo-router",
       [
