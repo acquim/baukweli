@@ -189,6 +189,7 @@ class ScimTokenInfo(BaseModel):
     is_active: bool
     expires_at: datetime | None
     created_at: datetime
+    last_used_at: datetime | None
 
 
 class ScimTokenListResponse(BaseModel):

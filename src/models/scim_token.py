@@ -35,6 +35,7 @@ class ScimToken(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     expires_at: Mapped[datetime | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
     # Relationships
     organization: Mapped["Organization"] = relationship(  # noqa: F821

@@ -16,6 +16,10 @@ import type {
   ScimTokenListResponse,
   ScimTokenCreateRequest,
   ScimTokenCreateResponse,
+  RoleMappingListResponse,
+  RoleMappingCreateRequest,
+  RoleMappingUpdateRequest,
+  RoleMapping,
 } from '@/types/api';
 
 const BASE_URL = '/api/v1';
@@ -145,6 +149,43 @@ export const api = {
   revokeScimToken: async (id: string): Promise<void> => {
     const authHeaders = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/scim-admin/tokens/${id}`, {
+      method: 'DELETE',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+  },
+
+  // Role mappings
+  getRoleMappings: () => fetchJSON<RoleMappingListResponse>(`${BASE_URL}/role-mappings`),
+  createRoleMapping: async (data: RoleMappingCreateRequest): Promise<RoleMapping> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/role-mappings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<RoleMapping>;
+  },
+  updateRoleMapping: async (id: string, data: RoleMappingUpdateRequest): Promise<RoleMapping> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/role-mappings/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<RoleMapping>;
+  },
+  deleteRoleMapping: async (id: string): Promise<void> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/role-mappings/${id}`, {
       method: 'DELETE',
       headers: { ...authHeaders },
     });

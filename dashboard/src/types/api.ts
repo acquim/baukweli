@@ -282,6 +282,7 @@ export interface OrganizationInfo {
   domain: string | null;
   auth0_org_id: string | null;
   sso_enabled: boolean;
+  tenant_status: string;
   created_at: string;
   updated_at: string;
 }
@@ -297,6 +298,7 @@ export interface ScimTokenInfo {
   is_active: boolean;
   expires_at: string | null;
   created_at: string;
+  last_used_at: string | null;
 }
 
 export interface ScimTokenListResponse {
@@ -314,4 +316,30 @@ export interface ScimTokenCreateResponse {
   description: string | null;
   expires_at: string | null;
   created_at: string;
+}
+
+// --- Role Mappings ---
+
+export interface RoleMapping {
+  id: string;
+  org_id: string;
+  external_group: string;
+  role: string;
+  version: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface RoleMappingListResponse {
+  mappings: RoleMapping[];
+}
+
+export interface RoleMappingCreateRequest {
+  external_group: string;
+  role: string;
+}
+
+export interface RoleMappingUpdateRequest {
+  role: string;
+  version: number;
 }

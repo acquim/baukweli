@@ -1,11 +1,167 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, X } from 'lucide-react';
+import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Shield, Users, Info, Trash2, Link } from 'lucide-react';
 import { api } from '@/lib/api';
-import type { OrganizationInfo, ScimTokenInfo } from '@/types/api';
+import { formatRelativeTime } from '@/lib/utils';
+import type { OrganizationInfo, ScimTokenInfo, RoleMapping } from '@/types/api';
 
 /* ------------------------------------------------------------------ */
-/*  SSO & Domain Section                                              */
+/*  Tenant Status Banner                                               */
+/* ------------------------------------------------------------------ */
+
+function TenantStatusBanner({ status }: { status: string }) {
+  if (status === 'active') return null;
+
+  const config = status === 'pending'
+    ? {
+        bg: 'rgba(251, 191, 36, 0.1)',
+        border: 'rgba(251, 191, 36, 0.3)',
+        color: '#fbbf24',
+        icon: <Info size={16} style={{ color: '#fbbf24' }} />,
+        title: 'Setup in progress',
+        message: 'Complete the steps below to activate your organization.',
+      }
+    : {
+        bg: 'rgba(248, 113, 113, 0.1)',
+        border: 'rgba(248, 113, 113, 0.3)',
+        color: '#f87171',
+        icon: <AlertTriangle size={16} style={{ color: '#f87171' }} />,
+        title: 'Organization suspended',
+        message: 'Contact support to restore access.',
+      };
+
+  return (
+    <div
+      className="rounded-xl p-4 flex items-start gap-3"
+      style={{
+        backgroundColor: config.bg,
+        border: `1px solid ${config.border}`,
+        animation: 'fadeIn 0.3s ease-out both',
+      }}
+    >
+      {config.icon}
+      <div>
+        <p className="text-sm font-semibold" style={{ color: config.color }}>{config.title}</p>
+        <p className="text-xs mt-0.5" style={{ color: config.color, opacity: 0.8 }}>{config.message}</p>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Connection Wizard (shown when SSO is NOT configured)               */
+/* ------------------------------------------------------------------ */
+
+function ConnectionWizard({ org }: { org: OrganizationInfo }) {
+  const [selected, setSelected] = useState<'sso' | 'manual' | null>(null);
+
+  return (
+    <div
+      className="rounded-xl border"
+      style={{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)',
+        animation: 'fadeIn 0.5s ease-out 0.1s both',
+      }}
+    >
+      {/* Header */}
+      <div className="flex items-center gap-3 px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <Shield size={18} style={{ color: 'var(--accent)' }} />
+        <div>
+          <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Connection Setup</h2>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Choose how to connect your identity provider</p>
+        </div>
+      </div>
+
+      <div className="px-6 py-5 space-y-4">
+        {/* Two cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* SSO Card */}
+          <button
+            onClick={() => setSelected('sso')}
+            className="text-left rounded-lg p-4 cursor-pointer transition-all"
+            style={{
+              backgroundColor: selected === 'sso' ? 'rgba(79, 140, 255, 0.08)' : 'var(--bg-primary)',
+              border: `2px solid ${selected === 'sso' ? 'var(--accent)' : 'var(--border)'}`,
+            }}
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <Globe size={16} style={{ color: 'var(--accent)' }} />
+              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>SSO (Enterprise)</span>
+            </div>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Single sign-on with your corporate identity provider via Auth0.
+            </p>
+          </button>
+
+          {/* Manual SCIM Card */}
+          <button
+            onClick={() => setSelected('manual')}
+            className="text-left rounded-lg p-4 cursor-pointer transition-all"
+            style={{
+              backgroundColor: selected === 'manual' ? 'rgba(79, 140, 255, 0.08)' : 'var(--bg-primary)',
+              border: `2px solid ${selected === 'manual' ? 'var(--accent)' : 'var(--border)'}`,
+            }}
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <Users size={16} style={{ color: 'var(--accent)' }} />
+              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Manual SCIM</span>
+            </div>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Push users from your IdP via SCIM provisioning without full SSO.
+            </p>
+          </button>
+        </div>
+
+        {/* Steps for selected option */}
+        {selected === 'sso' && (
+          <div
+            className="rounded-lg p-4 space-y-3"
+            style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)' }}
+          >
+            <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Setup Steps</p>
+            <ol className="space-y-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <li className="flex gap-2">
+                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>1.</span>
+                Configure your IdP connection in the Auth0 Dashboard
+              </li>
+              <li className="flex gap-2">
+                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>2.</span>
+                Set your organization domain below (Organization Identity section)
+              </li>
+              <li className="flex gap-2">
+                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>3.</span>
+                Create a SCIM token for user provisioning sync
+              </li>
+            </ol>
+          </div>
+        )}
+
+        {selected === 'manual' && (
+          <div
+            className="rounded-lg p-4 space-y-3"
+            style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)' }}
+          >
+            <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Setup Steps</p>
+            <ol className="space-y-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <li className="flex gap-2">
+                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>1.</span>
+                Create a SCIM token below
+              </li>
+              <li className="flex gap-2">
+                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>2.</span>
+                Configure your IdP to push users via SCIM to Baukweli
+              </li>
+            </ol>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  SSO & Domain Section (shown when SSO IS configured)                */
 /* ------------------------------------------------------------------ */
 
 function SsoSection({ org }: { org: OrganizationInfo }) {
@@ -49,8 +205,12 @@ function SsoSection({ org }: { org: OrganizationInfo }) {
         <div className="flex items-center gap-3">
           <Globe size={18} style={{ color: 'var(--accent)' }} />
           <div>
-            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>SSO & Domain</h2>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Organization identity and single sign-on</p>
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+              {org.sso_enabled ? 'SSO & Domain' : 'Organization Identity'}
+            </h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              {org.sso_enabled ? 'Organization identity and single sign-on' : 'Organization name and domain'}
+            </p>
           </div>
         </div>
         {!editing && (
@@ -108,28 +268,30 @@ function SsoSection({ org }: { org: OrganizationInfo }) {
               }}
             />
           ) : (
-            <p className="mt-1 text-sm" style={{ color: 'var(--text-primary)' }}>{org.domain || '—'}</p>
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-primary)' }}>{org.domain || '\u2014'}</p>
           )}
         </div>
 
-        {/* SSO Status */}
-        <div>
-          <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>SSO Status</label>
-          <div className="mt-1 flex items-center gap-2">
-            <span
-              className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
-              style={{
-                backgroundColor: org.sso_enabled ? 'rgba(52, 211, 153, 0.15)' : 'rgba(156, 163, 175, 0.15)',
-                color: org.sso_enabled ? '#34d399' : 'var(--text-muted)',
-              }}
-            >
-              {org.sso_enabled ? 'Enabled' : 'Not configured'}
-            </span>
+        {/* SSO Status — only if SSO is configured */}
+        {org.sso_enabled && (
+          <div>
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>SSO Status</label>
+            <div className="mt-1 flex items-center gap-2">
+              <span
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
+                style={{
+                  backgroundColor: 'rgba(52, 211, 153, 0.15)',
+                  color: '#34d399',
+                }}
+              >
+                Enabled
+              </span>
+            </div>
+            <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+              SSO is configured in your Auth0 dashboard
+            </p>
           </div>
-          <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-            SSO is configured in your Auth0 dashboard
-          </p>
-        </div>
+        )}
 
         {/* Edit actions */}
         {editing && (
@@ -153,6 +315,311 @@ function SsoSection({ org }: { org: OrganizationInfo }) {
               <span className="text-xs" style={{ color: 'var(--danger)' }}>Failed to save</span>
             )}
           </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Role Mappings Section                                             */
+/* ------------------------------------------------------------------ */
+
+const ROLE_OPTIONS = ['pm', 'caretaker', 'auditor', 'viewer'];
+
+function RoleMappingsSection() {
+  const queryClient = useQueryClient();
+  const [showAdd, setShowAdd] = useState(false);
+  const [newGroup, setNewGroup] = useState('');
+  const [newRole, setNewRole] = useState('viewer');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editRole, setEditRole] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [conflictError, setConflictError] = useState<string | null>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['role-mappings'],
+    queryFn: api.getRoleMappings,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (params: { external_group: string; role: string }) =>
+      api.createRoleMapping(params),
+    onSuccess: () => {
+      setShowAdd(false);
+      setNewGroup('');
+      setNewRole('viewer');
+      setConflictError(null);
+      queryClient.invalidateQueries({ queryKey: ['role-mappings'] });
+    },
+    onError: (err: Error) => {
+      setConflictError(err.message);
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: (params: { id: string; role: string; version: number }) =>
+      api.updateRoleMapping(params.id, { role: params.role, version: params.version }),
+    onSuccess: () => {
+      setEditingId(null);
+      setConflictError(null);
+      queryClient.invalidateQueries({ queryKey: ['role-mappings'] });
+    },
+    onError: (err: Error) => {
+      setConflictError(err.message);
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: api.deleteRoleMapping,
+    onSuccess: () => {
+      setDeleteConfirm(null);
+      queryClient.invalidateQueries({ queryKey: ['role-mappings'] });
+    },
+  });
+
+  const handleCreate = () => {
+    if (!newGroup.trim()) return;
+    setConflictError(null);
+    createMutation.mutate({ external_group: newGroup.trim(), role: newRole });
+  };
+
+  const startEdit = (mapping: RoleMapping) => {
+    setEditingId(mapping.id);
+    setEditRole(mapping.role);
+    setConflictError(null);
+  };
+
+  const handleUpdate = (mapping: RoleMapping) => {
+    setConflictError(null);
+    updateMutation.mutate({ id: mapping.id, role: editRole, version: mapping.version });
+  };
+
+  return (
+    <div
+      className="rounded-xl border"
+      style={{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)',
+        animation: 'fadeIn 0.5s ease-out 0.15s both',
+      }}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center gap-3">
+          <Link size={18} style={{ color: 'var(--accent)' }} />
+          <div>
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Group Mappings</h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Map IdP groups to Baukweli roles</p>
+          </div>
+        </div>
+        <button
+          onClick={() => { setShowAdd(true); setConflictError(null); }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+          style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+        >
+          <Plus size={12} />
+          Add Mapping
+        </button>
+      </div>
+
+      <div className="px-6 py-5 space-y-4">
+        {/* Conflict error banner */}
+        {conflictError && (
+          <div
+            className="rounded-lg p-3 flex items-center gap-2 text-xs"
+            style={{
+              backgroundColor: 'rgba(248, 113, 113, 0.1)',
+              border: '1px solid rgba(248, 113, 113, 0.3)',
+              color: '#f87171',
+            }}
+          >
+            <AlertTriangle size={14} />
+            {conflictError}
+          </div>
+        )}
+
+        {/* Add form */}
+        {showAdd && (
+          <div
+            className="rounded-lg p-4 space-y-3"
+            style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)' }}
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>External Group</label>
+                <input
+                  value={newGroup}
+                  onChange={(e) => setNewGroup(e.target.value)}
+                  placeholder="e.g. AD_PropertyManagers"
+                  className="mt-1 block w-full px-3 py-2 rounded-lg text-sm"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Baukweli Role</label>
+                <select
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value)}
+                  className="mt-1 block w-full px-3 py-2 rounded-lg text-sm"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {ROLE_OPTIONS.map((r) => (
+                    <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleCreate}
+                disabled={createMutation.isPending || !newGroup.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                style={{ backgroundColor: 'var(--accent)', color: '#fff', opacity: !newGroup.trim() ? 0.5 : 1 }}
+              >
+                {createMutation.isPending ? 'Creating...' : 'Create'}
+              </button>
+              <button
+                onClick={() => { setShowAdd(false); setNewGroup(''); setNewRole('viewer'); setConflictError(null); }}
+                className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mappings table */}
+        {isLoading ? (
+          <div className="space-y-2">
+            {[1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-12 rounded-lg"
+                style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }}
+              />
+            ))}
+          </div>
+        ) : data && data.mappings.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm" style={{ color: 'var(--text-primary)' }}>
+              <thead>
+                <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>External Group</th>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Baukweli Role</th>
+                  <th className="text-right py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.mappings.map((mapping: RoleMapping) => (
+                  <tr key={mapping.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
+                    <td className="py-3 text-sm font-mono">{mapping.external_group}</td>
+                    <td className="py-3">
+                      {editingId === mapping.id ? (
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={editRole}
+                            onChange={(e) => setEditRole(e.target.value)}
+                            className="px-2 py-1 rounded-lg text-sm"
+                            style={{
+                              backgroundColor: 'var(--bg-primary)',
+                              border: '1px solid var(--border)',
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            {ROLE_OPTIONS.map((r) => (
+                              <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>
+                            ))}
+                          </select>
+                          <button
+                            onClick={() => handleUpdate(mapping)}
+                            disabled={updateMutation.isPending}
+                            className="text-xs font-medium cursor-pointer px-2 py-1 rounded"
+                            style={{ color: 'var(--accent)' }}
+                          >
+                            Save
+                          </button>
+                          <button
+                            onClick={() => { setEditingId(null); setConflictError(null); }}
+                            className="text-xs cursor-pointer px-2 py-1 rounded"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <span
+                          className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
+                          style={{
+                            backgroundColor: 'rgba(79, 140, 255, 0.1)',
+                            color: 'var(--accent)',
+                          }}
+                        >
+                          {mapping.role}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 text-right">
+                      {editingId !== mapping.id && (
+                        <span className="inline-flex items-center gap-2">
+                          <button
+                            onClick={() => startEdit(mapping)}
+                            className="text-xs font-medium cursor-pointer px-2 py-1 rounded transition-colors"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            <Pencil size={12} className="inline -mt-0.5 mr-1" />
+                            Edit
+                          </button>
+                          {deleteConfirm === mapping.id ? (
+                            <>
+                              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Delete?</span>
+                              <button
+                                onClick={() => deleteMutation.mutate(mapping.id)}
+                                disabled={deleteMutation.isPending}
+                                className="text-xs font-medium cursor-pointer px-2 py-1 rounded"
+                                style={{ color: 'var(--danger)', border: '1px solid var(--danger)' }}
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                onClick={() => setDeleteConfirm(null)}
+                                className="text-xs cursor-pointer px-2 py-1 rounded"
+                                style={{ color: 'var(--text-muted)', border: '1px solid var(--border)' }}
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              onClick={() => setDeleteConfirm(mapping.id)}
+                              className="text-xs font-medium cursor-pointer px-2 py-1 rounded transition-colors"
+                              style={{ color: 'var(--danger)' }}
+                            >
+                              <Trash2 size={12} className="inline -mt-0.5 mr-1" />
+                              Delete
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm py-4 text-center" style={{ color: 'var(--text-muted)' }}>
+            No group mappings configured. Users will be assigned the Viewer role by default.
+          </p>
         )}
       </div>
     </div>
@@ -354,6 +821,7 @@ function ScimTokensSection() {
                 <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
                   <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Description</th>
                   <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Status</th>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Last Used</th>
                   <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Created</th>
                   <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Expires</th>
                   <th className="text-right py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Actions</th>
@@ -362,7 +830,7 @@ function ScimTokensSection() {
               <tbody>
                 {data.tokens.map((token: ScimTokenInfo) => (
                   <tr key={token.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <td className="py-3 text-sm">{token.description || '—'}</td>
+                    <td className="py-3 text-sm">{token.description || '\u2014'}</td>
                     <td className="py-3">
                       <span
                         className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
@@ -373,6 +841,9 @@ function ScimTokensSection() {
                       >
                         {token.is_active ? 'Active' : 'Revoked'}
                       </span>
+                    </td>
+                    <td className="py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {formatRelativeTime(token.last_used_at)}
                     </td>
                     <td className="py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
                       {new Date(token.created_at).toLocaleDateString()}
@@ -529,7 +1000,12 @@ export function SettingsPage() {
         </p>
       </div>
 
+      <TenantStatusBanner status={org.tenant_status} />
+
+      {/* Show connection wizard when SSO is not configured, otherwise show SSO section */}
+      {!org.sso_enabled && <ConnectionWizard org={org} />}
       <SsoSection org={org} />
+      <RoleMappingsSection />
       <ScimTokensSection />
       <AuditLogsSection />
     </div>

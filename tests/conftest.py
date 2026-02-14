@@ -191,7 +191,7 @@ async def viewer_user(async_session: AsyncSession, test_org):
 
 @pytest_asyncio.fixture
 async def inspector_user(async_session: AsyncSession, test_org):
-    """Create a test user with INSPECTOR role."""
+    """Create a test user with CARETAKER role."""
     from src.models.user import User, UserRole
 
     user = User(
@@ -199,7 +199,7 @@ async def inspector_user(async_session: AsyncSession, test_org):
         auth0_sub="test|inspector",
         email="inspector@example.com",
         name="Inspector User",
-        role=UserRole.INSPECTOR,
+        role=UserRole.CARETAKER,
         org_id=test_org.id,
         is_active=True,
     )
@@ -211,7 +211,7 @@ async def inspector_user(async_session: AsyncSession, test_org):
 
 @pytest_asyncio.fixture
 async def manager_user(async_session: AsyncSession, test_org):
-    """Create a test user with MANAGER role."""
+    """Create a test user with PM role."""
     from src.models.user import User, UserRole
 
     user = User(
@@ -219,7 +219,27 @@ async def manager_user(async_session: AsyncSession, test_org):
         auth0_sub="test|manager",
         email="manager@example.com",
         name="Manager User",
-        role=UserRole.MANAGER,
+        role=UserRole.PM,
+        org_id=test_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    user.organization = test_org
+    return user
+
+
+@pytest_asyncio.fixture
+async def auditor_user(async_session: AsyncSession, test_org):
+    """Create a test user with AUDITOR role."""
+    from src.models.user import User, UserRole
+
+    user = User(
+        id=uuid.UUID("00000000-0000-4000-a000-000000000093"),
+        auth0_sub="test|auditor",
+        email="auditor@example.com",
+        name="Auditor User",
+        role=UserRole.AUDITOR,
         org_id=test_org.id,
         is_active=True,
     )

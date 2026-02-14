@@ -81,3 +81,25 @@ async def test_sso_enabled_reflects_auth0_org_id(auth_client, test_org, async_se
     data = resp.json()
     assert data["sso_enabled"] is True
     assert data["auth0_org_id"] == "org_abc123"
+
+
+@pytest.mark.asyncio
+async def test_get_org_returns_tenant_status(auth_client, test_org):
+    """GET /organization includes tenant_status field."""
+    resp = await auth_client.get("/api/v1/organization")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "tenant_status" in data
+    assert data["tenant_status"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_new_org_defaults_to_active(async_session):
+    """Newly created org defaults to tenant_status='active'."""
+    org = Organization(
+        name="Fresh Org",
+        slug="fresh-org",
+    )
+    async_session.add(org)
+    await async_session.flush()
+    assert org.tenant_status == "active"

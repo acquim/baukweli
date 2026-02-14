@@ -1,5 +1,6 @@
 """Organization ORM model."""
 
+import enum
 import uuid
 from datetime import datetime
 
@@ -8,6 +9,14 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.database import Base
+
+
+class TenantStatus(str, enum.Enum):
+    """Tenant lifecycle status."""
+
+    PENDING = "pending"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
 
 
 class Organization(Base):
@@ -27,6 +36,9 @@ class Organization(Base):
     )
     domain: Mapped[str | None] = mapped_column(String(256), nullable=True)
     settings: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    tenant_status: Mapped[str] = mapped_column(
+        String(20), default="active", server_default="active"
+    )
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         default=datetime.utcnow,
@@ -36,6 +48,11 @@ class Organization(Base):
     # Relationships
     users: Mapped[list["User"]] = relationship(  # noqa: F821
         "User",
+        back_populates="organization",
+        lazy="selectin",
+    )
+    role_mappings: Mapped[list["RoleMapping"]] = relationship(  # noqa: F821
+        "RoleMapping",
         back_populates="organization",
         lazy="selectin",
     )

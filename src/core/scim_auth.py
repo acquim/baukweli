@@ -51,6 +51,9 @@ async def get_scim_org(
     if scim_token.expires_at and scim_token.expires_at < datetime.utcnow():
         raise HTTPException(status_code=401, detail="SCIM token expired")
 
+    # Track last usage time
+    scim_token.last_used_at = datetime.utcnow()
+
     result = await session.execute(
         select(Organization).where(Organization.id == scim_token.org_id)
     )

@@ -15,6 +15,7 @@ class OrganizationResponse(BaseModel):
     domain: str | None
     auth0_org_id: str | None
     sso_enabled: bool
+    tenant_status: str
     created_at: datetime
     updated_at: datetime
 

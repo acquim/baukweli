@@ -56,6 +56,7 @@ export interface MeResponse {
   org_id: string;
   org_name: string;
   inspector_id: string | null;
+  tenant_status?: string;
 }
 
 class APIClient {

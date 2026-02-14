@@ -52,6 +52,7 @@ interface AuthUser {
   picture?: string;
   role?: string;
   org_name?: string;
+  tenant_status?: string;
 }
 
 export interface LoginOptions {
@@ -119,13 +120,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const storedUser = await storage.getItemAsync(USER_KEY);
         if (storedToken && storedUser) {
           setUser(JSON.parse(storedUser));
-          // Refresh inspector_id and role on session restore
+          // Refresh inspector_id, role, and tenant_status on session restore
           try {
             const me = await apiClient.getMe();
             if (me.inspector_id) {
               setInspectorId(me.inspector_id);
             }
-            setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name } : prev);
+            setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name, tenant_status: me.tenant_status } : prev);
           } catch {
             // Non-fatal
           }
@@ -177,15 +178,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               setUser(authUser);
             }
 
-            // Fetch profile to resolve inspector_id and role
+            // Fetch profile to resolve inspector_id, role, and tenant_status
             try {
               const me = await apiClient.getMe();
               if (me.inspector_id) {
                 setInspectorId(me.inspector_id);
               }
-              setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name } : prev);
+              setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name, tenant_status: me.tenant_status } : prev);
             } catch {
-              // Non-fatal: inspector_id and role won't be set
+              // Non-fatal: inspector_id, role, and tenant_status won't be set
             }
           }
         } catch (error) {

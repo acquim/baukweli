@@ -6,6 +6,7 @@ from src.models.inspection import Inspection
 from src.models.inspector import Inspector
 from src.models.organization import Organization
 from src.models.raw_ticket import RawTicket
+from src.models.role_mapping import RoleMapping
 from src.models.scim_token import ScimToken
 from src.models.ticket import Ticket, TicketStatus
 from src.models.user import User, UserRole
@@ -18,6 +19,7 @@ __all__ = [
     "Inspector",
     "Organization",
     "RawTicket",
+    "RoleMapping",
     "ScimToken",
     "TaskPriority",
     "TaskStatus",

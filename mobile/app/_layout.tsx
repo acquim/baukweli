@@ -40,10 +40,17 @@ export function useDrawer() {
 }
 
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
 
   if (isLoading) return null;
   if (!isAuthenticated) return <Redirect href="/login" />;
+
+  // Block access when tenant is not active (pending or suspended)
+  const status = user?.tenant_status;
+  if (status && status !== 'active') {
+    return <Redirect href="/onboarding-pending" />;
+  }
+
   return <>{children}</>;
 }
 
@@ -116,6 +123,10 @@ function RootNavigator() {
       >
         <Stack.Screen
           name="login"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="onboarding-pending"
           options={{ headerShown: false }}
         />
         <Stack.Screen

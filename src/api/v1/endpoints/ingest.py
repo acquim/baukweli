@@ -7,7 +7,7 @@ from src.api.v1.schemas.ingest import (
     APIIngestResponse,
     CSVIngestResponse,
 )
-from src.core.auth import AdminUser, CurrentUser, ManagerUser
+from src.core.auth import AdminUser, CurrentUser, PMUser
 from src.core.dependencies import DbSession
 from src.services.csv_handler.column_maps import ERPSystem
 from src.services.ingestion.pipeline import ingest_single_ticket, run_ingestion_pipeline
@@ -88,7 +88,7 @@ async def ingest_csv(
 @router.post("/api", response_model=APIIngestResponse)
 async def ingest_api(
     session: DbSession,
-    current_user: ManagerUser,
+    current_user: PMUser,
     request: APIIngestRequest,
 ) -> APIIngestResponse:
     """

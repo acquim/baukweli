@@ -94,6 +94,7 @@ async def list_scim_tokens(
                 is_active=t.is_active,
                 expires_at=t.expires_at,
                 created_at=t.created_at,
+                last_used_at=t.last_used_at,
             )
             for t in tokens
         ]

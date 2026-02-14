@@ -17,7 +17,7 @@ from src.api.v1.schemas.dispatch import (
     InspectorListResponse,
     InspectorResponse,
 )
-from src.core.auth import CurrentUser, InspectorUser, ManagerUser
+from src.core.auth import CaretakerUser, CurrentUser, PMUser
 from src.core.database import get_async_session
 from src.models.building import Building
 from src.models.dispatch_task import DispatchTask, TaskPriority, TaskStatus
@@ -49,7 +49,7 @@ async def list_inspectors(
 @router.post("/inspectors", response_model=InspectorResponse, status_code=201)
 async def create_inspector(
     request: InspectorCreate,
-    current_user: ManagerUser,
+    current_user: PMUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Create a new inspector."""
@@ -90,7 +90,7 @@ def _task_to_response(task: DispatchTask) -> DispatchTaskResponse:
 @router.post("/tasks", response_model=DispatchTaskResponse, status_code=201)
 async def create_dispatch_task(
     request: DispatchTaskCreate,
-    current_user: ManagerUser,
+    current_user: PMUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Create a dispatch task (PM sends from Quick Task modal)."""
@@ -213,7 +213,7 @@ async def get_dispatch_task(
 @router.patch("/tasks/{task_id}/acknowledge", response_model=DispatchTaskResponse)
 async def acknowledge_task(
     task_id: UUID,
-    current_user: InspectorUser,
+    current_user: CaretakerUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Inspector acknowledges a dispatched task."""
@@ -246,7 +246,7 @@ async def acknowledge_task(
 async def update_task_status(
     task_id: UUID,
     request: DispatchTaskStatusUpdate,
-    current_user: ManagerUser,
+    current_user: PMUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Update task status (in_progress, completed, cancelled)."""

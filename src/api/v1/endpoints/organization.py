@@ -19,6 +19,7 @@ async def get_organization(current_user: AdminUser) -> OrganizationResponse:
         domain=org.domain,
         auth0_org_id=org.auth0_org_id,
         sso_enabled=org.auth0_org_id is not None,
+        tenant_status=org.tenant_status,
         created_at=org.created_at,
         updated_at=org.updated_at,
     )
@@ -44,6 +45,7 @@ async def update_organization(
         domain=org.domain,
         auth0_org_id=org.auth0_org_id,
         sso_enabled=org.auth0_org_id is not None,
+        tenant_status=org.tenant_status,
         created_at=org.created_at,
         updated_at=org.updated_at,
     )

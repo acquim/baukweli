@@ -36,7 +36,7 @@ from src.api.v1.schemas.dashboard import (
     VendorListResponse,
     VendorResponse,
 )
-from src.core.auth import AdminUser, CurrentUser, ManagerUser
+from src.core.auth import AdminUser, CurrentUser, PMUser
 from src.core.database import get_async_session
 from src.models.building import Building
 from src.models.inspection import Inspection
@@ -765,7 +765,7 @@ async def get_ticket_evidence(
 @router.post("/tickets/{ticket_id}/report")
 async def generate_ticket_report(
     ticket_id: UUID,
-    current_user: ManagerUser,
+    current_user: PMUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Generate a PDF evidence report for a ticket."""

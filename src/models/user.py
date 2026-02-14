@@ -15,9 +15,13 @@ class UserRole(str, enum.Enum):
     """User role enum."""
 
     ADMIN = "admin"
+    PM = "pm"
+    CARETAKER = "caretaker"
+    AUDITOR = "auditor"
+    VIEWER = "viewer"
+    # Deprecated — kept for PG backward compat (can't drop enum values)
     MANAGER = "manager"
     INSPECTOR = "inspector"
-    VIEWER = "viewer"
 
 
 class User(Base):

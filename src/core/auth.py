@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import get_settings
 from src.core.database import get_async_session
 from src.models.organization import Organization
+from src.models.role_mapping import RoleMapping
 from src.models.user import User, UserRole
 
 # Dev-mode default IDs
@@ -62,6 +63,41 @@ async def _get_or_create_dev_user(session: AsyncSession) -> User:
     return user
 
 
+async def _resolve_role(
+    session: AsyncSession,
+    org_id: uuid.UUID,
+    idp_groups: list[str],
+    idp_direct_role: str | None,
+) -> UserRole:
+    """Resolve a user's role using three-step fallback.
+
+    1. If groups present: query role_mappings for org, pick highest-privilege match
+    2. Else if direct role claim present: use it
+    3. Else: VIEWER
+    """
+    if idp_groups:
+        result = await session.execute(
+            select(RoleMapping).where(
+                RoleMapping.org_id == org_id,
+                RoleMapping.external_group.in_(idp_groups),
+            )
+        )
+        mappings = result.scalars().all()
+        if mappings:
+            # Pick the highest-privilege match (lowest _ROLE_LEVEL value)
+            best = min(mappings, key=lambda m: _ROLE_LEVEL.get(m.role, 99))
+            return best.role
+
+    # Fallback to direct role claim
+    if idp_direct_role:
+        try:
+            return UserRole(idp_direct_role)
+        except ValueError:
+            pass  # Invalid role string — fall through to VIEWER
+
+    return UserRole.VIEWER
+
+
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     session: AsyncSession = Depends(get_async_session),
@@ -103,6 +139,10 @@ async def get_current_user(
             detail="Token missing sub claim",
         )
 
+    # Extract IdP claims for role resolution
+    idp_groups: list[str] = payload.get("https://baukweli.com/groups", [])
+    idp_direct_role_str: str | None = payload.get("https://baukweli.com/role")
+
     # Look up existing user
     result = await session.execute(
         select(User).where(User.auth0_sub == auth0_sub)
@@ -139,17 +179,30 @@ async def get_current_user(
                 detail="No organization available for user provisioning",
             )
 
+        resolved_role = await _resolve_role(
+            session, org.id, idp_groups, idp_direct_role_str
+        )
+
         user = User(
             auth0_sub=auth0_sub,
             email=email,
             name=name,
-            role=UserRole.VIEWER,
+            role=resolved_role,
             org_id=org.id,
             is_active=True,
         )
         session.add(user)
         await session.flush()
         user.organization = org
+    else:
+        # Sync role from IdP on every login (IdP is source of truth)
+        # Only update if groups or direct claim were actually provided
+        if idp_groups or idp_direct_role_str:
+            resolved_role = await _resolve_role(
+                session, user.org_id, idp_groups, idp_direct_role_str
+            )
+            if user.role != resolved_role:
+                user.role = resolved_role
 
     if not user.is_active:
         raise HTTPException(
@@ -179,9 +232,12 @@ CurrentOrg = Annotated[Organization, Depends(get_current_org)]
 
 _ROLE_LEVEL: dict[UserRole, int] = {
     UserRole.ADMIN: 0,
-    UserRole.MANAGER: 1,
-    UserRole.INSPECTOR: 2,
-    UserRole.VIEWER: 3,
+    UserRole.PM: 1,
+    UserRole.MANAGER: 1,       # deprecated, same level as PM
+    UserRole.CARETAKER: 2,
+    UserRole.INSPECTOR: 2,     # deprecated, same level as CARETAKER
+    UserRole.AUDITOR: 3,
+    UserRole.VIEWER: 4,
 }
 
 
@@ -200,5 +256,9 @@ def require_role(minimum_role: UserRole):
 
 
 AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
-ManagerUser = Annotated[User, Depends(require_role(UserRole.MANAGER))]
-InspectorUser = Annotated[User, Depends(require_role(UserRole.INSPECTOR))]
+PMUser = Annotated[User, Depends(require_role(UserRole.PM))]
+CaretakerUser = Annotated[User, Depends(require_role(UserRole.CARETAKER))]
+AuditorUser = Annotated[User, Depends(require_role(UserRole.AUDITOR))]
+# Deprecated aliases
+ManagerUser = PMUser
+InspectorUser = CaretakerUser

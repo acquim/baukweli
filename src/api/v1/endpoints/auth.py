@@ -73,4 +73,5 @@ async def get_me(
         org_id=current_user.org_id,
         org_name=org.name,
         inspector_id=inspector_id,
+        tenant_status=org.tenant_status,
     )

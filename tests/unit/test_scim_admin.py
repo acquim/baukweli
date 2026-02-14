@@ -89,6 +89,21 @@ class TestScimTokenList:
             assert "token_hash" not in t
 
     @pytest.mark.asyncio
+    async def test_list_tokens_includes_last_used_at(self, auth_client):
+        """Token list includes last_used_at field (null initially)."""
+        await auth_client.post(
+            "/api/v1/scim-admin/tokens",
+            json={"description": "Fresh token"},
+        )
+        response = await auth_client.get("/api/v1/scim-admin/tokens")
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["tokens"]) >= 1
+        for t in data["tokens"]:
+            assert "last_used_at" in t
+            assert t["last_used_at"] is None  # Never used yet
+
+    @pytest.mark.asyncio
     async def test_list_tokens_empty(self, auth_client):
         """Empty list when no tokens exist."""
         response = await auth_client.get("/api/v1/scim-admin/tokens")

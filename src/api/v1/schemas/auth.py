@@ -29,3 +29,4 @@ class MeResponse(BaseModel):
     org_id: UUID
     org_name: str
     inspector_id: UUID | None = None
+    tenant_status: str

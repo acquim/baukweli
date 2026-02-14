@@ -375,10 +375,10 @@ class TestForbiddenResponseBody:
         assert "admin" in data["detail"].lower()
 
     @pytest.mark.asyncio
-    async def test_403_for_manager_endpoint_mentions_manager_role(
+    async def test_403_for_pm_endpoint_mentions_pm_role(
         self, make_auth_client, viewer_user, rbac_data
     ):
-        """403 from ManagerUser endpoint should mention manager role."""
+        """403 from PMUser endpoint should mention pm role."""
         client = await make_auth_client(viewer_user)
         ticket_id = str(rbac_data["ticket"].id)
         response = await client.patch(
@@ -386,4 +386,4 @@ class TestForbiddenResponseBody:
         )
         assert response.status_code == 403
         data = response.json()
-        assert "manager" in data["detail"].lower()
+        assert "pm" in data["detail"].lower()
