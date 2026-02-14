@@ -14,7 +14,7 @@ from src.api.v1.schemas.inspection import (
     InspectionResponse,
     InspectionUploadResponse,
 )
-from src.core.auth import CurrentUser
+from src.core.auth import CurrentUser, InspectorUser
 from src.core.dependencies import DbSession
 from src.models.inspection import Inspection
 from src.models.ticket import Ticket, TicketStatus
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/inspections", tags=["inspections"])
 @router.post("", response_model=InspectionUploadResponse)
 async def create_inspection(
     session: DbSession,
-    current_user: CurrentUser,
+    current_user: InspectorUser,
     ticket_id: UUID = Form(..., description="Associated ticket ID"),
     inspector_id: UUID | None = Form(None, description="Inspector UUID"),
     metadata: str = Form("{}", description="JSON metadata for the inspection"),
@@ -60,7 +60,6 @@ async def create_inspection(
         inspector_id=inspector_id,
         metadata_=metadata_dict,
         notes=notes,
-        photo_urls=[],
         org_id=current_user.org_id,
     )
     session.add(inspection)
@@ -104,7 +103,7 @@ async def create_inspection(
 @router.post("/json", response_model=InspectionResponse)
 async def create_inspection_json(
     session: DbSession,
-    current_user: CurrentUser,
+    current_user: InspectorUser,
     request: InspectionCreateRequest,
 ) -> InspectionResponse:
     """
@@ -125,7 +124,6 @@ async def create_inspection_json(
         inspector_id=request.inspector_id,
         metadata_=request.metadata_,
         notes=request.notes,
-        photo_urls=[],
         org_id=current_user.org_id,
     )
     session.add(inspection)
@@ -257,7 +255,7 @@ async def get_inspection(
 @router.post("/{inspection_id}/photos", response_model=InspectionResponse)
 async def add_photos_to_inspection(
     session: DbSession,
-    current_user: CurrentUser,
+    current_user: InspectorUser,
     inspection_id: UUID,
     photos: list[UploadFile] = File(..., description="Photos to add"),
 ) -> InspectionResponse:

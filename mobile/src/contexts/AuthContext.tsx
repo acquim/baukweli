@@ -2,7 +2,7 @@
  * Auth0 authentication context using expo-auth-session with PKCE.
  */
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
@@ -25,11 +25,16 @@ interface AuthUser {
   picture?: string;
 }
 
+export interface LoginOptions {
+  organization?: string;
+  loginHint?: string;
+}
+
 interface AuthContextType {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: () => Promise<void>;
+  login: (options?: LoginOptions) => Promise<void>;
   logout: () => Promise<void>;
   getAccessToken: () => Promise<string | null>;
 }
@@ -55,6 +60,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const discovery = useAuthDiscovery();
+
+  // Store pending login options to pass as extraParams
+  const pendingLoginOptions = useRef<LoginOptions | undefined>(undefined);
 
   const redirectUri = AuthSession.makeRedirectUri({
     scheme: 'hmi-mobile',
@@ -136,8 +144,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [result, discovery]);
 
-  const login = useCallback(async () => {
+  const login = useCallback(async (options?: LoginOptions) => {
     if (request) {
+      pendingLoginOptions.current = options;
+
+      // Build extra params including any login options
+      const extraParams: Record<string, string> = {
+        audience: AUTH0_AUDIENCE,
+      };
+      if (options?.organization) {
+        extraParams.organization = options.organization;
+      }
+      if (options?.loginHint) {
+        extraParams.login_hint = options.loginHint;
+      }
+
+      // Update the request's extraParams before prompting
+      if (request.extraParams) {
+        Object.assign(request.extraParams, extraParams);
+      }
+
       await promptAsync();
     }
   }, [request, promptAsync]);

@@ -42,6 +42,12 @@ function setStoredApiUrl(url: string): void {
 // Default API URL - can be overridden
 const DEFAULT_API_URL = 'http://localhost:8000/api/v1';
 
+export interface DiscoverResponse {
+  sso: boolean;
+  organization_name?: string;
+  auth0_org_id?: string;
+}
+
 class APIClient {
   private client: AxiosInstance;
   private isOnline: boolean = true;
@@ -97,6 +103,20 @@ class APIClient {
 
   getIsOnline(): boolean {
     return this.isOnline;
+  }
+
+  // Auth / Tenant Discovery (unauthenticated)
+  async discover(email: string): Promise<DiscoverResponse> {
+    const baseURL = this.client.defaults.baseURL || DEFAULT_API_URL;
+    const response = await axios.post<DiscoverResponse>(
+      `${baseURL}/auth/discover`,
+      { email },
+      {
+        timeout: 30000,
+        headers: { 'Content-Type': 'application/json' },
+      }
+    );
+    return response.data;
   }
 
   // Buildings

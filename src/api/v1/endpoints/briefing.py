@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
 from src.api.v1.schemas.briefing import BriefingResponse, PriorityTicket
-from src.core.auth import CurrentUser
+from src.core.auth import CurrentUser, ManagerUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.ticket import Ticket, TicketStatus
@@ -142,7 +142,7 @@ async def get_building_priorities(
 @router.patch("/{building_id}/tickets/{ticket_id}/flag")
 async def toggle_human_flag(
     session: DbSession,
-    current_user: CurrentUser,
+    current_user: ManagerUser,
     building_id: UUID,
     ticket_id: UUID,
     flagged: bool = Query(..., description="Set human flag value"),

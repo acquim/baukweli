@@ -173,3 +173,32 @@ async def get_current_org(
 # Type aliases for dependency injection
 CurrentUser = Annotated[User, Depends(get_current_user)]
 CurrentOrg = Annotated[Organization, Depends(get_current_org)]
+
+
+# --- RBAC enforcement ---
+
+_ROLE_LEVEL: dict[UserRole, int] = {
+    UserRole.ADMIN: 0,
+    UserRole.MANAGER: 1,
+    UserRole.INSPECTOR: 2,
+    UserRole.VIEWER: 3,
+}
+
+
+def require_role(minimum_role: UserRole):
+    """Dependency factory: checks user has at least the given role level."""
+
+    async def _check(user: User = Depends(get_current_user)) -> User:
+        if _ROLE_LEVEL[user.role] > _ROLE_LEVEL[minimum_role]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Insufficient permissions. Required role: {minimum_role.value} or higher.",
+            )
+        return user
+
+    return _check
+
+
+AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
+ManagerUser = Annotated[User, Depends(require_role(UserRole.MANAGER))]
+InspectorUser = Annotated[User, Depends(require_role(UserRole.INSPECTOR))]

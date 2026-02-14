@@ -169,6 +169,99 @@ async def auth_client(
     app.dependency_overrides.pop(get_async_session, None)
 
 
+@pytest_asyncio.fixture
+async def viewer_user(async_session: AsyncSession, test_org):
+    """Create a test user with VIEWER role."""
+    from src.models.user import User, UserRole
+
+    user = User(
+        id=uuid.UUID("00000000-0000-4000-a000-000000000090"),
+        auth0_sub="test|viewer",
+        email="viewer@example.com",
+        name="Viewer User",
+        role=UserRole.VIEWER,
+        org_id=test_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    user.organization = test_org
+    return user
+
+
+@pytest_asyncio.fixture
+async def inspector_user(async_session: AsyncSession, test_org):
+    """Create a test user with INSPECTOR role."""
+    from src.models.user import User, UserRole
+
+    user = User(
+        id=uuid.UUID("00000000-0000-4000-a000-000000000091"),
+        auth0_sub="test|inspector",
+        email="inspector@example.com",
+        name="Inspector User",
+        role=UserRole.INSPECTOR,
+        org_id=test_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    user.organization = test_org
+    return user
+
+
+@pytest_asyncio.fixture
+async def manager_user(async_session: AsyncSession, test_org):
+    """Create a test user with MANAGER role."""
+    from src.models.user import User, UserRole
+
+    user = User(
+        id=uuid.UUID("00000000-0000-4000-a000-000000000092"),
+        auth0_sub="test|manager",
+        email="manager@example.com",
+        name="Manager User",
+        role=UserRole.MANAGER,
+        org_id=test_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    user.organization = test_org
+    return user
+
+
+@pytest_asyncio.fixture
+async def make_auth_client(async_session: AsyncSession):
+    """Factory fixture: creates an AsyncClient with auth overridden for a given user."""
+    from src.core.auth import get_current_user
+
+    clients: list[AsyncClient] = []
+
+    async def _make(user):
+        async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
+            yield async_session
+
+        async def override_get_current_user():
+            return user
+
+        app.dependency_overrides[get_async_session] = override_get_session
+        app.dependency_overrides[get_current_user] = override_get_current_user
+
+        ac = AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        )
+        clients.append(ac)
+        return ac
+
+    yield _make
+
+    # Cleanup: close all clients and remove overrides
+    for ac in clients:
+        await ac.aclose()
+    app.dependency_overrides.pop(get_current_user, None)
+    app.dependency_overrides.pop(get_async_session, None)
+
+
 @pytest.fixture
 def sample_immoware24_csv() -> bytes:
     """Sample Immoware24 CSV data."""

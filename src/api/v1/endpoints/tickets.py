@@ -12,7 +12,7 @@ from src.api.v1.schemas.ticket import (
     TicketResponse,
     TicketStatusEnum,
 )
-from src.core.auth import CurrentUser
+from src.core.auth import CurrentUser, ManagerUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.ticket import Ticket, TicketStatus
@@ -157,7 +157,7 @@ async def get_tickets_by_building(
 @router.patch("/{ticket_id}/status")
 async def update_ticket_status(
     session: DbSession,
-    current_user: CurrentUser,
+    current_user: ManagerUser,
     ticket_id: UUID,
     status: TicketStatusEnum,
 ) -> TicketResponse:
