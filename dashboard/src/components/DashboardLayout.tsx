@@ -76,12 +76,21 @@ export function DashboardLayout() {
         {/* User section */}
         <div className="px-4 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
           <div className="flex items-center gap-3">
-            <div
-              className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium"
-              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
-            >
-              {user?.name?.charAt(0)?.toUpperCase() || user?.email?.charAt(0)?.toUpperCase() || '?'}
-            </div>
+            {user?.picture ? (
+              <img
+                src={user.picture}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-full object-cover flex-shrink-0"
+              />
+            ) : (
+              <div
+                className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium flex-shrink-0"
+                style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+              >
+                {user?.name?.charAt(0)?.toUpperCase() || user?.email?.charAt(0)?.toUpperCase() || '?'}
+              </div>
+            )}
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                 {user?.name || user?.email || 'User'}
