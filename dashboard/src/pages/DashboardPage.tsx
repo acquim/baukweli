@@ -58,21 +58,20 @@ export function DashboardPage() {
   const navigate = useNavigate();
 
   const handleAlertClick = useCallback((alert: Alert) => {
+    // Always open the Quick Task modal for dispatch
+    setQuickTaskBuilding({ id: alert.buildingId, address: alert.buildingAddress });
+
     switch (alert.type) {
       case 'high_risk':
-        setFocusBuildingId(alert.buildingId);
-        mapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        break;
       case 'no_inspection':
         setFocusBuildingId(alert.buildingId);
         mapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        setQuickTaskBuilding({ id: alert.buildingId, address: alert.buildingAddress });
         break;
       case 'recurring':
-        navigate(`/liability?building_id=${alert.buildingId}`);
+        // Modal opens above; no extra navigation needed
         break;
     }
-  }, [navigate]);
+  }, []);
 
   const handleFocusComplete = useCallback(() => {
     setFocusBuildingId(null);

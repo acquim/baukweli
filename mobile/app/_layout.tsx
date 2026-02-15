@@ -8,6 +8,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as Notifications from 'expo-notifications';
 import { database } from '@/services/database/schema';
 import { connectivityManager } from '@/services/sync/ConnectivityManager';
 import { syncManager } from '@/services/sync/SyncManager';
@@ -98,6 +99,21 @@ function RootNavigator() {
       connectivityManager.stop();
       syncManager.stopBackgroundSync();
       if (unsubscribeEvents) unsubscribeEvents();
+    };
+  }, []);
+
+  // Refresh tasks when a push notification arrives or is tapped
+  useEffect(() => {
+    const receivedSub = Notifications.addNotificationReceivedListener(() => {
+      queryClient.invalidateQueries({ queryKey: ['dispatched-tasks'] });
+    });
+    const responseSub = Notifications.addNotificationResponseReceivedListener(() => {
+      queryClient.invalidateQueries({ queryKey: ['dispatched-tasks'] });
+    });
+
+    return () => {
+      receivedSub.remove();
+      responseSub.remove();
     };
   }, []);
 

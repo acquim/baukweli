@@ -109,7 +109,7 @@ function TaskCard({
 }
 
 export default function TasksScreen() {
-  const inspectorId = useAppStore((state) => state.inspectorId);
+  const userId = useAppStore((state) => state.userId);
   const queryClient = useQueryClient();
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
 
@@ -120,10 +120,11 @@ export default function TasksScreen() {
     refetch,
     isRefetching,
   } = useQuery({
-    queryKey: ['dispatched-tasks', inspectorId],
-    queryFn: () => apiClient.getDispatchedTasks(inspectorId ?? ''),
-    enabled: !!inspectorId,
-    refetchInterval: 60000, // poll every 60s
+    queryKey: ['dispatched-tasks', userId],
+    queryFn: () => apiClient.getDispatchedTasks(userId ?? ''),
+    enabled: !!userId,
+    refetchInterval: 15000, // poll every 15s
+    refetchOnWindowFocus: true,
   });
 
   const acknowledgeMutation = useMutation({
@@ -163,13 +164,13 @@ export default function TasksScreen() {
     [handleAcknowledge, acknowledgingId]
   );
 
-  if (!inspectorId) {
+  if (!userId) {
     return (
       <View style={styles.emptyContainer}>
         <Text style={styles.emptyIcon}>📋</Text>
-        <Text style={styles.emptyTitle}>No Inspector ID</Text>
+        <Text style={styles.emptyTitle}>Not signed in</Text>
         <Text style={styles.emptySubtitle}>
-          Set your inspector ID in Settings to receive dispatched tasks.
+          Sign in to receive dispatched tasks.
         </Text>
       </View>
     );

@@ -22,10 +22,25 @@ export function QuickTaskModal({ buildingId, buildingAddress, onClose, onSent }:
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  const { data: inspectorData } = useQuery({
-    queryKey: ['inspectors'],
-    queryFn: api.getInspectors,
+  const { data: caretakerData } = useQuery({
+    queryKey: ['caretakers'],
+    queryFn: () => api.getCaretakers(),
   });
+
+  const { data: buildingCaretakers } = useQuery({
+    queryKey: ['buildingCaretakers', buildingId],
+    queryFn: () => api.getBuildingCaretakers(buildingId),
+  });
+
+  // Auto-select the first assigned caretaker when data loads
+  useEffect(() => {
+    if (buildingCaretakers && !assignedTo) {
+      const first = buildingCaretakers.caretakers[0];
+      if (first) {
+        setAssignedTo(first.id);
+      }
+    }
+  }, [buildingCaretakers, assignedTo]);
 
   // Update message template when priority changes
   useEffect(() => {
@@ -102,7 +117,7 @@ export function QuickTaskModal({ buildingId, buildingAddress, onClose, onSent }:
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Inspector selector */}
+            {/* Caretaker selector */}
             <div>
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
                 Assign to
@@ -118,11 +133,14 @@ export function QuickTaskModal({ buildingId, buildingAddress, onClose, onSent }:
                 }}
               >
                 <option value="">Unassigned</option>
-                {inspectorData?.inspectors.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.name}
-                  </option>
-                ))}
+                {caretakerData?.caretakers.map((c) => {
+                  const isAssigned = buildingCaretakers?.caretakers.some(bc => bc.id === c.id);
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {c.name}{isAssigned ? ' — assigned' : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 

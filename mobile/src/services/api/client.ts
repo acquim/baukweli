@@ -3,6 +3,7 @@
  */
 
 import axios, { AxiosInstance, AxiosError } from 'axios';
+import Constants from 'expo-constants';
 import type {
   Building,
   BuildingHeatmap,
@@ -39,8 +40,8 @@ function setStoredApiUrl(url: string): void {
   }
 }
 
-// Default API URL - can be overridden
-const DEFAULT_API_URL = 'http://localhost:8000/api/v1';
+// Default API URL — reads from app.config.ts extra, falls back to localhost
+const DEFAULT_API_URL = Constants.expoConfig?.extra?.apiUrl || 'http://localhost:8000/api/v1';
 
 export interface DiscoverResponse {
   sso: boolean;
@@ -261,6 +262,11 @@ class APIClient {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     return response.data;
+  }
+
+  // Push Notifications
+  async registerPushToken(token: string): Promise<void> {
+    await this.client.post('/notifications/push-token', { token });
   }
 
   // Dispatch Tasks

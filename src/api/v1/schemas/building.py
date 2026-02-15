@@ -6,6 +6,15 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 
+class AssignedCaretakerInfo(BaseModel):
+    """Minimal caretaker user info for building assignment display."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+
+
 class BuildingResponse(BaseModel):
     """Building response schema."""
 
@@ -19,6 +28,7 @@ class BuildingResponse(BaseModel):
     longitude: float | None = None
     floor_count: int
     units_per_floor: int
+    assigned_caretakers: list[AssignedCaretakerInfo] = []
     created_at: datetime
     updated_at: datetime
 

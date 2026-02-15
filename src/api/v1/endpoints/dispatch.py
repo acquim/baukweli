@@ -9,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.api.v1.schemas.dispatch import (
+    BuildingAssignmentUpdate,
+    CaretakerInfo,
+    CaretakerListResponse,
     DispatchTaskCreate,
     DispatchTaskListResponse,
     DispatchTaskResponse,
@@ -20,8 +23,14 @@ from src.api.v1.schemas.dispatch import (
 from src.core.auth import CaretakerUser, CurrentUser, PMUser
 from src.core.database import get_async_session
 from src.models.building import Building
+from src.models.building_assignment import BuildingAssignment
 from src.models.dispatch_task import DispatchTask, TaskPriority, TaskStatus
 from src.models.inspector import Inspector
+from src.models.user import User, UserRole
+from src.services.push_notification import send_push_notification
+
+# Roles eligible for task assignment
+_ASSIGNABLE_ROLES = [UserRole.CARETAKER, UserRole.INSPECTOR]
 
 router = APIRouter(prefix="/dispatch", tags=["dispatch"])
 
@@ -32,12 +41,19 @@ router = APIRouter(prefix="/dispatch", tags=["dispatch"])
 @router.get("/inspectors", response_model=InspectorListResponse)
 async def list_inspectors(
     current_user: CurrentUser,
+    building_id: UUID | None = None,
     session: AsyncSession = Depends(get_async_session),
 ):
-    """List all inspectors."""
+    """List inspectors in the current org.
+
+    The building_id parameter is accepted for backward compatibility
+    but building assignments now use caretaker users (see /dispatch/caretakers).
+    """
+    org_id = current_user.org_id
+
     result = await session.execute(
         select(Inspector)
-        .where(Inspector.org_id == current_user.org_id)
+        .where(Inspector.org_id == org_id)
         .order_by(Inspector.name)
     )
     inspectors = result.scalars().all()
@@ -64,17 +80,150 @@ async def create_inspector(
     return InspectorResponse.model_validate(inspector)
 
 
+# --- Caretaker endpoints (users with caretaker role) ---
+
+
+@router.get("/caretakers", response_model=CaretakerListResponse)
+async def list_caretakers(
+    current_user: CurrentUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """List users with caretaker role in the current org."""
+    result = await session.execute(
+        select(User)
+        .where(
+            User.org_id == current_user.org_id,
+            User.role.in_([UserRole.CARETAKER, UserRole.INSPECTOR]),
+            User.is_active == True,  # noqa: E712
+        )
+        .order_by(User.name)
+    )
+    users = result.scalars().all()
+    return CaretakerListResponse(
+        caretakers=[
+            CaretakerInfo(id=u.id, name=u.name or u.email, email=u.email)
+            for u in users
+        ]
+    )
+
+
+# --- Building Assignment endpoints ---
+
+
+@router.get("/buildings/{building_id}/caretakers", response_model=CaretakerListResponse)
+async def get_building_caretakers(
+    building_id: UUID,
+    current_user: CurrentUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Get caretaker users assigned to a building."""
+    org_id = current_user.org_id
+
+    result = await session.execute(
+        select(User)
+        .join(BuildingAssignment, BuildingAssignment.user_id == User.id)
+        .where(
+            BuildingAssignment.building_id == building_id,
+            BuildingAssignment.org_id == org_id,
+        )
+        .order_by(User.name)
+    )
+    users = result.scalars().all()
+
+    return CaretakerListResponse(
+        caretakers=[
+            CaretakerInfo(id=u.id, name=u.name or u.email, email=u.email)
+            for u in users
+        ]
+    )
+
+
+@router.put("/buildings/{building_id}/caretakers", response_model=CaretakerListResponse)
+async def set_building_caretakers(
+    building_id: UUID,
+    request: BuildingAssignmentUpdate,
+    current_user: PMUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Set assigned caretakers for a building (replaces existing assignments)."""
+    org_id = current_user.org_id
+
+    # Validate building exists and belongs to org
+    result = await session.execute(
+        select(Building).where(Building.id == building_id, Building.org_id == org_id)
+    )
+    if not result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Building not found")
+
+    # Validate all user IDs belong to org and have caretaker role
+    if request.user_ids:
+        result = await session.execute(
+            select(User.id).where(
+                User.id.in_(request.user_ids),
+                User.org_id == org_id,
+                User.role.in_([UserRole.CARETAKER, UserRole.INSPECTOR]),
+                User.is_active == True,  # noqa: E712
+            )
+        )
+        valid_ids = set(result.scalars().all())
+        invalid = set(request.user_ids) - valid_ids
+        if invalid:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Caretaker(s) not found: {[str(i) for i in invalid]}",
+            )
+
+    # Delete existing assignments
+    existing = await session.execute(
+        select(BuildingAssignment).where(
+            BuildingAssignment.building_id == building_id,
+            BuildingAssignment.org_id == org_id,
+        )
+    )
+    for assignment in existing.scalars().all():
+        await session.delete(assignment)
+    await session.flush()
+
+    # Create new assignments
+    for user_id in request.user_ids:
+        session.add(
+            BuildingAssignment(
+                building_id=building_id,
+                user_id=user_id,
+                org_id=org_id,
+            )
+        )
+
+    await session.flush()
+
+    # Return the newly assigned caretakers
+    result = await session.execute(
+        select(User)
+        .where(User.id.in_(request.user_ids))
+        .order_by(User.name)
+    )
+    users = result.scalars().all()
+
+    return CaretakerListResponse(
+        caretakers=[
+            CaretakerInfo(id=u.id, name=u.name or u.email, email=u.email)
+            for u in users
+        ]
+    )
+
+
 # --- Dispatch Task endpoints ---
 
 
 def _task_to_response(task: DispatchTask) -> DispatchTaskResponse:
     """Convert a DispatchTask ORM object to a response schema."""
+    assignee = task.assigned_user
     return DispatchTaskResponse(
         id=task.id,
         building_id=task.building_id,
         building_address=task.building.address if task.building else "Unknown",
         assigned_to=task.assigned_to,
-        inspector_name=task.inspector.name if task.inspector else None,
+        inspector_name=assignee.name or assignee.email if assignee else None,
         title=task.title,
         message=task.message,
         priority=task.priority.value,
@@ -104,17 +253,20 @@ async def create_dispatch_task(
     if not building:
         raise HTTPException(status_code=404, detail="Building not found")
 
-    # Validate inspector exists (if assigned) and belongs to org
-    inspector = None
+    # Validate assigned user exists and has caretaker/inspector role
+    assignee = None
     if request.assigned_to:
         result = await session.execute(
-            select(Inspector).where(
-                Inspector.id == request.assigned_to, Inspector.org_id == org_id
+            select(User).where(
+                User.id == request.assigned_to,
+                User.org_id == org_id,
+                User.role.in_(_ASSIGNABLE_ROLES),
+                User.is_active == True,  # noqa: E712
             )
         )
-        inspector = result.scalar_one_or_none()
-        if not inspector:
-            raise HTTPException(status_code=404, detail="Inspector not found")
+        assignee = result.scalar_one_or_none()
+        if not assignee:
+            raise HTTPException(status_code=404, detail="Caretaker not found")
 
     # Validate priority
     try:
@@ -139,7 +291,21 @@ async def create_dispatch_task(
 
     # Attach relationships for response
     task.building = building
-    task.inspector = inspector
+    task.assigned_user = assignee
+
+    # Send push notification to assignee (fire-and-forget)
+    if assignee and assignee.expo_push_token:
+        urgent = priority == TaskPriority.URGENT
+        await send_push_notification(
+            to=assignee.expo_push_token,
+            title=f"{'Urgent: ' if urgent else ''}{request.title}",
+            body=request.message[:200],
+            data={
+                "type": "task_dispatch",
+                "task_id": str(task.id),
+                "building_id": str(task.building_id),
+            },
+        )
 
     return _task_to_response(task)
 
@@ -158,7 +324,7 @@ async def list_dispatch_tasks(
         .where(DispatchTask.org_id == current_user.org_id)
         .options(
             selectinload(DispatchTask.building),
-            selectinload(DispatchTask.inspector),
+            selectinload(DispatchTask.assigned_user),
         )
         .order_by(DispatchTask.created_at.desc())
     )
@@ -200,7 +366,7 @@ async def get_dispatch_task(
         .where(DispatchTask.id == task_id, DispatchTask.org_id == current_user.org_id)
         .options(
             selectinload(DispatchTask.building),
-            selectinload(DispatchTask.inspector),
+            selectinload(DispatchTask.assigned_user),
         )
     )
     task = result.scalar_one_or_none()
@@ -222,7 +388,7 @@ async def acknowledge_task(
         .where(DispatchTask.id == task_id, DispatchTask.org_id == current_user.org_id)
         .options(
             selectinload(DispatchTask.building),
-            selectinload(DispatchTask.inspector),
+            selectinload(DispatchTask.assigned_user),
         )
     )
     task = result.scalar_one_or_none()
@@ -255,7 +421,7 @@ async def update_task_status(
         .where(DispatchTask.id == task_id, DispatchTask.org_id == current_user.org_id)
         .options(
             selectinload(DispatchTask.building),
-            selectinload(DispatchTask.inspector),
+            selectinload(DispatchTask.assigned_user),
         )
     )
     task = result.scalar_one_or_none()

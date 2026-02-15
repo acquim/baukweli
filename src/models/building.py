@@ -50,6 +50,10 @@ class Building(Base):
         back_populates="building",
         lazy="selectin",
     )
+    building_assignments: Mapped[list["BuildingAssignment"]] = relationship(  # noqa: F821
+        "BuildingAssignment",
+        lazy="selectin",
+    )
 
     def __repr__(self) -> str:
         return f"<Building(id={self.id}, erp_id={self.erp_id})>"

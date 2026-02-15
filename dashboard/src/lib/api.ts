@@ -7,6 +7,8 @@ import type {
   VendorDeepDiveResponse,
   TicketEvidenceResponse,
   BuildingHeatmapResponse,
+  BuildingListResponse,
+  CaretakerListResponse,
   InspectorListResponse,
   DispatchTaskCreate,
   DispatchTaskResponse,
@@ -111,7 +113,23 @@ export const api = {
     }
     return fetchJSON<TicketListResponse>(`${BASE_URL}/tickets?${urlParams.toString()}`);
   },
-  getInspectors: () => fetchJSON<InspectorListResponse>(`${BASE_URL}/dispatch/inspectors`),
+  getBuildings: () => fetchJSON<BuildingListResponse>(`${BASE_URL}/buildings`),
+  getCaretakers: () => fetchJSON<CaretakerListResponse>(`${BASE_URL}/dispatch/caretakers`),
+  getBuildingCaretakers: (buildingId: string) =>
+    fetchJSON<CaretakerListResponse>(`${BASE_URL}/dispatch/buildings/${buildingId}/caretakers`),
+  setBuildingCaretakers: async (buildingId: string, userIds: string[]): Promise<void> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/dispatch/buildings/${buildingId}/caretakers`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({ user_ids: userIds }),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+  },
+  getInspectors: (buildingId?: string) => {
+    const qs = buildingId ? `?building_id=${buildingId}` : '';
+    return fetchJSON<InspectorListResponse>(`${BASE_URL}/dispatch/inspectors${qs}`);
+  },
   createDispatchTask: async (payload: DispatchTaskCreate): Promise<DispatchTaskResponse> => {
     const authHeaders = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/dispatch/tasks`, {

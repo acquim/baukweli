@@ -9,6 +9,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
 import { apiClient } from '@/services/api/client';
+import { registerForPushNotifications } from '@/services/notifications/pushNotifications';
 import { useAppStore } from '@/store';
 
 // Web fallback for SecureStore (localStorage)
@@ -90,6 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const discovery = useAuthDiscovery();
+  const setUserId = useAppStore((state) => state.setUserId);
   const setInspectorId = useAppStore((state) => state.setInspectorId);
 
   // Store pending login options to pass as extraParams
@@ -120,13 +122,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const storedUser = await storage.getItemAsync(USER_KEY);
         if (storedToken && storedUser) {
           setUser(JSON.parse(storedUser));
-          // Refresh inspector_id, role, and tenant_status on session restore
+          // Refresh user identity, role, and tenant_status on session restore
           try {
             const me = await apiClient.getMe();
+            setUserId(me.user_id);
             if (me.inspector_id) {
               setInspectorId(me.inspector_id);
             }
             setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name, tenant_status: me.tenant_status } : prev);
+            // Register for push notifications (fire-and-forget)
+            registerForPushNotifications().catch(() => {});
           } catch {
             // Non-fatal
           }
@@ -178,15 +183,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               setUser(authUser);
             }
 
-            // Fetch profile to resolve inspector_id, role, and tenant_status
+            // Fetch profile to resolve user identity, role, and tenant_status
             try {
               const me = await apiClient.getMe();
+              setUserId(me.user_id);
               if (me.inspector_id) {
                 setInspectorId(me.inspector_id);
               }
               setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name, tenant_status: me.tenant_status } : prev);
+              // Register for push notifications (fire-and-forget)
+              registerForPushNotifications().catch(() => {});
             } catch {
-              // Non-fatal: inspector_id, role, and tenant_status won't be set
+              // Non-fatal: userId, role, and tenant_status won't be set
             }
           }
         } catch (error) {
@@ -203,6 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Build extra params including any login options
       const extraParams: Record<string, string> = {
         audience: AUTH0_AUDIENCE,
+        prompt: 'login',  // Force fresh login (don't reuse Auth0 browser session)
       };
       if (options?.organization) {
         extraParams.organization = options.organization;

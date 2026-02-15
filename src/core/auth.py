@@ -66,7 +66,7 @@ async def _get_or_create_dev_user(session: AsyncSession) -> User:
     return user
 
 
-async def _resolve_role(
+async def resolve_role(
     session: AsyncSession,
     org_id: uuid.UUID,
     idp_groups: list[str],
@@ -113,6 +113,10 @@ async def _resolve_role(
             pass  # Invalid role string — fall through to VIEWER
 
     return UserRole.VIEWER
+
+
+# Backward-compat alias
+_resolve_role = resolve_role
 
 
 async def get_current_user(
@@ -237,7 +241,7 @@ async def get_current_user(
                 detail="No organization available for user provisioning",
             )
 
-        resolved_role = await _resolve_role(
+        resolved_role = await resolve_role(
             session, org.id, idp_groups, idp_direct_role_str
         )
 
@@ -261,7 +265,7 @@ async def get_current_user(
 
         # Sync role from IdP on every request (IdP is source of truth)
         if idp_groups or idp_direct_role_str:
-            resolved_role = await _resolve_role(
+            resolved_role = await resolve_role(
                 session, user.org_id, idp_groups, idp_direct_role_str
             )
             if user.role != resolved_role:

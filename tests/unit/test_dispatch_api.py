@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.building import Building
 from src.models.dispatch_task import DispatchTask, TaskPriority, TaskStatus
 from src.models.inspector import Inspector
+from src.models.user import User, UserRole
 
 NOW = datetime.utcnow()
 
@@ -32,7 +33,7 @@ async def dispatch_session(async_session: AsyncSession, test_org):
     async_session.add(building)
     await async_session.flush()
 
-    # Create inspector
+    # Create inspector (legacy, for inspector CRUD tests)
     inspector = Inspector(
         id=uuid.uuid4(),
         name="Hans Müller",
@@ -43,11 +44,24 @@ async def dispatch_session(async_session: AsyncSession, test_org):
     async_session.add(inspector)
     await async_session.flush()
 
-    # Create a pending dispatch task
+    # Create caretaker user (for dispatch task assignment)
+    caretaker = User(
+        id=uuid.uuid4(),
+        auth0_sub=f"auth0|caretaker_{uuid.uuid4().hex[:8]}",
+        email="hans@example.de",
+        name="Hans Müller",
+        role=UserRole.CARETAKER,
+        org_id=org_id,
+        is_active=True,
+    )
+    async_session.add(caretaker)
+    await async_session.flush()
+
+    # Create a pending dispatch task assigned to the caretaker user
     task_pending = DispatchTask(
         id=uuid.uuid4(),
         building_id=building.id,
-        assigned_to=inspector.id,
+        assigned_to=caretaker.id,
         title="Safety walk needed",
         message="Urgent: Please complete the safety walk for Bachstraße 22.",
         priority=TaskPriority.URGENT,
@@ -62,6 +76,7 @@ async def dispatch_session(async_session: AsyncSession, test_org):
     return {
         "building": building,
         "inspector": inspector,
+        "caretaker": caretaker,
         "task_pending": task_pending,
     }
 
@@ -118,15 +133,15 @@ class TestDispatchTaskCreate:
     """Tests for POST /api/v1/dispatch/tasks."""
 
     @pytest.mark.asyncio
-    async def test_create_task_with_inspector(self, auth_client, dispatch_session):
+    async def test_create_task_with_caretaker(self, auth_client, dispatch_session):
         building_id = str(dispatch_session["building"].id)
-        inspector_id = str(dispatch_session["inspector"].id)
+        caretaker_id = str(dispatch_session["caretaker"].id)
 
         response = await auth_client.post(
             "/api/v1/dispatch/tasks",
             json={
                 "building_id": building_id,
-                "assigned_to": inspector_id,
+                "assigned_to": caretaker_id,
                 "title": "Inspect plumbing",
                 "message": "Please check the plumbing in unit 3A.",
                 "priority": "normal",
@@ -141,7 +156,7 @@ class TestDispatchTaskCreate:
         assert data["status"] == "pending"
 
     @pytest.mark.asyncio
-    async def test_create_task_without_inspector(self, auth_client, dispatch_session):
+    async def test_create_task_unassigned(self, auth_client, dispatch_session):
         building_id = str(dispatch_session["building"].id)
 
         response = await auth_client.post(
@@ -172,7 +187,7 @@ class TestDispatchTaskCreate:
         assert response.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_create_task_invalid_inspector(self, auth_client, dispatch_session):
+    async def test_create_task_invalid_caretaker(self, auth_client, dispatch_session):
         building_id = str(dispatch_session["building"].id)
         fake_id = str(uuid.uuid4())
 
@@ -218,8 +233,8 @@ class TestDispatchTaskList:
 
     @pytest.mark.asyncio
     async def test_list_tasks_filter_by_assigned_to(self, auth_client, dispatch_session):
-        inspector_id = str(dispatch_session["inspector"].id)
-        response = await auth_client.get(f"/api/v1/dispatch/tasks?assigned_to={inspector_id}")
+        caretaker_id = str(dispatch_session["caretaker"].id)
+        response = await auth_client.get(f"/api/v1/dispatch/tasks?assigned_to={caretaker_id}")
         assert response.status_code == 200
         data = response.json()
         assert len(data["tasks"]) >= 1

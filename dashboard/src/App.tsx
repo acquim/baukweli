@@ -4,14 +4,20 @@ import { DashboardLayout } from '@/components/DashboardLayout'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { LiabilityPage } from '@/pages/LiabilityPage'
 import { VendorPage } from '@/pages/VendorPage'
+import { BuildingsPage } from '@/pages/BuildingsPage'
 import { TicketDetailPage } from '@/pages/TicketDetailPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { LoginPage } from '@/pages/LoginPage'
-import { useEffect } from 'react'
 import { setTokenGetter } from '@/lib/api'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth0()
+  const { isAuthenticated, isLoading, getAccessTokenSilently } = useAuth0()
+
+  // Set token getter synchronously before children render to avoid
+  // race condition where useQuery fires before useEffect sets the getter
+  if (isAuthenticated) {
+    setTokenGetter(() => getAccessTokenSilently())
+  }
 
   if (isLoading) {
     return (
@@ -29,13 +35,6 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function App() {
-  const { getAccessTokenSilently, isAuthenticated } = useAuth0()
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      setTokenGetter(() => getAccessTokenSilently())
-    }
-  }, [isAuthenticated, getAccessTokenSilently])
 
   return (
     <Routes>
@@ -48,6 +47,7 @@ function App() {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route path="buildings" element={<BuildingsPage />} />
         <Route path="liability" element={<LiabilityPage />} />
         <Route path="vendors" element={<VendorPage />} />
         <Route path="ticket/:ticketId" element={<TicketDetailPage />} />

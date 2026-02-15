@@ -46,7 +46,7 @@ class DispatchTask(Base):
     )
     assigned_to: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("inspectors.id"),
+        ForeignKey("users.id"),
         nullable=True,
         index=True,
     )
@@ -86,8 +86,9 @@ class DispatchTask(Base):
     building: Mapped["Building"] = relationship(  # noqa: F821
         "Building",
     )
-    inspector: Mapped["Inspector | None"] = relationship(  # noqa: F821
-        "Inspector",
+    assigned_user: Mapped["User | None"] = relationship(  # noqa: F821
+        "User",
+        foreign_keys=[assigned_to],
     )
 
     def __repr__(self) -> str:

@@ -20,14 +20,34 @@ class InspectorResponse(BaseModel):
     name: str
     phone: str | None = None
     email: str | None = None
+    is_assigned: bool = False
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
 
 
+class BuildingAssignmentUpdate(BaseModel):
+    user_ids: list[UUID]
+
+
 class InspectorListResponse(BaseModel):
     inspectors: list[InspectorResponse]
+
+
+# --- Caretaker schemas (users with caretaker role) ---
+
+
+class CaretakerInfo(BaseModel):
+    id: UUID
+    name: str
+    email: str
+
+    model_config = {"from_attributes": True}
+
+
+class CaretakerListResponse(BaseModel):
+    caretakers: list[CaretakerInfo]
 
 
 # --- DispatchTask schemas ---

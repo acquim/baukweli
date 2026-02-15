@@ -228,6 +228,47 @@ export interface BuildingHeatmapResponse {
   units: UnitRiskData[];
 }
 
+// --- Buildings ---
+
+export interface AssignedCaretakerInfo {
+  id: string;
+  name: string;
+}
+
+export interface BuildingListItem {
+  id: string;
+  erp_id: string;
+  address: string;
+  risk_score: number;
+  latitude: number | null;
+  longitude: number | null;
+  floor_count: number;
+  units_per_floor: number;
+  assigned_caretakers: AssignedCaretakerInfo[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BuildingListResponse {
+  items: BuildingListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+// --- Caretakers (users with caretaker role) ---
+
+export interface CaretakerInfo {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface CaretakerListResponse {
+  caretakers: CaretakerInfo[];
+}
+
 // --- Dispatch / Quick Task ---
 
 export interface Inspector {
@@ -235,6 +276,7 @@ export interface Inspector {
   name: string;
   phone: string | null;
   email: string | null;
+  is_assigned: boolean;
   created_at: string;
   updated_at: string;
 }

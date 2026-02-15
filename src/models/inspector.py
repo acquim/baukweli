@@ -5,7 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.database import Base
 
@@ -35,5 +35,6 @@ class Inspector(Base):
         onupdate=datetime.utcnow,
     )
 
+    # Relationships
     def __repr__(self) -> str:
         return f"<Inspector(id={self.id}, name={self.name})>"

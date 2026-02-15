@@ -7,6 +7,7 @@ import type { MeResponse } from '@/types/api';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Overview' },
+  { to: '/buildings', icon: Building2, label: 'Buildings' },
   { to: '/liability', icon: Shield, label: 'Liability Shield' },
   { to: '/vendors', icon: Users, label: 'Vendors' },
   { to: '/settings', icon: Settings, label: 'Settings' },

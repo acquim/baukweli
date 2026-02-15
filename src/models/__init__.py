@@ -1,6 +1,7 @@
 """ORM models."""
 
 from src.models.building import Building
+from src.models.building_assignment import BuildingAssignment
 from src.models.dispatch_task import DispatchTask, TaskPriority, TaskStatus
 from src.models.inspection import Inspection
 from src.models.inspector import Inspector
@@ -14,6 +15,7 @@ from src.models.vendor import Vendor
 
 __all__ = [
     "Building",
+    "BuildingAssignment",
     "DispatchTask",
     "Inspection",
     "Inspector",

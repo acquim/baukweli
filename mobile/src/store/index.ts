@@ -80,7 +80,11 @@ interface AppState {
   isSyncing: boolean;
   setIsSyncing: (syncing: boolean) => void;
 
-  // Inspector info (would be from auth in production)
+  // User identity (from /auth/me)
+  userId: string | null;
+  setUserId: (id: string | null) => void;
+
+  // Inspector info (legacy, used for inspection records)
   inspectorId: string | null;
   setInspectorId: (id: string | null) => void;
 
@@ -127,7 +131,11 @@ export const useAppStore = create<AppState>()(
       isSyncing: false,
       setIsSyncing: (syncing) => set({ isSyncing: syncing }),
 
-      // Inspector info
+      // User identity
+      userId: null,
+      setUserId: (id) => set({ userId: id }),
+
+      // Inspector info (legacy)
       inspectorId: null,
       setInspectorId: (id) => set({ inspectorId: id }),
 
@@ -156,6 +164,7 @@ export const useAppStore = create<AppState>()(
       partialize: (state) => ({
         selectedBuildingId: state.selectedBuildingId,
         buildings: state.buildings,
+        userId: state.userId,
         inspectorId: state.inspectorId,
         apiUrl: state.apiUrl,
         lastSyncTime: state.lastSyncTime,

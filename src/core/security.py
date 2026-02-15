@@ -93,7 +93,7 @@ _m2m_token: str | None = None
 _m2m_token_expires_at: float = 0
 
 
-async def _get_m2m_token() -> str | None:
+async def get_m2m_token() -> str | None:
     """Get a cached Machine-to-Machine token for Auth0 Management API."""
     global _m2m_token, _m2m_token_expires_at
 
@@ -120,6 +120,10 @@ async def _get_m2m_token() -> str | None:
         return _m2m_token
 
 
+# Backward-compat alias
+_get_m2m_token = get_m2m_token
+
+
 async def fetch_user_roles(user_id: str) -> list[str]:
     """Fetch user's Auth0 roles via the Management API (cached 5 min per user).
 
@@ -130,7 +134,7 @@ async def fetch_user_roles(user_id: str) -> list[str]:
     if cached and (now - cached[1]) < _ROLES_CACHE_TTL:
         return cached[0]
 
-    token = await _get_m2m_token()
+    token = await get_m2m_token()
     if not token:
         return []
 

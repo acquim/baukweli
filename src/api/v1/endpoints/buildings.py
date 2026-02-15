@@ -5,8 +5,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from src.api.v1.schemas.building import (
+    AssignedCaretakerInfo,
     BuildingHeatmapResponse,
     BuildingListResponse,
     BuildingResponse,
@@ -15,10 +17,27 @@ from src.api.v1.schemas.building import (
 from src.core.auth import CurrentUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
+from src.models.building_assignment import BuildingAssignment
 from src.models.ticket import Ticket, TicketStatus
+from src.models.user import UserRole
 from src.services.nlp.taxonomy import CATEGORY_PRIORITY, MaintenanceCategory
 
+# Roles that can only see their assigned buildings
+_ASSIGNMENT_SCOPED_ROLES = {UserRole.CARETAKER, UserRole.INSPECTOR}
+
 router = APIRouter(prefix="/buildings", tags=["buildings"])
+
+
+def _building_to_response(building: Building) -> BuildingResponse:
+    """Convert a Building ORM object to response with assigned caretakers."""
+    resp = BuildingResponse.model_validate(building)
+    if building.building_assignments:
+        resp.assigned_caretakers = [
+            AssignedCaretakerInfo(id=a.user.id, name=a.user.name or a.user.email)
+            for a in building.building_assignments
+            if a.user is not None
+        ]
+    return resp
 
 
 def get_risk_level(max_priority: int, ticket_count: int, has_ghost: bool) -> str:
@@ -96,11 +115,29 @@ async def list_buildings(
     page_size: int = Query(50, ge=1, le=100, description="Items per page"),
 ) -> BuildingListResponse:
     """
-    List all buildings with pagination.
+    List buildings with pagination.
+
+    Caretakers only see buildings they are assigned to.
+    PMs, admins, and other roles see all buildings in the org.
     """
-    # Get total count scoped to org
+    org_id = current_user.org_id
+    is_scoped = current_user.role in _ASSIGNMENT_SCOPED_ROLES
+
+    # Base filter: org scope
+    base_filter = [Building.org_id == org_id]
+    if is_scoped:
+        base_filter.append(
+            Building.id.in_(
+                select(BuildingAssignment.building_id).where(
+                    BuildingAssignment.user_id == current_user.id,
+                    BuildingAssignment.org_id == org_id,
+                )
+            )
+        )
+
+    # Get total count
     count_query = select(func.count()).select_from(
-        select(Building).where(Building.org_id == current_user.org_id).subquery()
+        select(Building).where(*base_filter).subquery()
     )
     total_result = await session.execute(count_query)
     total = total_result.scalar() or 0
@@ -109,7 +146,11 @@ async def list_buildings(
     offset = (page - 1) * page_size
     query = (
         select(Building)
-        .where(Building.org_id == current_user.org_id)
+        .where(*base_filter)
+        .options(
+            selectinload(Building.building_assignments)
+            .selectinload(BuildingAssignment.user)
+        )
         .order_by(Building.created_at.desc())
         .offset(offset)
         .limit(page_size)
@@ -121,7 +162,7 @@ async def list_buildings(
     total_pages = (total + page_size - 1) // page_size
 
     return BuildingListResponse(
-        items=[BuildingResponse.model_validate(b) for b in buildings],
+        items=[_building_to_response(b) for b in buildings],
         total=total,
         page=page,
         page_size=page_size,
@@ -135,9 +176,29 @@ async def get_building(
     current_user: CurrentUser,
     building_id: UUID,
 ) -> BuildingResponse:
-    """Get a single building by ID."""
-    query = select(Building).where(
-        Building.id == building_id, Building.org_id == current_user.org_id
+    """Get a single building by ID.
+
+    Caretakers can only access buildings they are assigned to.
+    """
+    org_id = current_user.org_id
+    filters = [Building.id == building_id, Building.org_id == org_id]
+    if current_user.role in _ASSIGNMENT_SCOPED_ROLES:
+        filters.append(
+            Building.id.in_(
+                select(BuildingAssignment.building_id).where(
+                    BuildingAssignment.user_id == current_user.id,
+                    BuildingAssignment.org_id == org_id,
+                )
+            )
+        )
+
+    query = (
+        select(Building)
+        .where(*filters)
+        .options(
+            selectinload(Building.building_assignments)
+            .selectinload(BuildingAssignment.user)
+        )
     )
     result = await session.execute(query)
     building = result.scalar_one_or_none()
@@ -145,7 +206,7 @@ async def get_building(
     if not building:
         raise HTTPException(status_code=404, detail="Building not found")
 
-    return BuildingResponse.model_validate(building)
+    return _building_to_response(building)
 
 
 @router.get("/{building_id}/heatmap", response_model=BuildingHeatmapResponse)
@@ -160,10 +221,20 @@ async def get_building_heatmap(
     Returns risk data for each unit based on ticket count,
     category priority, and ghost status.
     """
-    # Get building scoped to org
-    building_query = select(Building).where(
-        Building.id == building_id, Building.org_id == current_user.org_id
-    )
+    # Get building scoped to org (and assignment for caretakers)
+    org_id = current_user.org_id
+    building_filters = [Building.id == building_id, Building.org_id == org_id]
+    if current_user.role in _ASSIGNMENT_SCOPED_ROLES:
+        building_filters.append(
+            Building.id.in_(
+                select(BuildingAssignment.building_id).where(
+                    BuildingAssignment.user_id == current_user.id,
+                    BuildingAssignment.org_id == org_id,
+                )
+            )
+        )
+
+    building_query = select(Building).where(*building_filters)
     building_result = await session.execute(building_query)
     building = building_result.scalar_one_or_none()
 
@@ -172,7 +243,7 @@ async def get_building_heatmap(
 
     # Get all tickets for this building (scoped to org)
     tickets_query = select(Ticket).where(
-        Ticket.building_id == building_id, Ticket.org_id == current_user.org_id
+        Ticket.building_id == building_id, Ticket.org_id == org_id
     )
     tickets_result = await session.execute(tickets_query)
     tickets = tickets_result.scalars().all()
