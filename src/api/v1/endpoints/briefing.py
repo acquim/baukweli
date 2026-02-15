@@ -80,10 +80,11 @@ async def get_building_priorities(
     if not building:
         raise HTTPException(status_code=404, detail="Building not found")
 
-    # Get open tickets for this building (not resolved)
+    # Get open tickets for this building (not resolved, scoped to org)
     tickets_query = (
         select(Ticket)
         .where(Ticket.building_id == building_id)
+        .where(Ticket.org_id == current_user.org_id)
         .where(Ticket.status != TicketStatus.RESOLVED)
     )
     tickets_result = await session.execute(tickets_query)
@@ -158,11 +159,12 @@ async def toggle_human_flag(
     if not building:
         raise HTTPException(status_code=404, detail="Building not found")
 
-    # Get ticket
+    # Get ticket (scoped to org)
     ticket_query = (
         select(Ticket)
         .where(Ticket.id == ticket_id)
         .where(Ticket.building_id == building_id)
+        .where(Ticket.org_id == current_user.org_id)
     )
     ticket_result = await session.execute(ticket_query)
     ticket = ticket_result.scalar_one_or_none()

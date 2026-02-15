@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
 import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings } from 'lucide-react';
+import { api } from '@/lib/api';
+import type { MeResponse } from '@/types/api';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Overview' },
@@ -10,9 +12,38 @@ const navItems = [
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
 
+const ROLE_LABELS: Record<string, string> = {
+  admin: 'Admin',
+  pm: 'Property Manager',
+  caretaker: 'Caretaker',
+  auditor: 'Auditor',
+  viewer: 'Viewer',
+  manager: 'Property Manager',
+  inspector: 'Caretaker',
+};
+
+const ROLE_COLORS: Record<string, string> = {
+  admin: '#f87171',
+  pm: '#4f8cff',
+  caretaker: '#34d399',
+  auditor: '#a78bfa',
+  viewer: '#94a3b8',
+  manager: '#4f8cff',
+  inspector: '#34d399',
+};
+
 export function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { user, logout } = useAuth0();
+  const [profile, setProfile] = useState<MeResponse | null>(null);
+  const { user, logout, isAuthenticated } = useAuth0();
+  const location = useLocation();
+
+  // Re-fetch profile on every route change to pick up role updates
+  useEffect(() => {
+    if (isAuthenticated) {
+      api.getMe().then(setProfile).catch(() => {});
+    }
+  }, [isAuthenticated, location.pathname]);
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -81,11 +112,11 @@ export function DashboardLayout() {
                 src={user.picture}
                 alt=""
                 referrerPolicy="no-referrer"
-                className="w-8 h-8 rounded-full object-cover flex-shrink-0"
+                className="w-9 h-9 rounded-full object-cover flex-shrink-0"
               />
             ) : (
               <div
-                className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium flex-shrink-0"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-medium flex-shrink-0"
                 style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
               >
                 {user?.name?.charAt(0)?.toUpperCase() || user?.email?.charAt(0)?.toUpperCase() || '?'}
@@ -93,8 +124,22 @@ export function DashboardLayout() {
             )}
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium truncate" style={{ color: 'var(--text-primary)' }}>
-                {user?.name || user?.email || 'User'}
+                {user?.name || profile?.name || 'User'}
               </p>
+              <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
+                {user?.email || profile?.email}
+              </p>
+              {profile?.role && (
+                <span
+                  className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
+                  style={{
+                    color: ROLE_COLORS[profile.role] || '#94a3b8',
+                    backgroundColor: `${ROLE_COLORS[profile.role] || '#94a3b8'}20`,
+                  }}
+                >
+                  {ROLE_LABELS[profile.role] || profile.role}
+                </span>
+              )}
             </div>
             <button
               onClick={() => logout({ logoutParams: { returnTo: window.location.origin } })}

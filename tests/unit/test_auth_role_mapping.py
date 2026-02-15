@@ -36,7 +36,12 @@ def _patch_settings_and_verify(payload: dict):
     """Return context managers that mock settings (auth_enabled=True) and verify_token."""
     settings_mock = patch(
         "src.core.auth.get_settings",
-        return_value=type("S", (), {"auth_enabled": True})(),
+        return_value=type("S", (), {
+            "auth_enabled": True,
+            "auth0_claim_namespace": "https://baukweli.com/",
+            "auth0_domain": "",
+            "auth0_client_secret": "",
+        })(),
     )
     verify_mock = patch(
         "src.core.security.verify_token",

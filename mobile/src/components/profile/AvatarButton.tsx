@@ -42,7 +42,6 @@ export function AvatarButton({ size = 32, onPress }: AvatarButtonProps) {
           <View style={[styles.fallback, { width: size, height: size, borderRadius: size / 2, overflow: 'hidden' }]}>
             <img
               src={user!.picture!}
-              crossOrigin="anonymous"
               referrerPolicy="no-referrer"
               style={{ width: size, height: size, borderRadius: size / 2, objectFit: 'cover' }}
               onError={() => setImageError(true)}

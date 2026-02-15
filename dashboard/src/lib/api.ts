@@ -11,6 +11,7 @@ import type {
   DispatchTaskCreate,
   DispatchTaskResponse,
   TicketListResponse,
+  MeResponse,
   OrganizationInfo,
   OrganizationUpdateRequest,
   ScimTokenListResponse,
@@ -57,6 +58,7 @@ async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getMe: () => fetchJSON<MeResponse>(`${BASE_URL}/auth/me`),
   getSummary: () => fetchJSON<DashboardSummary>(`${DASH}/summary`),
   getMap: () => fetchJSON<DashboardMapResponse>(`${DASH}/map`),
   getLiabilityShield: (vendorId?: string, buildingId?: string) => {

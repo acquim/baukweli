@@ -39,7 +39,6 @@ function DrawerAvatar({ picture }: { picture?: string }) {
         <View style={[styles.largeAvatarFallback, { overflow: 'hidden' }]}>
           <img
             src={picture}
-            crossOrigin="anonymous"
             referrerPolicy="no-referrer"
             style={{ width: 80, height: 80, borderRadius: 40, objectFit: 'cover' }}
             onError={() => setError(true)}

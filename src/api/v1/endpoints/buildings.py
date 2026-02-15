@@ -170,8 +170,10 @@ async def get_building_heatmap(
     if not building:
         raise HTTPException(status_code=404, detail="Building not found")
 
-    # Get all tickets for this building
-    tickets_query = select(Ticket).where(Ticket.building_id == building_id)
+    # Get all tickets for this building (scoped to org)
+    tickets_query = select(Ticket).where(
+        Ticket.building_id == building_id, Ticket.org_id == current_user.org_id
+    )
     tickets_result = await session.execute(tickets_query)
     tickets = tickets_result.scalars().all()
 

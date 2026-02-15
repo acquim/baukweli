@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     auth0_domain: str = ""
     auth0_audience: str = ""
     auth0_client_id: str = ""
+    auth0_client_secret: str = ""
+    auth0_claim_namespace: str = ""  # e.g. "https://myapp.com/" — derived from auth0_domain if empty
     auth_enabled: bool = True
 
     # SCIM

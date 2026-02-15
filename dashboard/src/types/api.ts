@@ -318,6 +318,19 @@ export interface ScimTokenCreateResponse {
   created_at: string;
 }
 
+// --- User Profile ---
+
+export interface MeResponse {
+  user_id: string;
+  email: string;
+  name: string | null;
+  role: string;
+  org_id: string;
+  org_name: string;
+  inspector_id: string | null;
+  tenant_status: string;
+}
+
 // --- Role Mappings ---
 
 export interface RoleMapping {

@@ -198,7 +198,9 @@ async def get_inspections_by_ticket(
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
 
-    query = select(Inspection).where(Inspection.ticket_id == ticket_id)
+    query = select(Inspection).where(
+        Inspection.ticket_id == ticket_id, Inspection.org_id == current_user.org_id
+    )
 
     # Get total count
     count_query = select(func.count()).select_from(query.subquery())

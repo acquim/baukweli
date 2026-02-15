@@ -1,12 +1,15 @@
 """FastAPI authentication dependencies."""
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Annotated
 
+_log = logging.getLogger("uvicorn.error")
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_settings
@@ -69,13 +72,28 @@ async def _resolve_role(
     idp_groups: list[str],
     idp_direct_role: str | None,
 ) -> UserRole:
-    """Resolve a user's role using three-step fallback.
+    """Resolve a user's role from IdP claims.
 
-    1. If groups present: query role_mappings for org, pick highest-privilege match
-    2. Else if direct role claim present: use it
-    3. Else: VIEWER
+    Resolution order:
+    1. Groups → direct match against UserRole enum (e.g. Auth0 role "admin" → ADMIN)
+    2. Groups → DB role_mappings lookup (e.g. "AD_Managers" → PM)
+    3. Direct role claim fallback
+    4. VIEWER default
     """
     if idp_groups:
+        # Step 1: Try matching group names directly as role values
+        # (handles Auth0 roles named "admin", "pm", "caretaker", etc.)
+        direct_matches = []
+        for group in idp_groups:
+            try:
+                role = UserRole(group.lower())
+                direct_matches.append(role)
+            except ValueError:
+                pass
+        if direct_matches:
+            return min(direct_matches, key=lambda r: _ROLE_LEVEL.get(r, 99))
+
+        # Step 2: Check DB role_mappings for custom group→role mappings
         result = await session.execute(
             select(RoleMapping).where(
                 RoleMapping.org_id == org_id,
@@ -84,14 +102,13 @@ async def _resolve_role(
         )
         mappings = result.scalars().all()
         if mappings:
-            # Pick the highest-privilege match (lowest _ROLE_LEVEL value)
             best = min(mappings, key=lambda m: _ROLE_LEVEL.get(m.role, 99))
             return best.role
 
-    # Fallback to direct role claim
+    # Step 3: Fallback to direct role claim
     if idp_direct_role:
         try:
-            return UserRole(idp_direct_role)
+            return UserRole(idp_direct_role.lower())
         except ValueError:
             pass  # Invalid role string — fall through to VIEWER
 
@@ -139,22 +156,55 @@ async def get_current_user(
             detail="Token missing sub claim",
         )
 
-    # Extract IdP claims for role resolution
-    idp_groups: list[str] = payload.get("https://baukweli.com/groups", [])
-    idp_direct_role_str: str | None = payload.get("https://baukweli.com/role")
+    # Build claim namespace (configurable, or derived from auth0_domain)
+    _ns = settings.auth0_claim_namespace
+    if not _ns:
+        _ns = f"https://{settings.auth0_domain}/" if settings.auth0_domain else ""
 
-    # Look up existing user
+    # Extract profile claims — prefer standard OIDC, then namespaced
+    email = payload.get("email") or (_ns and payload.get(f"{_ns}email"))
+    name = payload.get("name") or (_ns and payload.get(f"{_ns}name")) or payload.get("nickname")
+    idp_groups: list[str] = (_ns and payload.get(f"{_ns}groups", [])) or []
+    idp_direct_role_str: str | None = _ns and payload.get(f"{_ns}role")
+
+    # Fallback: call Auth0 /userinfo when email is missing from JWT
+    if not email:
+        try:
+            from src.core.security import fetch_userinfo
+
+            userinfo = await fetch_userinfo(credentials.credentials)
+            email = userinfo.get("email")
+            name = name or userinfo.get("name") or userinfo.get("nickname")
+        except Exception:
+            pass
+
+    # Fallback: fetch roles from Auth0 Management API when JWT has no group claims
+    if not idp_groups and settings.auth0_client_secret:
+        try:
+            from src.core.security import fetch_user_roles
+
+            idp_groups = await fetch_user_roles(auth0_sub)
+        except Exception as exc:
+            _log.warning("[AUTH] M2M role fetch failed for %s: %s", auth0_sub, exc)
+
+    email = email or f"{auth0_sub}@unknown"
+    name = name or email
+
+    # Look up existing user (eager-load organization to avoid lazy-load in async)
+    from sqlalchemy.orm import selectinload
+
     result = await session.execute(
-        select(User).where(User.auth0_sub == auth0_sub)
+        select(User)
+        .options(selectinload(User.organization))
+        .where(User.auth0_sub == auth0_sub)
     )
     user = result.scalar_one_or_none()
 
     if user is None:
-        # Auto-provision on first login
-        email = payload.get("email", f"{auth0_sub}@unknown")
-        name = payload.get("name") or payload.get("nickname") or email
+        # Auto-provision on first login (email/name already extracted above)
 
-        # Determine org from Auth0 org claim or default
+        # Determine org: Auth0 org claim → email domain match → default
+        org = None
         auth0_org_id = payload.get("org_id")
         if auth0_org_id:
             result = await session.execute(
@@ -163,8 +213,16 @@ async def get_current_user(
                 )
             )
             org = result.scalar_one_or_none()
-        else:
-            org = None
+
+        if org is None and "@" in email:
+            # Try matching by email domain
+            domain = email.split("@")[1].lower()
+            result = await session.execute(
+                select(Organization).where(
+                    func.lower(Organization.domain) == domain
+                )
+            )
+            org = result.scalar_one_or_none()
 
         if org is None:
             # Fall back to default org
@@ -195,13 +253,19 @@ async def get_current_user(
         await session.flush()
         user.organization = org
     else:
-        # Sync role from IdP on every login (IdP is source of truth)
-        # Only update if groups or direct claim were actually provided
+        # Sync profile info on every login (email/name already extracted above)
+        if email and not email.endswith("@unknown") and user.email != email:
+            user.email = email
+        if name and name != user.name and not name.endswith("@unknown"):
+            user.name = name
+
+        # Sync role from IdP on every request (IdP is source of truth)
         if idp_groups or idp_direct_role_str:
             resolved_role = await _resolve_role(
                 session, user.org_id, idp_groups, idp_direct_role_str
             )
             if user.role != resolved_role:
+                _log.info("[AUTH] Role updated: %s %s → %s", user.email, user.role.value, resolved_role.value)
                 user.role = resolved_role
 
     if not user.is_active:
