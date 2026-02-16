@@ -3,7 +3,7 @@
  */
 
 import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
-import Svg, { Rect, Text as SvgText, G, Line, Circle, Path } from 'react-native-svg';
+import Svg, { Rect, Text as SvgText, G, Line } from 'react-native-svg';
 import type { UnitRiskData } from '@/types';
 
 interface BuildingSchematicProps {
@@ -11,7 +11,6 @@ interface BuildingSchematicProps {
   unitsPerFloor: number;
   units: UnitRiskData[];
   onUnitPress: (unit: UnitRiskData) => void;
-  showTechnicalNodes?: boolean;
 }
 
 const UNIT_WIDTH = 60;
@@ -26,7 +25,6 @@ export function BuildingSchematic({
   unitsPerFloor,
   units,
   onUnitPress,
-  showTechnicalNodes,
 }: BuildingSchematicProps) {
   // Create unit lookup map
   const unitMap = new Map<string, UnitRiskData>();
@@ -179,68 +177,6 @@ export function BuildingSchematic({
           ▼ BASEMENT
         </SvgText>
 
-        {/* Technical Nodes Overlay */}
-        {showTechnicalNodes && floors.map((floor, floorIndex) => {
-          const floorY = PADDING + floorIndex * (UNIT_HEIGHT + FLOOR_GAP);
-          const isBasement = floorIndex === floors.length - 1; // Bottom floor
-          const isTopFloor = floorIndex === 0; // Top floor
-
-          return (
-            <G key={`tech-${floor}`}>
-              {Array.from({ length: unitsPerFloor }).map((_, unitIndex) => {
-                const unitX = PADDING + FLOOR_LABEL_WIDTH + unitIndex * (UNIT_WIDTH + UNIT_GAP);
-                const centerX = unitX + UNIT_WIDTH / 2;
-                const centerY = floorY + UNIT_HEIGHT / 2;
-
-                // Basement: valve icon on every column (one per riser)
-                if (isBasement) {
-                  return (
-                    <G key={`valve-${floor}-${unitIndex}`}>
-                      <Circle
-                        cx={centerX}
-                        cy={centerY}
-                        r={8}
-                        fill="rgba(79, 140, 255, 0.3)"
-                        stroke="#4f8cff"
-                        strokeWidth={1.5}
-                      />
-                      {/* Cross inside circle (valve symbol) */}
-                      <Line x1={centerX - 4} y1={centerY} x2={centerX + 4} y2={centerY} stroke="#4f8cff" strokeWidth={1.5} />
-                      <Line x1={centerX} y1={centerY - 4} x2={centerX} y2={centerY + 4} stroke="#4f8cff" strokeWidth={1.5} />
-                      <SvgText x={centerX} y={centerY + 16} fill="#4f8cff" fontSize={7} textAnchor="middle" fontWeight="bold">V</SvgText>
-                    </G>
-                  );
-                }
-
-                // Top floor: attic access every other column
-                if (isTopFloor && unitIndex % 2 === 0) {
-                  return (
-                    <G key={`attic-${floor}-${unitIndex}`}>
-                      <Rect
-                        x={centerX - 7}
-                        y={centerY - 7}
-                        width={14}
-                        height={14}
-                        fill="rgba(136, 136, 136, 0.3)"
-                        stroke="#888"
-                        strokeWidth={1.5}
-                        rx={2}
-                      />
-                      {/* Up arrow */}
-                      <Path
-                        d={`M ${centerX} ${centerY - 4} L ${centerX - 3} ${centerY + 1} L ${centerX + 3} ${centerY + 1} Z`}
-                        fill="#888"
-                      />
-                      <SvgText x={centerX} y={centerY + 16} fill="#888" fontSize={7} textAnchor="middle" fontWeight="bold">A</SvgText>
-                    </G>
-                  );
-                }
-
-                return null;
-              })}
-            </G>
-          );
-        })}
       </Svg>
 
       {/* Overlay touchable areas */}

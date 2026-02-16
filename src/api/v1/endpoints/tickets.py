@@ -12,7 +12,7 @@ from src.api.v1.schemas.ticket import (
     TicketResponse,
     TicketStatusEnum,
 )
-from src.core.auth import CurrentUser, PMUser
+from src.core.auth import CaretakerUser, CurrentUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.ticket import Ticket, TicketStatus
@@ -28,7 +28,7 @@ async def list_tickets(
     category: str | None = Query(None, description="Filter by normalized category"),
     is_ghost: bool | None = Query(None, description="Filter ghost tickets"),
     status: TicketStatusEnum | None = Query(None, description="Filter by status"),
-    unit_id: str | None = Query(None, description="Filter by unit ID"),
+    unit_id: str | None = Query(None, description="Filter by unit ID (use 'unassigned' for tickets with no unit)"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(50, ge=1, le=100, description="Items per page"),
 ) -> TicketListResponse:
@@ -49,7 +49,10 @@ async def list_tickets(
     if status:
         query = query.where(Ticket.status == TicketStatus(status.value))
     if unit_id:
-        query = query.where(Ticket.unit_id == unit_id)
+        if unit_id == "unassigned":
+            query = query.where(Ticket.unit_id.is_(None))
+        else:
+            query = query.where(Ticket.unit_id == unit_id)
 
     # Get total count
     count_query = select(func.count()).select_from(query.subquery())
@@ -157,7 +160,7 @@ async def get_tickets_by_building(
 @router.patch("/{ticket_id}/status")
 async def update_ticket_status(
     session: DbSession,
-    current_user: PMUser,
+    current_user: CaretakerUser,
     ticket_id: UUID,
     status: TicketStatusEnum,
 ) -> TicketResponse:

@@ -2,7 +2,7 @@
  * Morning Briefing screen - shows top priority tickets for selected building
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -17,12 +17,15 @@ import { useQuery } from '@tanstack/react-query';
 import { useAppStore } from '@/store';
 import { apiClient } from '@/services/api/client';
 import { PriorityCard } from '@/components/briefing/PriorityCard';
-import type { Briefing, Building } from '@/types';
+import type { Briefing, Building, PriorityTicket } from '@/types';
+
+type BriefingFilter = 'open' | 'recurring' | 'flagged' | null;
 
 export default function BriefingScreen() {
   const router = useRouter();
   const { selectedBuildingId, setSelectedBuildingId, buildings, isOnline } = useAppStore();
   const [showBuildingPicker, setShowBuildingPicker] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<BriefingFilter>(null);
 
   // Fetch buildings if not loaded
   const { isLoading: loadingBuildings } = useQuery({
@@ -68,6 +71,28 @@ export default function BriefingScreen() {
       router.push(`/building/${selectedBuildingId}`);
     }
   }, [router, selectedBuildingId]);
+
+  const handleFilterPress = useCallback((filter: BriefingFilter) => {
+    setActiveFilter((prev) => (prev === filter ? null : filter));
+  }, []);
+
+  const filteredPriorities = useMemo(() => {
+    if (!briefing?.priorities) return [];
+    if (!activeFilter) return briefing.priorities;
+
+    return briefing.priorities.filter((ticket: PriorityTicket) => {
+      switch (activeFilter) {
+        case 'open':
+          return true; // all priorities are open tickets
+        case 'recurring':
+          return ticket.is_ghost;
+        case 'flagged':
+          return ticket.human_flagged;
+        default:
+          return true;
+      }
+    });
+  }, [briefing?.priorities, activeFilter]);
 
   if (loadingBuildings) {
     return (
@@ -135,24 +160,73 @@ export default function BriefingScreen() {
             </View>
           ) : briefing ? (
             <>
-              {/* Stats Summary */}
+              {/* Filter Buttons */}
               <View style={styles.statsRow}>
-                <View style={styles.statItem}>
-                  <Text style={styles.statValue}>{briefing.total_open_tickets}</Text>
-                  <Text style={styles.statLabel}>Open</Text>
-                </View>
-                <View style={styles.statItem}>
-                  <Text style={[styles.statValue, { color: '#ff9f43' }]}>
+                <TouchableOpacity
+                  style={[
+                    styles.statItem,
+                    activeFilter === 'open' && styles.statItemActive,
+                  ]}
+                  onPress={() => handleFilterPress('open')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[
+                    styles.statValue,
+                    activeFilter === 'open' && styles.statValueActive,
+                  ]}>
+                    {briefing.total_open_tickets}
+                  </Text>
+                  <Text style={[
+                    styles.statLabel,
+                    activeFilter === 'open' && styles.statLabelActive,
+                  ]}>
+                    Open
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.statItem,
+                    activeFilter === 'recurring' && styles.statItemRecurring,
+                  ]}
+                  onPress={() => handleFilterPress('recurring')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[
+                    styles.statValue,
+                    { color: '#ff9f43' },
+                    activeFilter === 'recurring' && styles.statValueActive,
+                  ]}>
                     {briefing.ghost_count}
                   </Text>
-                  <Text style={styles.statLabel}>Recurring</Text>
-                </View>
-                <View style={styles.statItem}>
-                  <Text style={[styles.statValue, { color: '#ff4444' }]}>
+                  <Text style={[
+                    styles.statLabel,
+                    activeFilter === 'recurring' && styles.statLabelActive,
+                  ]}>
+                    Recurring
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.statItem,
+                    activeFilter === 'flagged' && styles.statItemFlagged,
+                  ]}
+                  onPress={() => handleFilterPress('flagged')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[
+                    styles.statValue,
+                    { color: '#ff4444' },
+                    activeFilter === 'flagged' && styles.statValueActive,
+                  ]}>
                     {briefing.human_flagged_count}
                   </Text>
-                  <Text style={styles.statLabel}>Flagged</Text>
-                </View>
+                  <Text style={[
+                    styles.statLabel,
+                    activeFilter === 'flagged' && styles.statLabelActive,
+                  ]}>
+                    Flagged
+                  </Text>
+                </TouchableOpacity>
               </View>
 
               {/* Quick Actions */}
@@ -167,9 +241,20 @@ export default function BriefingScreen() {
 
               {/* Priority Tickets */}
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Top Priorities</Text>
-                {briefing.priorities.length > 0 ? (
-                  briefing.priorities.map((ticket, index) => (
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>
+                    {activeFilter
+                      ? `${activeFilter.charAt(0).toUpperCase() + activeFilter.slice(1)} Tickets`
+                      : 'Top Priorities'}
+                  </Text>
+                  {activeFilter && (
+                    <TouchableOpacity onPress={() => setActiveFilter(null)}>
+                      <Text style={styles.clearFilterText}>Clear filter</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                {filteredPriorities.length > 0 ? (
+                  filteredPriorities.map((ticket, index) => (
                     <PriorityCard
                       key={ticket.id}
                       ticket={ticket}
@@ -178,7 +263,11 @@ export default function BriefingScreen() {
                     />
                   ))
                 ) : (
-                  <Text style={styles.emptyText}>No open tickets for this building.</Text>
+                  <Text style={styles.emptyText}>
+                    {activeFilter
+                      ? `No ${activeFilter} tickets for this building.`
+                      : 'No open tickets for this building.'}
+                  </Text>
                 )}
               </View>
             </>
@@ -230,12 +319,22 @@ const styles = StyleSheet.create({
   section: {
     padding: 16,
   },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
   sectionTitle: {
     color: '#888',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
-    marginBottom: 8,
+  },
+  clearFilterText: {
+    color: '#4f8cff',
+    fontSize: 12,
+    fontWeight: '600',
   },
   buildingSelector: {
     backgroundColor: '#1a1a2e',
@@ -302,16 +401,37 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     marginHorizontal: 4,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    minHeight: 48,
+  },
+  statItemActive: {
+    borderColor: '#4f8cff',
+    backgroundColor: 'rgba(79, 140, 255, 0.12)',
+  },
+  statItemRecurring: {
+    borderColor: '#ff9f43',
+    backgroundColor: 'rgba(255, 159, 67, 0.12)',
+  },
+  statItemFlagged: {
+    borderColor: '#ff4444',
+    backgroundColor: 'rgba(255, 68, 68, 0.12)',
   },
   statValue: {
     color: '#4f8cff',
     fontSize: 28,
     fontWeight: 'bold',
   },
+  statValueActive: {
+    color: '#fff',
+  },
   statLabel: {
     color: '#888',
     fontSize: 12,
     marginTop: 4,
+  },
+  statLabelActive: {
+    color: '#ccc',
   },
   actionsRow: {
     flexDirection: 'row',

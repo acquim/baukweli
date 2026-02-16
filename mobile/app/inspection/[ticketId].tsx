@@ -13,7 +13,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/services/api/client';
 import { database } from '@/services/database/schema';
 import { useAppStore } from '@/store';
@@ -54,29 +54,72 @@ export default function InspectionScreen() {
     []
   );
 
+  // Check if a survey field's condition is met (mirrors SurveyEngine logic)
+  const isFieldVisible = useCallback((field: { condition?: { field: string; operator: string; value: unknown } }) => {
+    if (!field.condition) return true;
+    const { field: condField, operator, value } = field.condition;
+    const actual = surveyData[condField];
+    switch (operator) {
+      case 'eq': return actual === value;
+      case 'ne': return actual !== value;
+      case 'gt': return typeof actual === 'number' && actual > (value as number);
+      case 'lt': return typeof actual === 'number' && actual < (value as number);
+      case 'in': return Array.isArray(value) && value.includes(actual);
+      default: return true;
+    }
+  }, [surveyData]);
+
   const handleSubmit = useCallback(async () => {
-    if (!ticket || !manifest) return;
+    if (!ticket) return;
 
-    // Validate required fields
-    const missingRequired = manifest.sections
-      .flatMap((s) => s.fields)
-      .filter((f) => f.required && !surveyData[f.id]);
+    // Validate required fields — only visible ones, and check photos state for photo fields
+    if (manifest) {
+      const missingRequired = manifest.sections
+        .flatMap((s) => s.fields)
+        .filter((f) => {
+          if (!f.required) return false;
+          if (!isFieldVisible(f)) return false;
+          if (f.type === 'photo') return photos.length === 0;
+          return !surveyData[f.id];
+        });
 
-    if (missingRequired.length > 0) {
-      Alert.alert(
-        'Missing Required Fields',
-        `Please fill in: ${missingRequired.map((f) => f.label).join(', ')}`
-      );
-      return;
+      if (missingRequired.length > 0) {
+        Alert.alert(
+          'Missing Required Fields',
+          `Please fill in: ${missingRequired.map((f) => f.label).join(', ')}`
+        );
+        return;
+      }
     }
 
     setIsSubmitting(true);
 
     try {
+      // If online, submit directly via API
+      if (isOnline) {
+        await apiClient.createInspectionJson({
+          ticket_id: ticketId!,
+          inspector_id: inspectorId || undefined,
+          metadata: surveyData,
+          notes: (surveyData.notes as string) || undefined,
+        });
+
+        // Invalidate queries so ticket detail refreshes
+        queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
+        queryClient.invalidateQueries({ queryKey: ['ticket-inspections', ticketId] });
+
+        Alert.alert(
+          'Inspection Submitted',
+          'Inspection submitted successfully!',
+          [{ text: 'OK', onPress: () => router.back() }]
+        );
+        return;
+      }
+
+      // Offline: save locally and queue for sync
       const inspectionId = `local-${Date.now()}`;
       const now = new Date().toISOString();
 
-      // Save locally first
       await database.saveInspection(
         {
           id: inspectionId,
@@ -84,14 +127,13 @@ export default function InspectionScreen() {
           inspector_id: inspectorId,
           metadata: surveyData,
           photo_urls: [],
-          notes: surveyData.notes as string || null,
+          notes: (surveyData.notes as string) || null,
           created_at: now,
           updated_at: now,
         },
-        true // local only
+        true
       );
 
-      // Save photos locally
       for (const photo of photos) {
         await database.saveLocalPhoto({
           id: `photo-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
@@ -99,11 +141,10 @@ export default function InspectionScreen() {
           local_uri: photo.uri,
           filename: photo.filename,
           mime_type: photo.type,
-          size_bytes: 0, // Would get actual size in production
+          size_bytes: 0,
         });
       }
 
-      // Add to sync queue
       await database.addToSyncQueue({
         id: inspectionId,
         type: 'inspection',
@@ -111,43 +152,20 @@ export default function InspectionScreen() {
           ticket_id: ticketId,
           inspector_id: inspectorId,
           metadata: surveyData,
-          notes: surveyData.notes as string || null,
+          notes: (surveyData.notes as string) || null,
           photos: photos.map((p) => p.uri),
         },
       });
 
-      // Update pending count
       const pending = await database.getPendingSyncItems();
       useAppStore.getState().setPendingSyncCount(pending.length);
 
-      // If online, try to sync immediately
-      if (isOnline) {
-        try {
-          const formData = new FormData();
-          formData.append('ticket_id', ticketId!);
-          if (inspectorId) formData.append('inspector_id', inspectorId);
-          formData.append('metadata', JSON.stringify(surveyData));
-          if (surveyData.notes) formData.append('notes', surveyData.notes as string);
-
-          await apiClient.createInspection(formData);
-
-          // Mark as synced
-          await database.removeSyncItem(inspectionId);
-          const updatedPending = await database.getPendingSyncItems();
-          useAppStore.getState().setPendingSyncCount(updatedPending.length);
-        } catch (syncError) {
-          // Keep in queue for later
-          console.log('Will sync later:', syncError);
-        }
-      }
-
-      // Invalidate queries
       queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
       queryClient.invalidateQueries({ queryKey: ['ticket-inspections', ticketId] });
 
       Alert.alert(
         'Inspection Saved',
-        isOnline ? 'Inspection submitted successfully!' : 'Saved locally. Will sync when online.',
+        'Saved locally. Will sync when online.',
         [{ text: 'OK', onPress: () => router.back() }]
       );
     } catch (error) {
@@ -156,7 +174,7 @@ export default function InspectionScreen() {
     } finally {
       setIsSubmitting(false);
     }
-  }, [ticket, manifest, surveyData, photos, ticketId, inspectorId, isOnline, queryClient, router]);
+  }, [ticket, manifest, surveyData, photos, ticketId, inspectorId, isOnline, isFieldVisible, queryClient, router]);
 
   if (loadingTicket) {
     return (

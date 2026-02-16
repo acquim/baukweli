@@ -2,7 +2,7 @@
  * Building heatmap screen - shows 2D building schematic with unit risk levels
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import {
   View,
   Text,
@@ -21,7 +21,6 @@ import type { BuildingHeatmap, UnitRiskData } from '@/types';
 export default function BuildingHeatmapScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const [showTechnicalNodes, setShowTechnicalNodes] = useState(false);
 
   const { data: heatmap, isLoading, error } = useQuery({
     queryKey: ['heatmap', id],
@@ -91,24 +90,7 @@ export default function BuildingHeatmapScreen() {
 
       {/* Legend */}
       <View style={styles.legend}>
-        <View style={styles.legendHeader}>
-          <Text style={styles.legendTitle}>Risk Levels</Text>
-          <TouchableOpacity
-            style={[
-              styles.technicalToggle,
-              showTechnicalNodes && styles.technicalToggleActive,
-            ]}
-            onPress={() => setShowTechnicalNodes(!showTechnicalNodes)}
-            activeOpacity={0.7}
-          >
-            <Text style={[
-              styles.technicalToggleText,
-              showTechnicalNodes && styles.technicalToggleTextActive,
-            ]}>
-              🔧 Technical Nodes{showTechnicalNodes ? ' ON' : ''}
-            </Text>
-          </TouchableOpacity>
-        </View>
+        <Text style={styles.legendTitle}>Risk Levels</Text>
         <View style={styles.legendRow}>
           <View style={styles.legendItem}>
             <View style={[styles.legendDot, { backgroundColor: '#4ade80' }]} />
@@ -135,7 +117,6 @@ export default function BuildingHeatmapScreen() {
         unitsPerFloor={heatmap.units_per_floor}
         units={heatmap.units}
         onUnitPress={handleUnitPress}
-        showTechnicalNodes={showTechnicalNodes}
       />
 
       {/* Unit Details List */}
@@ -151,7 +132,9 @@ export default function BuildingHeatmapScreen() {
               onPress={() => handleUnitPress(unit)}
             >
               <View style={styles.unitHeader}>
-                <Text style={styles.unitId}>Unit {unit.unit_id}</Text>
+                <Text style={styles.unitId}>
+                  {unit.unit_id === 'unassigned' ? 'Common Area' : `Unit ${unit.unit_id}`}
+                </Text>
                 <View
                   style={[
                     styles.riskBadge,
@@ -251,37 +234,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#2a2a4e',
   },
-  legendHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
   legendTitle: {
     color: '#888',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
-  },
-  technicalToggle: {
-    backgroundColor: '#1a1a2e',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#2a2a4e',
-  },
-  technicalToggleActive: {
-    backgroundColor: 'rgba(79, 140, 255, 0.15)',
-    borderColor: '#4f8cff',
-  },
-  technicalToggleText: {
-    color: '#888',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  technicalToggleTextActive: {
-    color: '#4f8cff',
   },
   legendRow: {
     flexDirection: 'row',
