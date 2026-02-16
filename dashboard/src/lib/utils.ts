@@ -42,9 +42,14 @@ export function formatCurrency(value: number | null): string {
   return `\u20AC${value.toLocaleString('de-DE')}`;
 }
 
+/** Parse an ISO date string as UTC (backend returns naive UTC without Z suffix). */
+export function parseUTC(iso: string): Date {
+  return new Date(iso.endsWith('Z') ? iso : iso + 'Z');
+}
+
 export function formatTimeAgo(isoDate: string | null): string {
   if (!isoDate) return 'No inspections yet';
-  const date = new Date(isoDate);
+  const date = parseUTC(isoDate);
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
@@ -58,7 +63,7 @@ export function formatTimeAgo(isoDate: string | null): string {
 
 export function formatRelativeTime(isoDate: string | null): string {
   if (!isoDate) return 'Never';
-  const date = new Date(isoDate);
+  const date = parseUTC(isoDate);
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const diffSecs = Math.floor(diffMs / 1000);

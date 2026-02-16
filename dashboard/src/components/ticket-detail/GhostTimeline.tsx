@@ -1,7 +1,7 @@
 import { Ghost, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { GhostTimelineEntry } from '@/types/api';
-import { formatCategory } from '@/lib/utils';
+import { formatCategory, parseUTC } from '@/lib/utils';
 
 interface GhostTimelineProps {
   timeline: GhostTimelineEntry[];
@@ -67,7 +67,7 @@ export function GhostTimeline({ timeline, currentTicketId }: GhostTimelineProps)
                 >
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
                     <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-                      {new Date(entry.ticket_created_at).toLocaleDateString('de-DE')}
+                      {parseUTC(entry.ticket_created_at).toLocaleDateString('de-DE')}
                     </span>
                     <span
                       className="px-2 py-0.5 rounded text-xs font-medium"

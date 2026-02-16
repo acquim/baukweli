@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Camera, Droplets, MessageSquare, X, Bell } from 'lucide-react';
 import type { InspectionEvidence } from '@/types/api';
+import { parseUTC } from '@/lib/utils';
 import { QuickTaskModal } from '@/components/QuickTaskModal';
 
 interface EvidenceVaultProps {
@@ -24,7 +25,7 @@ function PhotoCarousel({
   const allPhotos = inspections.flatMap((insp) =>
     (insp.photo_urls ?? []).map((url) => ({
       url,
-      date: new Date(insp.created_at).toLocaleDateString('de-DE'),
+      date: parseUTC(insp.created_at).toLocaleDateString('de-DE'),
     }))
   );
 
@@ -124,7 +125,7 @@ function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] })
   const rows = inspections
     .filter((insp) => insp.metadata_)
     .map((insp) => ({
-      date: new Date(insp.created_at).toLocaleDateString('de-DE'),
+      date: parseUTC(insp.created_at).toLocaleDateString('de-DE'),
       severity: (insp.metadata_?.severity as string) ?? '\u2014',
       moisture: (insp.metadata_?.moisture_level as string) ?? '\u2014',
       area: insp.metadata_?.area_sqm != null ? `${insp.metadata_.area_sqm} m\u00B2` : '\u2014',
@@ -228,7 +229,7 @@ function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
       {tenantNotes.map((insp, i) => (
         <div key={i} className="px-4 py-3 rounded-lg" style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
           <div className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
-            {new Date(insp.created_at).toLocaleDateString('de-DE')}
+            {parseUTC(insp.created_at).toLocaleDateString('de-DE')}
           </div>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
             {insp.notes}

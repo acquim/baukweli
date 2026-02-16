@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { useQueries } from '@tanstack/react-query';
 import { apiClient } from '@/services/api/client';
 import { useAppStore } from '@/store';
+import { parseUTC } from '@/utils/date';
 
 interface PreviousInspectionsProps {
   ghostRelatedIds: string[];
@@ -94,7 +95,7 @@ export function PreviousInspections({ ghostRelatedIds }: PreviousInspectionsProp
               <View key={ticketId} style={styles.entryCard}>
                 <View style={styles.entryHeader}>
                   <Text style={styles.entryDate}>
-                    {new Date(ticket.ticket_created_at).toLocaleDateString()}
+                    {parseUTC(ticket.ticket_created_at).toLocaleDateString()}
                   </Text>
                   <View style={styles.categoryBadge}>
                     <Text style={styles.categoryText}>{ticket.category}</Text>
@@ -105,7 +106,7 @@ export function PreviousInspections({ ghostRelatedIds }: PreviousInspectionsProp
                   inspections.map((inspection) => (
                     <View key={inspection.id} style={styles.inspectionRow}>
                       <Text style={styles.inspectionDate}>
-                        🔍 {new Date(inspection.created_at).toLocaleDateString()}
+                        🔍 {parseUTC(inspection.created_at).toLocaleDateString()}
                       </Text>
                       {inspection.notes && (
                         <Text style={styles.inspectionNotes} numberOfLines={2}>

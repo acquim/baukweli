@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Shield, Users, Info, Trash2, Link } from 'lucide-react';
 import { api } from '@/lib/api';
-import { formatRelativeTime } from '@/lib/utils';
+import { formatRelativeTime, parseUTC } from '@/lib/utils';
 import type { OrganizationInfo, ScimTokenInfo, RoleMapping } from '@/types/api';
 
 /* ------------------------------------------------------------------ */
@@ -846,10 +846,10 @@ function ScimTokensSection() {
                       {formatRelativeTime(token.last_used_at)}
                     </td>
                     <td className="py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {new Date(token.created_at).toLocaleDateString()}
+                      {parseUTC(token.created_at).toLocaleDateString()}
                     </td>
                     <td className="py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {token.expires_at ? new Date(token.expires_at).toLocaleDateString() : 'Never'}
+                      {token.expires_at ? parseUTC(token.expires_at).toLocaleDateString() : 'Never'}
                     </td>
                     <td className="py-3 text-right">
                       {token.is_active && (

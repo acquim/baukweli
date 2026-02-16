@@ -21,6 +21,7 @@ import { apiClient } from '@/services/api/client';
 import { database } from '@/services/database/schema';
 import { syncManager } from '@/services/sync/SyncManager';
 import { formatRelativeTime } from '@/components/profile/StatusIndicators';
+import { parseUTC } from '@/utils/date';
 
 // Enable LayoutAnimation on Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -39,7 +40,7 @@ const DOT_COLORS: Record<SyncLogType, string> = {
 };
 
 function formatTime(isoString: string): string {
-  const d = new Date(isoString);
+  const d = parseUTC(isoString);
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 

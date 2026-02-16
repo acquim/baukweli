@@ -7,6 +7,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, Animated, StyleSheet } from 'react-native';
 import { useAppStore } from '@/store';
+import { parseUTC } from '@/utils/date';
 
 /**
  * Pulsing blue dot shown while sync is in progress.
@@ -109,7 +110,7 @@ export function StatusIndicators({ compact = true }: StatusIndicatorsProps) {
 
 export function formatRelativeTime(isoString: string): string {
   const now = Date.now();
-  const then = new Date(isoString).getTime();
+  const then = parseUTC(isoString).getTime();
   const diffMs = now - then;
   const diffMin = Math.floor(diffMs / 60000);
 

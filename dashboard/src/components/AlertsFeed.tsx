@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Ghost, ClipboardCheck, ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { MapBuilding } from '@/types/api';
+import { parseUTC } from '@/lib/utils';
 
 export interface Alert {
   id: string;
@@ -69,7 +70,7 @@ function computeAlerts(buildings: MapBuilding[]): Alert[] {
       });
     } else {
       const daysSince = Math.floor(
-        (Date.now() - new Date(b.last_inspection_date).getTime()) / (1000 * 60 * 60 * 24)
+        (Date.now() - parseUTC(b.last_inspection_date).getTime()) / (1000 * 60 * 60 * 24)
       );
       if (daysSince > 30) {
         alerts.push({

@@ -17,6 +17,7 @@ import { useRouter } from 'expo-router';
 import { apiClient } from '@/services/api/client';
 import { useAppStore } from '@/store';
 import type { DispatchTask } from '@/types';
+import { parseUTC } from '@/utils/date';
 
 function PriorityBadge({ priority }: { priority: string }) {
   const isUrgent = priority === 'urgent';
@@ -31,7 +32,7 @@ function PriorityBadge({ priority }: { priority: string }) {
 
 function TimeSince({ dateStr }: { dateStr: string }) {
   const now = Date.now();
-  const then = new Date(dateStr).getTime();
+  const then = parseUTC(dateStr).getTime();
   const mins = Math.floor((now - then) / 60000);
   let label: string;
   if (mins < 60) {

@@ -16,6 +16,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/services/api/client';
 import { PreviousInspections } from '@/components/ticket/PreviousInspections';
 import type { TicketDetail, Inspection } from '@/types';
+import { parseUTC } from '@/utils/date';
 
 export default function TicketDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -135,7 +136,7 @@ export default function TicketDetailScreen() {
         <View style={styles.detailRow}>
           <Text style={styles.detailLabel}>Created</Text>
           <Text style={styles.detailValue}>
-            {new Date(ticket.ticket_created_at).toLocaleDateString()}
+            {parseUTC(ticket.ticket_created_at).toLocaleDateString()}
           </Text>
         </View>
         {ticket.category_raw && (
@@ -191,7 +192,7 @@ export default function TicketDetailScreen() {
             <View key={inspection.id} style={styles.inspectionCard}>
               <View style={styles.inspectionHeader}>
                 <Text style={styles.inspectionDate}>
-                  {new Date(inspection.created_at).toLocaleString()}
+                  {parseUTC(inspection.created_at).toLocaleString()}
                 </Text>
                 {inspection.photo_urls && inspection.photo_urls.length > 0 && (
                   <Text style={styles.photoCount}>
