@@ -39,3 +39,18 @@ class APIIngestResponse(BaseModel):
     is_ghost: bool
     category_normalized: str
     message: str
+
+
+class XMLIngestResponse(BaseModel):
+    """Response from XML ingestion endpoint."""
+
+    success: bool
+    total_records: int
+    valid_records: int
+    new_tickets: int
+    duplicate_tickets: int
+    ghost_tickets: int
+    new_buildings: int
+    erp_system: str
+    parse_errors: list[str] = Field(default_factory=list)
+    pipeline_errors: list[str] = Field(default_factory=list)

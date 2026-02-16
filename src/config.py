@@ -51,6 +51,18 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     max_upload_size_mb: int = 10
 
+    # Audit vault
+    audit_vault_backend: str = "local"
+    audit_vault_dir: str = "vault"
+    audit_vault_retention_days: int = 30
+
+    # S3 (optional, for audit vault)
+    s3_bucket_name: str = ""
+    s3_region: str = ""
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+    s3_endpoint_url: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

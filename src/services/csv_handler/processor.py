@@ -5,7 +5,7 @@ import io
 from dataclasses import dataclass
 from typing import BinaryIO
 
-from src.services.csv_handler.column_maps import ERPSystem, map_columns
+from src.services.csv_handler.column_maps import ERPSystem, map_columns, map_columns_custom
 from src.services.csv_handler.schema_detector import (
     detect_delimiter,
     detect_encoding,
@@ -26,11 +26,47 @@ class CSVProcessingResult:
     errors: list[str]
 
 
+def validate_building_id_coverage(
+    rows: list[dict[str, str | None]],
+    threshold: float = 0.10,
+) -> tuple[bool, str | None]:
+    """
+    Validate that building_id column has sufficient coverage.
+
+    Rejects if building_id is entirely empty or >threshold% null.
+
+    Args:
+        rows: List of mapped row dicts
+        threshold: Maximum allowed fraction of null building_ids (default 10%)
+
+    Returns:
+        (is_valid, error_message) tuple
+    """
+    if not rows:
+        return True, None
+
+    null_count = sum(1 for row in rows if not row.get("building_id"))
+    null_ratio = null_count / len(rows)
+
+    if null_count == len(rows):
+        return False, "building_id column is entirely empty — all rows missing building identifier"
+
+    if null_ratio > threshold:
+        pct = null_ratio * 100
+        return False, (
+            f"building_id coverage too low: {null_count}/{len(rows)} rows "
+            f"({pct:.1f}%) missing building identifier (threshold: {threshold * 100:.0f}%)"
+        )
+
+    return True, None
+
+
 def process_csv(
     file: BinaryIO | bytes,
     force_erp: ERPSystem | None = None,
     force_encoding: str | None = None,
     force_delimiter: str | None = None,
+    custom_mapping: dict[str, str] | None = None,
 ) -> CSVProcessingResult:
     """
     Process a CSV file with auto-detection of encoding, delimiter, and schema.
@@ -40,6 +76,7 @@ def process_csv(
         force_erp: Override ERP system detection
         force_encoding: Override encoding detection
         force_delimiter: Override delimiter detection
+        custom_mapping: Custom column mapping for UNKNOWN schemas
 
     Returns:
         CSVProcessingResult with mapped rows and metadata
@@ -103,10 +140,16 @@ def process_csv(
     errors: list[str] = []
     total_rows = 0
 
+    # Use custom mapping for UNKNOWN schemas when provided
+    use_custom = erp_system == ERPSystem.UNKNOWN and custom_mapping is not None
+
     for i, row in enumerate(reader, start=2):  # Start at 2 (header is 1)
         total_rows += 1
         try:
-            mapped = map_columns(row, erp_system)
+            if use_custom:
+                mapped = map_columns_custom(row, custom_mapping)  # type: ignore[arg-type]
+            else:
+                mapped = map_columns(row, erp_system)
 
             # Validate required fields
             if not mapped.get("description") and not mapped.get("ticket_id"):
@@ -117,6 +160,19 @@ def process_csv(
 
         except Exception as e:
             errors.append(f"Row {i}: {e!s}")
+
+    # Validate building_id coverage
+    is_valid, building_error = validate_building_id_coverage(rows)
+    if not is_valid:
+        return CSVProcessingResult(
+            rows=[],
+            erp_system=erp_system,
+            encoding=encoding,
+            delimiter=delimiter,
+            total_rows=total_rows,
+            valid_rows=0,
+            errors=errors + [building_error] if building_error else errors,
+        )
 
     return CSVProcessingResult(
         rows=rows,

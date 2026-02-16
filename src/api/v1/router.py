@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from src.api.v1.endpoints import auth, briefing, buildings, dashboard, dispatch, health, ingest, inspections, notifications, organization, role_mappings, scim_admin, tickets
+from src.api.v1.endpoints import auth, briefing, buildings, dashboard, dispatch, field_mapping, health, ingest, inspections, notifications, organization, role_mappings, scim_admin, tickets
 
 router = APIRouter(prefix="/api/v1")
 
@@ -20,3 +20,4 @@ router.include_router(organization.router)
 router.include_router(role_mappings.router)
 router.include_router(notifications.router)
 router.include_router(scim_admin.router)
+router.include_router(field_mapping.router)

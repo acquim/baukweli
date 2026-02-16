@@ -2,8 +2,8 @@
 
 from src.services.csv_handler.column_maps import (
     ERPSystem,
-    HAUFE_SIGNATURES,
-    IMMOWARE24_SIGNATURES,
+    SIGNATURE_MAP,
+    UNIQUE_IDENTIFIERS,
 )
 
 
@@ -11,7 +11,7 @@ def detect_erp_system(headers: list[str]) -> ERPSystem:
     """
     Auto-detect the ERP system from CSV column headers.
 
-    Uses signature matching to identify Immoware24 vs Haufe exports.
+    Uses signature matching to identify ERP exports across 6 supported systems.
 
     Args:
         headers: List of column header names from the CSV
@@ -22,22 +22,31 @@ def detect_erp_system(headers: list[str]) -> ERPSystem:
     headers_set = set(headers)
 
     # Count signature matches for each system
-    immoware_matches = len(headers_set & IMMOWARE24_SIGNATURES)
-    haufe_matches = len(headers_set & HAUFE_SIGNATURES)
+    match_counts: dict[ERPSystem, int] = {}
+    for erp, signatures in SIGNATURE_MAP.items():
+        count = len(headers_set & signatures)
+        if count >= 2:
+            match_counts[erp] = count
 
-    # Require at least 2 signature matches for confident detection
-    if immoware_matches >= 2 and immoware_matches > haufe_matches:
-        return ERPSystem.IMMOWARE24
+    # Return the system with the most matches (require at least 2)
+    if match_counts:
+        best = max(match_counts, key=lambda e: match_counts[e])
+        # Check for ties — if another system has the same count, use unique identifiers
+        best_count = match_counts[best]
+        ties = [e for e, c in match_counts.items() if c == best_count]
+        if len(ties) == 1:
+            return best
+        # Resolve ties using unique identifiers
+        for erp in ties:
+            unique_ids = UNIQUE_IDENTIFIERS.get(erp, set())
+            if headers_set & unique_ids:
+                return erp
+        return best
 
-    if haufe_matches >= 2 and haufe_matches > immoware_matches:
-        return ERPSystem.HAUFE
-
-    # Fallback: check for unique identifiers
-    if "Belegnummer" in headers_set or "Gewerk" in headers_set:
-        return ERPSystem.IMMOWARE24
-
-    if "Ticket-ID" in headers_set:
-        return ERPSystem.HAUFE
+    # Fallback: check for unique identifiers with single match
+    for erp, unique_ids in UNIQUE_IDENTIFIERS.items():
+        if headers_set & unique_ids:
+            return erp
 
     return ERPSystem.UNKNOWN
 

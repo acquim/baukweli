@@ -344,6 +344,70 @@ H-002;HAU001;W2;Abwasserrueckstau in Grundleitung, Wasser im Aufzugsschacht;Sani
 
 
 @pytest.fixture
+def sample_aareon_wodis_csv() -> bytes:
+    """Sample Aareon Wodis Sigma CSV data."""
+    return """Meldungsnr;Wirtschaftseinheit;Verwaltungseinheit;Meldungstext;Gewerk;Eingangsdatum;Status;Adresse;Mieter;Mieternummer
+M-001;WE100;VE01;Wasserschaden im Bad, Fliesen lose;Sanitaer;15.01.2024;Offen;Teststr. 1, 10115 Berlin;Max Mustermann;T001
+M-002;WE100;VE02;Heizungsventil tropft, Thermostat defekt;Heizung;16.01.2024;Offen;Teststr. 1, 10115 Berlin;Anna Schmidt;T002
+M-003;WE200;;Schimmelbildung an Aussenwand Erdgeschoss;Sanierung;17.01.2024;Erfasst;Musterweg 5, 80331 Muenchen;Peter Weber;T003
+""".encode("utf-8")
+
+
+@pytest.fixture
+def sample_domus_4000_csv() -> bytes:
+    """Sample Domus 4000 CSV data."""
+    return """Auftragsnummer;Hausnummer;Wohnungsnr;Auftragstext;Handwerkerleistung;Auftragsdatum;Auftragsstatus;Anschrift;Melder;Mieternr
+A-100;H200;W01;Klingelanlage funktioniert nicht;Elektro;01.02.2024;Neu;Klingelstr. 2, 50667 Koeln;Klaus Meier;M100
+A-101;H200;W02;Wasserhahn Kueche tropft seit Wochen;Sanitaer;02.02.2024;Neu;Klingelstr. 2, 50667 Koeln;Maria Huber;M101
+""".encode("utf-8")
+
+
+@pytest.fixture
+def sample_ix_haus_csv() -> bytes:
+    """Sample iX-Haus CSV data."""
+    return """Ticketnr;Liegenschaft;Flaeche;Problembeschreibung;Fachbereich;Erfassungsdatum;Ticketstatus;Objektanschrift;Melder;Mieternr
+T-500;L300;F01;Schimmel im Keller, starker Geruch;Sanierung;10.03.2024;Erfasst;Kellerstr. 3, 60311 Frankfurt;Peter Weber;M500
+T-501;L300;F02;Briefkastenanlage beschaedigt;Schlosser;11.03.2024;Erfasst;Kellerstr. 3, 60311 Frankfurt;Erika Muster;M501
+""".encode("utf-8")
+
+
+@pytest.fixture
+def sample_casavi_csv() -> bytes:
+    """Sample Casavi CSV data."""
+    return """Vorgang-Nr;Objekt-ID;Einheit-ID;Nachricht;Thema;Erstellt;Vorgangsstatus;Objektadresse;Absender;Bewohner-ID
+V-700;O400;E01;Aufzug bleibt zwischen Stockwerken stecken;Aufzug;20.04.2024;Offen;Liftweg 7, 70173 Stuttgart;Maria Huber;B700
+V-701;O400;E02;Parkettboden im Wohnzimmer knarzt stark;Boden;21.04.2024;Offen;Liftweg 7, 70173 Stuttgart;Hans Muster;B701
+""".encode("utf-8")
+
+
+@pytest.fixture
+def sample_aareon_xml() -> bytes:
+    """Sample Aareon Wodis XML data."""
+    return b"""<?xml version="1.0" encoding="UTF-8"?>
+<Meldungen>
+    <Meldung>
+        <Meldungsnummer>M-001</Meldungsnummer>
+        <Wirtschaftseinheit>WE100</Wirtschaftseinheit>
+        <Verwaltungseinheit>VE01</Verwaltungseinheit>
+        <Meldungstext>Wasserschaden im Bad</Meldungstext>
+        <Gewerk>Sanitaer</Gewerk>
+        <Eingangsdatum>2024-01-15</Eingangsdatum>
+        <Status>Offen</Status>
+        <Adresse>Teststr. 1</Adresse>
+        <Mieter>Max Mustermann</Mieter>
+    </Meldung>
+    <Meldung>
+        <Meldungsnummer>M-002</Meldungsnummer>
+        <Wirtschaftseinheit>WE200</Wirtschaftseinheit>
+        <Meldungstext>Heizung defekt im Keller</Meldungstext>
+        <Gewerk>Heizung</Gewerk>
+        <Eingangsdatum>2024-01-16</Eingangsdatum>
+        <Status>Neu</Status>
+    </Meldung>
+</Meldungen>"""
+
+
+@pytest.fixture
 def german_test_cases() -> list[dict[str, Any]]:
     """German edge case test data."""
     return [

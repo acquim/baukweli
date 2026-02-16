@@ -20,9 +20,13 @@ dependencies = [
     "fpdf2>=2.7.0",
     "pyjwt[crypto]>=2.8.0",
     "httpx>=0.26.0",
+    "thefuzz[speedup]>=0.20.0",
 ]
 
 [project.optional-dependencies]
+s3 = [
+    "aioboto3>=12.0.0",
+]
 dev = [
     "pytest>=7.4.4",
     "pytest-asyncio>=0.23.3",

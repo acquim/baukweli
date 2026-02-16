@@ -1,5 +1,6 @@
 """Ingestion pipeline orchestrating CSV processing, NLP, and persistence."""
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -22,6 +23,8 @@ from src.services.nlp.normalizer import normalize_category
 from src.services.nlp.pii_redactor import redact_pii_batch
 from src.utils.datetime_parser import parse_datetime_flexible
 from src.utils.hashing import compute_content_hash
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -59,12 +62,15 @@ async def run_ingestion_pipeline(
     file: BinaryIO | bytes,
     force_erp: ERPSystem | None = None,
     org_id: uuid.UUID | None = None,
+    custom_mapping: dict[str, str] | None = None,
+    pre_parsed_rows: list[dict[str, str | None]] | None = None,
+    erp_system_override: str | None = None,
 ) -> IngestionStats:
     """
-    Run the full ingestion pipeline for a CSV file.
+    Run the full ingestion pipeline for a CSV file or pre-parsed rows.
 
     Steps:
-    1. Process CSV (detect encoding, delimiter, schema)
+    1. Process CSV (detect encoding, delimiter, schema) — or use pre-parsed rows
     2. Create/lookup buildings
     3. Deduplicate by content hash
     4. Normalize categories
@@ -76,12 +82,43 @@ async def run_ingestion_pipeline(
         session: Async database session
         file: CSV file content
         force_erp: Override ERP system detection
+        org_id: Organization ID for multi-tenancy
+        custom_mapping: Custom column mapping for unknown schemas
+        pre_parsed_rows: Pre-parsed rows (e.g. from XML parser) — skips CSV processing
+        erp_system_override: ERP system label when using pre_parsed_rows
 
     Returns:
         IngestionStats with processing summary
     """
-    # Step 1: Process CSV
-    csv_result: CSVProcessingResult = process_csv(file, force_erp=force_erp)
+    # Step 0: Archive original file to audit vault
+    if isinstance(file, bytes) and file and org_id:
+        try:
+            from src.services.audit_vault import get_vault_backend
+
+            vault = get_vault_backend()
+            vault_key = await vault.store(
+                file_bytes=file,
+                org_id=str(org_id),
+                filename="upload.csv",
+            )
+            _log.info("Archived upload to vault: %s", vault_key)
+        except Exception as exc:
+            _log.warning("Vault archival failed (non-fatal): %s", exc)
+
+    # Step 1: Process CSV (or use pre-parsed rows)
+    if pre_parsed_rows is not None:
+        # Skip CSV processing — rows already parsed (e.g. from XML)
+        csv_result = CSVProcessingResult(
+            rows=pre_parsed_rows,
+            erp_system=ERPSystem(erp_system_override) if erp_system_override else ERPSystem.UNKNOWN,
+            encoding="n/a",
+            delimiter="n/a",
+            total_rows=len(pre_parsed_rows),
+            valid_rows=len(pre_parsed_rows),
+            errors=[],
+        )
+    else:
+        csv_result = process_csv(file, force_erp=force_erp, custom_mapping=custom_mapping)
 
     if not csv_result.rows:
         return IngestionStats(

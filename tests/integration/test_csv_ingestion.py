@@ -145,6 +145,88 @@ class TestCSVProcessing:
         assert result["row_count"] == 3
 
 
+class TestNewERPProcessing:
+    """Tests for processing CSVs from new ERP systems."""
+
+    def test_process_aareon_wodis_csv(self, sample_aareon_wodis_csv: bytes):
+        """Process Aareon Wodis format CSV."""
+        result = process_csv(sample_aareon_wodis_csv)
+
+        assert result.erp_system == ERPSystem.AAREON_WODIS
+        assert result.total_rows == 3
+        assert result.valid_rows >= 2
+
+        if result.rows:
+            row = result.rows[0]
+            assert row["ticket_id"] == "M-001"
+            assert row["building_id"] == "WE100"
+            assert row["description"] is not None
+
+    def test_process_domus_4000_csv(self, sample_domus_4000_csv: bytes):
+        """Process Domus 4000 format CSV."""
+        result = process_csv(sample_domus_4000_csv)
+
+        assert result.erp_system == ERPSystem.DOMUS_4000
+        assert result.total_rows == 2
+        assert result.valid_rows >= 1
+
+        if result.rows:
+            row = result.rows[0]
+            assert row["ticket_id"] == "A-100"
+            assert row["building_id"] == "H200"
+
+    def test_process_ix_haus_csv(self, sample_ix_haus_csv: bytes):
+        """Process iX-Haus format CSV."""
+        result = process_csv(sample_ix_haus_csv)
+
+        assert result.erp_system == ERPSystem.IX_HAUS
+        assert result.total_rows == 2
+        assert result.valid_rows >= 1
+
+        if result.rows:
+            row = result.rows[0]
+            assert row["ticket_id"] == "T-500"
+            assert row["building_id"] == "L300"
+
+    def test_process_casavi_csv(self, sample_casavi_csv: bytes):
+        """Process Casavi format CSV."""
+        result = process_csv(sample_casavi_csv)
+
+        assert result.erp_system == ERPSystem.CASAVI
+        assert result.total_rows == 2
+        assert result.valid_rows >= 1
+
+        if result.rows:
+            row = result.rows[0]
+            assert row["ticket_id"] == "V-700"
+            assert row["building_id"] == "O400"
+
+    def test_latin1_encoding_end_to_end(self):
+        """Latin-1 encoded CSV with German characters processes correctly."""
+        csv_content = "Belegnummer;Objektnr;Beschreibung;Gewerk\n123;OBJ1;Schöne Grüße, Schimmelbildung;Sanitaer\n"
+        encoded = csv_content.encode("latin-1")
+        result = process_csv(encoded)
+
+        assert result.valid_rows >= 1
+        if result.rows:
+            assert "Grüße" in (result.rows[0].get("description") or "")
+
+    def test_building_id_validation_rejection(self):
+        """CSV with >10% null building_ids is rejected."""
+        csv_content = b"Belegnummer;Objektnr;Beschreibung;Gewerk\n"
+        # Add 8 rows with building_id and 2 without (20% null)
+        for i in range(8):
+            csv_content += f"{i};OBJ{i};Problem {i};Sanitaer\n".encode()
+        csv_content += b"8;;Problem 8;Sanitaer\n"
+        csv_content += b"9;;Problem 9;Sanitaer\n"
+
+        result = process_csv(csv_content)
+
+        # Should be rejected (20% > 10% threshold)
+        assert result.valid_rows == 0
+        assert any("coverage too low" in e for e in result.errors)
+
+
 class TestCSVProcessingEdgeCases:
     """Edge cases for CSV processing."""
 
