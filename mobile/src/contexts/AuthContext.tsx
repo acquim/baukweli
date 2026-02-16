@@ -108,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       scopes: ['openid', 'profile', 'email', 'offline_access'],
       extraParams: {
         audience: AUTH0_AUDIENCE,
+        prompt: 'login',
       },
       usePKCE: true,
     },

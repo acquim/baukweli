@@ -33,7 +33,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   extra: {
     auth0Domain: process.env.AUTH0_DOMAIN || "baukweli-dev.eu.auth0.com",
-    auth0ClientId: process.env.AUTH0_CLIENT_ID || "bK2uvxraLYzgG3CbTCEmswo1YfYCprKn",
+    auth0ClientId: process.env.AUTH0_CLIENT_ID || "",
     auth0Audience: process.env.AUTH0_AUDIENCE || "https://baukweli-dev.eu.auth0.com/api/v2/",
     apiUrl: process.env.API_URL || "http://localhost:8000/api/v1",
   },
