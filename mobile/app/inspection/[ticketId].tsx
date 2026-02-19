@@ -97,22 +97,28 @@ export default function InspectionScreen() {
     try {
       // If online, submit directly via API
       if (isOnline) {
-        await apiClient.createInspectionJson({
+        const result = await apiClient.createInspectionJson({
           ticket_id: ticketId!,
           inspector_id: inspectorId || undefined,
           metadata: surveyData,
           notes: (surveyData.notes as string) || undefined,
         });
 
-        // Invalidate queries so ticket detail refreshes
+        // Invalidate queries so related screens refresh
         queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
         queryClient.invalidateQueries({ queryKey: ['ticket-inspections', ticketId] });
+        queryClient.invalidateQueries({ queryKey: ['briefing'] });
+        queryClient.invalidateQueries({ queryKey: ['heatmap'] });
 
-        Alert.alert(
-          'Inspection Submitted',
-          'Inspection submitted successfully!',
-          [{ text: 'OK', onPress: () => router.back() }]
-        );
+        // Navigate to summary screen
+        router.replace({
+          pathname: '/inspection-summary',
+          params: {
+            inspectionId: result.id,
+            ticketId: ticketId!,
+            buildingId: ticket.building_id,
+          },
+        });
         return;
       }
 
@@ -162,12 +168,18 @@ export default function InspectionScreen() {
 
       queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
       queryClient.invalidateQueries({ queryKey: ['ticket-inspections', ticketId] });
+      queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      queryClient.invalidateQueries({ queryKey: ['heatmap'] });
 
-      Alert.alert(
-        'Inspection Saved',
-        'Saved locally. Will sync when online.',
-        [{ text: 'OK', onPress: () => router.back() }]
-      );
+      // Navigate to summary screen (offline inspection uses local ID)
+      router.replace({
+        pathname: '/inspection-summary',
+        params: {
+          inspectionId,
+          ticketId: ticketId!,
+          buildingId: ticket.building_id,
+        },
+      });
     } catch (error) {
       Alert.alert('Error', 'Failed to save inspection. Please try again.');
       console.error('Inspection save error:', error);

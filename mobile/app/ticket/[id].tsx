@@ -2,7 +2,7 @@
  * Ticket detail screen
  */
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -23,11 +23,30 @@ export default function TicketDetailScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
+  const initialUpdatedAt = useRef<string | null>(null);
+  const [staleBanner, setStaleBanner] = useState<string | null>(null);
+
   const { data: ticket, isLoading } = useQuery({
     queryKey: ['ticket', id],
     queryFn: () => apiClient.getTicket(id!),
     enabled: !!id,
   });
+
+  // Track stale state — detect when another user updated this ticket
+  useEffect(() => {
+    if (!ticket) return;
+
+    if (initialUpdatedAt.current === null) {
+      // First load — record initial state
+      initialUpdatedAt.current = ticket.updated_at;
+    } else if (ticket.updated_at !== initialUpdatedAt.current) {
+      // Data changed since we first opened this screen
+      setStaleBanner(
+        `This ticket was recently updated. Status: ${ticket.status.toUpperCase()}`
+      );
+      initialUpdatedAt.current = ticket.updated_at;
+    }
+  }, [ticket]);
 
   const { data: inspectionsData } = useQuery({
     queryKey: ['ticket-inspections', id],
@@ -73,6 +92,16 @@ export default function TicketDetailScreen() {
 
   return (
     <ScrollView style={styles.container}>
+      {/* Stale state banner */}
+      {staleBanner && (
+        <View style={styles.staleBanner}>
+          <Text style={styles.staleBannerText}>{staleBanner}</Text>
+          <TouchableOpacity onPress={() => setStaleBanner(null)}>
+            <Text style={styles.staleDismiss}>Dismiss</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerTop}>
@@ -393,5 +422,26 @@ const styles = StyleSheet.create({
     color: '#666',
     fontSize: 14,
     fontStyle: 'italic',
+  },
+  staleBanner: {
+    backgroundColor: 'rgba(79, 140, 255, 0.15)',
+    padding: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(79, 140, 255, 0.3)',
+  },
+  staleBannerText: {
+    color: '#4f8cff',
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1,
+  },
+  staleDismiss: {
+    color: '#4f8cff',
+    fontSize: 12,
+    marginLeft: 12,
+    opacity: 0.7,
   },
 });

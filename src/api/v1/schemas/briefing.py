@@ -32,7 +32,14 @@ class BriefingResponse(BaseModel):
     building_erp_id: str
     building_address: str
     priorities: list[PriorityTicket]
+    completed_today: list[PriorityTicket] = []
     total_open_tickets: int
     ghost_count: int
     human_flagged_count: int
     generated_at: datetime
+
+
+class NextPriorityResponse(BaseModel):
+    """Response for next-priority endpoint."""
+
+    ticket: PriorityTicket | None = None

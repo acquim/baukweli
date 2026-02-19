@@ -1,12 +1,16 @@
 """Morning briefing endpoints with priority calculation."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
-from src.api.v1.schemas.briefing import BriefingResponse, PriorityTicket
+from src.api.v1.schemas.briefing import (
+    BriefingResponse,
+    NextPriorityResponse,
+    PriorityTicket,
+)
 from src.core.auth import CurrentUser, PMUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
@@ -80,17 +84,31 @@ async def get_building_priorities(
     if not building:
         raise HTTPException(status_code=404, detail="Building not found")
 
-    # Get open tickets for this building (not resolved, scoped to org)
+    # Get actionable tickets (DETECTED or ASSIGNED only)
     tickets_query = (
         select(Ticket)
         .where(Ticket.building_id == building_id)
         .where(Ticket.org_id == current_user.org_id)
-        .where(Ticket.status != TicketStatus.RESOLVED)
+        .where(Ticket.status.in_([TicketStatus.DETECTED, TicketStatus.ASSIGNED]))
     )
     tickets_result = await session.execute(tickets_query)
     tickets = tickets_result.scalars().all()
 
-    # Calculate priorities for each ticket
+    # Get tickets inspected today (completed today)
+    today_start = datetime.now(timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    inspected_query = (
+        select(Ticket)
+        .where(Ticket.building_id == building_id)
+        .where(Ticket.org_id == current_user.org_id)
+        .where(Ticket.status == TicketStatus.INSPECTED)
+        .where(Ticket.updated_at >= today_start)
+    )
+    inspected_result = await session.execute(inspected_query)
+    inspected_tickets = inspected_result.scalars().all()
+
+    # Calculate priorities for actionable tickets
     priority_tickets = []
     ghost_count = 0
     human_flagged_count = 0
@@ -124,6 +142,31 @@ async def get_building_priorities(
             )
         )
 
+    # Build completed today list
+    completed_today = []
+    for ticket in inspected_tickets:
+        total, severity, recurrence, human_flag = calculate_priority_score(
+            ticket.category,
+            ticket.is_ghost,
+            ticket.human_flagged,
+        )
+        completed_today.append(
+            PriorityTicket(
+                id=ticket.id,
+                building_id=ticket.building_id,
+                description_clean=ticket.description_clean,
+                category=ticket.category,
+                unit_id=ticket.unit_id,
+                is_ghost=ticket.is_ghost,
+                human_flagged=ticket.human_flagged,
+                ticket_created_at=ticket.ticket_created_at,
+                priority_score=total,
+                severity_score=severity,
+                recurrence_score=recurrence,
+                human_flag_score=human_flag,
+            )
+        )
+
     # Sort by priority score (descending) and take top N
     priority_tickets.sort(key=lambda t: t.priority_score, reverse=True)
     top_priorities = priority_tickets[:limit]
@@ -133,10 +176,11 @@ async def get_building_priorities(
         building_erp_id=building.erp_id,
         building_address=building.address,
         priorities=top_priorities,
+        completed_today=completed_today,
         total_open_tickets=len(tickets),
         ghost_count=ghost_count,
         human_flagged_count=human_flagged_count,
-        generated_at=datetime.utcnow(),
+        generated_at=datetime.now(timezone.utc),
     )
 
 
@@ -180,3 +224,70 @@ async def toggle_human_flag(
         "human_flagged": flagged,
         "message": f"Ticket {'flagged' if flagged else 'unflagged'} successfully",
     }
+
+
+@router.get("/{building_id}/next-priority", response_model=NextPriorityResponse)
+async def get_next_priority(
+    session: DbSession,
+    current_user: CurrentUser,
+    building_id: UUID,
+    exclude_ticket_id: UUID | None = Query(
+        None, description="Ticket ID to exclude (e.g., the one just inspected)"
+    ),
+) -> NextPriorityResponse:
+    """Get the next highest-priority actionable ticket for a building."""
+    # Verify building exists and belongs to org
+    building_query = select(Building).where(
+        Building.id == building_id, Building.org_id == current_user.org_id
+    )
+    building_result = await session.execute(building_query)
+    building = building_result.scalar_one_or_none()
+
+    if not building:
+        raise HTTPException(status_code=404, detail="Building not found")
+
+    # Get actionable tickets
+    tickets_query = (
+        select(Ticket)
+        .where(Ticket.building_id == building_id)
+        .where(Ticket.org_id == current_user.org_id)
+        .where(Ticket.status.in_([TicketStatus.DETECTED, TicketStatus.ASSIGNED]))
+    )
+
+    if exclude_ticket_id:
+        tickets_query = tickets_query.where(Ticket.id != exclude_ticket_id)
+
+    tickets_result = await session.execute(tickets_query)
+    tickets = tickets_result.scalars().all()
+
+    if not tickets:
+        return NextPriorityResponse(ticket=None)
+
+    # Find highest priority
+    best_ticket = None
+    best_score = -1.0
+
+    for ticket in tickets:
+        total, severity, recurrence, human_flag = calculate_priority_score(
+            ticket.category,
+            ticket.is_ghost,
+            ticket.human_flagged,
+        )
+        if total > best_score:
+            best_score = total
+            best_ticket = PriorityTicket(
+                id=ticket.id,
+                building_id=ticket.building_id,
+                description_clean=ticket.description_clean,
+                category=ticket.category,
+                unit_id=ticket.unit_id,
+                is_ghost=ticket.is_ghost,
+                human_flagged=ticket.human_flagged,
+                ticket_created_at=ticket.ticket_created_at,
+                priority_score=total,
+                severity_score=severity,
+                recurrence_score=recurrence,
+                human_flag_score=human_flag,
+            )
+
+    return NextPriorityResponse(ticket=best_ticket)

@@ -78,10 +78,15 @@ export interface Briefing {
   building_erp_id: string;
   building_address: string;
   priorities: PriorityTicket[];
+  completed_today: PriorityTicket[];
   total_open_tickets: number;
   ghost_count: number;
   human_flagged_count: number;
   generated_at: string;
+}
+
+export interface NextPriorityResponse {
+  ticket: PriorityTicket | null;
 }
 
 // Heatmap types
@@ -91,6 +96,7 @@ export interface UnitRiskData {
   position: number;
   ticket_count: number;
   open_ticket_count: number;
+  inspected_count: number;
   max_priority: number;
   risk_level: 'low' | 'medium' | 'high' | 'critical';
   has_ghost: boolean;

@@ -9,9 +9,10 @@ interface PriorityCardProps {
   ticket: PriorityTicket;
   rank: number;
   onPress: () => void;
+  isCompleted?: boolean;
 }
 
-export function PriorityCard({ ticket, rank, onPress }: PriorityCardProps) {
+export function PriorityCard({ ticket, rank, onPress, isCompleted }: PriorityCardProps) {
   const getCategoryColor = (category: string): string => {
     switch (category) {
       case 'LEGAL_MOLD':
@@ -43,11 +44,21 @@ export function PriorityCard({ ticket, rank, onPress }: PriorityCardProps) {
   };
 
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7}>
-      <View style={styles.rankContainer}>
-        <View style={[styles.rankBadge, getRankBadgeStyle(rank)]}>
-          <Text style={styles.rankText}>#{rank}</Text>
-        </View>
+    <TouchableOpacity
+      style={[styles.card, isCompleted && styles.completedCard]}
+      onPress={onPress}
+      activeOpacity={0.7}
+    >
+      <View style={[styles.rankContainer, isCompleted && styles.completedRankContainer]}>
+        {isCompleted ? (
+          <View style={styles.completedBadge}>
+            <Text style={styles.completedCheckmark}>{'✓'}</Text>
+          </View>
+        ) : (
+          <View style={[styles.rankBadge, getRankBadgeStyle(rank)]}>
+            <Text style={styles.rankText}>#{rank}</Text>
+          </View>
+        )}
       </View>
 
       <View style={styles.content}>
@@ -56,6 +67,7 @@ export function PriorityCard({ ticket, rank, onPress }: PriorityCardProps) {
             style={[
               styles.categoryBadge,
               { backgroundColor: getCategoryColor(ticket.category) },
+              isCompleted && { opacity: 0.7 },
             ]}
           >
             <Text style={styles.categoryText}>{ticket.category}</Text>
@@ -63,9 +75,12 @@ export function PriorityCard({ ticket, rank, onPress }: PriorityCardProps) {
           {ticket.unit_id && (
             <Text style={styles.unitId}>Unit {ticket.unit_id}</Text>
           )}
+          {isCompleted && (
+            <Text style={styles.completedLabel}>Inspected</Text>
+          )}
         </View>
 
-        <Text style={styles.description} numberOfLines={2}>
+        <Text style={[styles.description, isCompleted && styles.completedText]} numberOfLines={2}>
           {ticket.description_clean}
         </Text>
 
@@ -73,53 +88,57 @@ export function PriorityCard({ ticket, rank, onPress }: PriorityCardProps) {
           <View style={styles.indicators}>
             {ticket.is_ghost && (
               <View style={styles.indicator}>
-                <Text style={styles.indicatorText}>👻 Recurring</Text>
+                <Text style={styles.indicatorText}>{'👻'} Recurring</Text>
               </View>
             )}
             {ticket.human_flagged && (
               <View style={[styles.indicator, styles.flaggedIndicator]}>
-                <Text style={styles.indicatorText}>🚩 Flagged</Text>
+                <Text style={styles.indicatorText}>{'🚩'} Flagged</Text>
               </View>
             )}
           </View>
 
-          <View style={styles.scoreContainer}>
-            <Text style={styles.scoreLabel}>Priority</Text>
-            <Text style={styles.scoreValue}>{Math.round(ticket.priority_score)}</Text>
-          </View>
+          {!isCompleted && (
+            <View style={styles.scoreContainer}>
+              <Text style={styles.scoreLabel}>Priority</Text>
+              <Text style={styles.scoreValue}>{Math.round(ticket.priority_score)}</Text>
+            </View>
+          )}
         </View>
 
-        {/* Score breakdown */}
-        <View style={styles.scoreBreakdown}>
-          <View style={styles.scoreBar}>
-            <View
-              style={[
-                styles.scoreSegment,
-                styles.severitySegment,
-                { width: `${ticket.severity_score * 0.5}%` },
-              ]}
-            />
-            <View
-              style={[
-                styles.scoreSegment,
-                styles.recurrenceSegment,
-                { width: `${ticket.recurrence_score * 0.3}%` },
-              ]}
-            />
-            <View
-              style={[
-                styles.scoreSegment,
-                styles.humanSegment,
-                { width: `${ticket.human_flag_score * 0.2}%` },
-              ]}
-            />
+        {/* Score breakdown - hidden for completed cards */}
+        {!isCompleted && (
+          <View style={styles.scoreBreakdown}>
+            <View style={styles.scoreBar}>
+              <View
+                style={[
+                  styles.scoreSegment,
+                  styles.severitySegment,
+                  { width: `${ticket.severity_score * 0.5}%` },
+                ]}
+              />
+              <View
+                style={[
+                  styles.scoreSegment,
+                  styles.recurrenceSegment,
+                  { width: `${ticket.recurrence_score * 0.3}%` },
+                ]}
+              />
+              <View
+                style={[
+                  styles.scoreSegment,
+                  styles.humanSegment,
+                  { width: `${ticket.human_flag_score * 0.2}%` },
+                ]}
+              />
+            </View>
+            <View style={styles.scoreLegend}>
+              <Text style={styles.scoreLegendText}>
+                Sev: {Math.round(ticket.severity_score)} | Rec: {Math.round(ticket.recurrence_score)} | Flag: {Math.round(ticket.human_flag_score)}
+              </Text>
+            </View>
           </View>
-          <View style={styles.scoreLegend}>
-            <Text style={styles.scoreLegendText}>
-              Sev: {Math.round(ticket.severity_score)} | Rec: {Math.round(ticket.recurrence_score)} | Flag: {Math.round(ticket.human_flag_score)}
-            </Text>
-          </View>
-        </View>
+        )}
       </View>
     </TouchableOpacity>
   );
@@ -135,11 +154,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#2a2a4e',
   },
+  completedCard: {
+    backgroundColor: 'rgba(74, 222, 128, 0.06)',
+    borderColor: 'rgba(74, 222, 128, 0.2)',
+    opacity: 0.85,
+  },
   rankContainer: {
     width: 48,
     backgroundColor: '#0f0f1e',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  completedRankContainer: {
+    backgroundColor: 'rgba(74, 222, 128, 0.1)',
   },
   rankBadge: {
     width: 32,
@@ -148,6 +175,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
+  },
+  completedBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#4ade80',
+  },
+  completedCheckmark: {
+    color: '#0f0f1e',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  completedLabel: {
+    color: '#4ade80',
+    fontSize: 10,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  completedText: {
+    opacity: 0.7,
   },
   rankText: {
     color: '#fff',

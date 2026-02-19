@@ -1,0 +1,346 @@
+/**
+ * Post-inspection summary screen — evidence receipt with sync status and next steps.
+ */
+
+import { useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { apiClient } from '@/services/api/client';
+import { useAppStore } from '@/store';
+
+export default function InspectionSummaryScreen() {
+  const { inspectionId, ticketId, buildingId } = useLocalSearchParams<{
+    inspectionId: string;
+    ticketId: string;
+    buildingId: string;
+  }>();
+  const router = useRouter();
+  const { isSyncing, pendingSyncCount, isOnline } = useAppStore();
+
+  // Fetch inspection details
+  const { data: inspection, isLoading } = useQuery({
+    queryKey: ['inspection', inspectionId],
+    queryFn: () => apiClient.getInspection(inspectionId!),
+    enabled: !!inspectionId,
+  });
+
+  // Fetch next priority for this building
+  const { data: nextPriority, isLoading: loadingNext } = useQuery({
+    queryKey: ['next-priority', buildingId, ticketId],
+    queryFn: () => apiClient.getNextPriority(buildingId!, ticketId),
+    enabled: !!buildingId,
+  });
+
+  const handleBackToBriefing = useCallback(() => {
+    router.dismissAll();
+  }, [router]);
+
+  const handleNextPriority = useCallback(() => {
+    if (nextPriority?.ticket) {
+      router.replace(`/ticket/${nextPriority.ticket.id}`);
+    }
+  }, [router, nextPriority]);
+
+  if (isLoading) {
+    return (
+      <View style={styles.centerContainer}>
+        <ActivityIndicator size="large" color="#4ade80" />
+      </View>
+    );
+  }
+
+  const photoCount = inspection?.photo_urls?.length ?? 0;
+  const timestamp = inspection?.created_at
+    ? new Date(inspection.created_at).toLocaleString()
+    : new Date().toLocaleString();
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+      {/* Success Header */}
+      <View style={styles.successHeader}>
+        <View style={styles.checkCircle}>
+          <Text style={styles.checkMark}>{'✓'}</Text>
+        </View>
+        <Text style={styles.successTitle}>Inspection Complete</Text>
+        <Text style={styles.successSubtitle}>Evidence documented and saved</Text>
+      </View>
+
+      {/* Sync Status */}
+      <View style={styles.syncRow}>
+        {!isOnline ? (
+          <>
+            <View style={[styles.statusDot, styles.offlineDot]} />
+            <Text style={styles.syncText}>
+              Offline — saved locally, will sync when connected
+            </Text>
+          </>
+        ) : isSyncing ? (
+          <>
+            <ActivityIndicator size="small" color="#4f8cff" />
+            <Text style={styles.syncText}>Syncing...</Text>
+          </>
+        ) : pendingSyncCount > 0 ? (
+          <>
+            <View style={[styles.statusDot, styles.pendingDot]} />
+            <Text style={styles.syncText}>
+              {pendingSyncCount} item(s) pending sync
+            </Text>
+          </>
+        ) : (
+          <>
+            <View style={[styles.statusDot, styles.syncedDot]} />
+            <Text style={styles.syncText}>Synced to server</Text>
+          </>
+        )}
+      </View>
+
+      {/* Evidence Summary Card */}
+      <View style={styles.evidenceCard}>
+        <Text style={styles.cardTitle}>Evidence Summary</Text>
+
+        <View style={styles.evidenceRow}>
+          <Text style={styles.evidenceLabel}>Category</Text>
+          <Text style={styles.evidenceValue}>
+            {inspection?.ticket_category ?? 'N/A'}
+          </Text>
+        </View>
+
+        {inspection?.ticket_unit_id && (
+          <View style={styles.evidenceRow}>
+            <Text style={styles.evidenceLabel}>Unit</Text>
+            <Text style={styles.evidenceValue}>{inspection.ticket_unit_id}</Text>
+          </View>
+        )}
+
+        {inspection?.building_address && (
+          <View style={styles.evidenceRow}>
+            <Text style={styles.evidenceLabel}>Building</Text>
+            <Text style={styles.evidenceValue}>{inspection.building_address}</Text>
+          </View>
+        )}
+
+        <View style={styles.evidenceRow}>
+          <Text style={styles.evidenceLabel}>Photos</Text>
+          <Text style={styles.evidenceValue}>{photoCount} attached</Text>
+        </View>
+
+        <View style={styles.evidenceRow}>
+          <Text style={styles.evidenceLabel}>Timestamp</Text>
+          <Text style={styles.evidenceValue}>{timestamp}</Text>
+        </View>
+
+        {inspection?.notes && (
+          <View style={styles.notesSection}>
+            <Text style={styles.evidenceLabel}>Notes</Text>
+            <Text style={styles.notesText}>{inspection.notes}</Text>
+          </View>
+        )}
+      </View>
+
+      {/* CTAs */}
+      <View style={styles.ctaContainer}>
+        <TouchableOpacity
+          style={styles.primaryButton}
+          onPress={handleBackToBriefing}
+        >
+          <Text style={styles.primaryButtonText}>Back to Briefing</Text>
+        </TouchableOpacity>
+
+        {nextPriority?.ticket ? (
+          <TouchableOpacity
+            style={styles.secondaryButton}
+            onPress={handleNextPriority}
+          >
+            <Text style={styles.secondaryButtonText}>
+              Next Priority: {nextPriority.ticket.category}
+            </Text>
+          </TouchableOpacity>
+        ) : loadingNext ? (
+          <View style={styles.secondaryButton}>
+            <ActivityIndicator size="small" color="#4f8cff" />
+          </View>
+        ) : (
+          <View style={styles.allDoneCard}>
+            <Text style={styles.allDoneText}>
+              No more open priorities for this building
+            </Text>
+          </View>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0f0f1e',
+  },
+  scrollContent: {
+    paddingBottom: 40,
+  },
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#0f0f1e',
+  },
+
+  // Success header
+  successHeader: {
+    alignItems: 'center',
+    paddingVertical: 40,
+    paddingHorizontal: 16,
+  },
+  checkCircle: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#4ade80',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  checkMark: {
+    fontSize: 40,
+    color: '#0f0f1e',
+    fontWeight: 'bold',
+  },
+  successTitle: {
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: 'bold',
+    marginBottom: 8,
+  },
+  successSubtitle: {
+    color: '#888',
+    fontSize: 15,
+  },
+
+  // Sync status row
+  syncRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    marginHorizontal: 16,
+    backgroundColor: '#1a1a2e',
+    borderRadius: 10,
+    gap: 10,
+  },
+  statusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  syncedDot: {
+    backgroundColor: '#4ade80',
+  },
+  offlineDot: {
+    backgroundColor: '#ff9f43',
+  },
+  pendingDot: {
+    backgroundColor: '#ffd93d',
+  },
+  syncText: {
+    color: '#aaa',
+    fontSize: 13,
+    flex: 1,
+  },
+
+  // Evidence card
+  evidenceCard: {
+    margin: 16,
+    backgroundColor: '#1a1a2e',
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#2a2a4e',
+  },
+  cardTitle: {
+    color: '#888',
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    marginBottom: 16,
+  },
+  evidenceRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2a2a4e',
+  },
+  evidenceLabel: {
+    color: '#888',
+    fontSize: 14,
+  },
+  evidenceValue: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  notesSection: {
+    paddingTop: 12,
+  },
+  notesText: {
+    color: '#ccc',
+    fontSize: 13,
+    marginTop: 4,
+    lineHeight: 20,
+  },
+
+  // CTAs
+  ctaContainer: {
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  primaryButton: {
+    backgroundColor: '#4f8cff',
+    padding: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+    minHeight: 56,
+    justifyContent: 'center',
+  },
+  primaryButtonText: {
+    color: '#fff',
+    fontSize: 17,
+    fontWeight: 'bold',
+  },
+  secondaryButton: {
+    backgroundColor: '#1a1a2e',
+    padding: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#4f8cff',
+    minHeight: 56,
+    justifyContent: 'center',
+  },
+  secondaryButtonText: {
+    color: '#4f8cff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  allDoneCard: {
+    backgroundColor: '#1a1a2e',
+    padding: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#2a2a4e',
+  },
+  allDoneText: {
+    color: '#888',
+    fontSize: 14,
+  },
+});

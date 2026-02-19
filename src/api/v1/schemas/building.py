@@ -58,6 +58,7 @@ class UnitRiskData(BaseModel):
     position: int
     ticket_count: int
     open_ticket_count: int
+    inspected_count: int = 0
     max_priority: int
     risk_level: str  # "low", "medium", "high", "critical"
     has_ghost: bool

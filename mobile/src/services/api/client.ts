@@ -12,6 +12,7 @@ import type {
   DispatchTask,
   Inspection,
   InspectionDetail,
+  NextPriorityResponse,
   PaginatedResponse,
   Ticket,
   TicketDetail,
@@ -205,6 +206,16 @@ class APIClient {
       null,
       { params: { flagged } }
     );
+    return response.data;
+  }
+
+  async getNextPriority(
+    buildingId: string,
+    excludeTicketId?: string
+  ): Promise<NextPriorityResponse> {
+    const response = await this.client.get(`/briefing/${buildingId}/next-priority`, {
+      params: excludeTicketId ? { exclude_ticket_id: excludeTicketId } : undefined,
+    });
     return response.data;
   }
 

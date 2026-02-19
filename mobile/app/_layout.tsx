@@ -173,6 +173,14 @@ function RootNavigator() {
             headerRight,
           }}
         />
+        <Stack.Screen
+          name="inspection-summary"
+          options={{
+            title: 'Inspection Complete',
+            presentation: 'card',
+            headerRight,
+          }}
+        />
       </Stack>
       <ProfileDrawer
         visible={drawerVisible}

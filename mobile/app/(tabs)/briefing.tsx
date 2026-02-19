@@ -270,6 +270,26 @@ export default function BriefingScreen() {
                   </Text>
                 )}
               </View>
+
+              {/* Completed Today */}
+              {briefing.completed_today && briefing.completed_today.length > 0 && (
+                <View style={styles.section}>
+                  <View style={styles.sectionHeader}>
+                    <Text style={styles.sectionTitle}>
+                      Completed Today ({briefing.completed_today.length})
+                    </Text>
+                  </View>
+                  {briefing.completed_today.map((ticket, index) => (
+                    <PriorityCard
+                      key={ticket.id}
+                      ticket={ticket}
+                      rank={index + 1}
+                      onPress={() => handleTicketPress(ticket.id)}
+                      isCompleted
+                    />
+                  ))}
+                </View>
+              )}
             </>
           ) : (
             <Text style={styles.emptyText}>Could not load briefing data.</Text>

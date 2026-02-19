@@ -121,16 +121,16 @@ class TestInspectorAccess:
     """Inspector should access InspectorUser endpoints but be blocked from ManagerUser."""
 
     @pytest.mark.asyncio
-    async def test_inspector_blocked_from_manager_endpoint(
+    async def test_inspector_can_update_ticket_status(
         self, make_auth_client, inspector_user, rbac_data
     ):
-        """PATCH /api/v1/tickets/{id}/status requires ManagerUser; inspector gets 403."""
+        """PATCH /api/v1/tickets/{id}/status requires CaretakerUser; inspector is allowed."""
         client = await make_auth_client(inspector_user)
         ticket_id = str(rbac_data["ticket"].id)
         response = await client.patch(
             f"/api/v1/tickets/{ticket_id}/status?status=assigned",
         )
-        assert response.status_code == 403
+        assert response.status_code == 200
 
     @pytest.mark.asyncio
     async def test_inspector_blocked_from_admin_endpoint(
@@ -375,10 +375,10 @@ class TestForbiddenResponseBody:
         assert "admin" in data["detail"].lower()
 
     @pytest.mark.asyncio
-    async def test_403_for_pm_endpoint_mentions_pm_role(
+    async def test_403_for_caretaker_endpoint_mentions_caretaker_role(
         self, make_auth_client, viewer_user, rbac_data
     ):
-        """403 from PMUser endpoint should mention pm role."""
+        """403 from CaretakerUser endpoint should mention caretaker role."""
         client = await make_auth_client(viewer_user)
         ticket_id = str(rbac_data["ticket"].id)
         response = await client.patch(
@@ -386,4 +386,4 @@ class TestForbiddenResponseBody:
         )
         assert response.status_code == 403
         data = response.json()
-        assert "pm" in data["detail"].lower()
+        assert "caretaker" in data["detail"].lower()

@@ -40,15 +40,35 @@ def _building_to_response(building: Building) -> BuildingResponse:
     return resp
 
 
-def get_risk_level(max_priority: int, ticket_count: int, has_ghost: bool) -> str:
-    """Calculate risk level based on priority, count, and ghost status."""
+RISK_LEVELS = ["low", "medium", "high", "critical"]
+
+
+def get_risk_level(
+    max_priority: int,
+    ticket_count: int,
+    has_ghost: bool,
+    all_inspected: bool = False,
+) -> str:
+    """Calculate risk level based on priority, count, and ghost status.
+
+    When all open tickets for a unit are inspected, reduce risk by one level.
+    """
     if max_priority >= 90 or (has_ghost and ticket_count >= 3):
-        return "critical"
+        level = "critical"
     elif max_priority >= 70 or (has_ghost and ticket_count >= 2):
-        return "high"
+        level = "high"
     elif max_priority >= 40 or ticket_count >= 2:
-        return "medium"
-    return "low"
+        level = "medium"
+    else:
+        level = "low"
+
+    # Reduce risk one level when all open tickets are inspected
+    if all_inspected and ticket_count > 0:
+        idx = RISK_LEVELS.index(level)
+        if idx > 0:
+            level = RISK_LEVELS[idx - 1]
+
+    return level
 
 
 def parse_unit_position(unit_id: str, floor_count: int, units_per_floor: int) -> tuple[int, int]:
@@ -252,6 +272,7 @@ async def get_building_heatmap(
     unit_data: dict[str, dict] = defaultdict(lambda: {
         "ticket_count": 0,
         "open_ticket_count": 0,
+        "inspected_count": 0,
         "max_priority": 0,
         "has_ghost": False,
         "categories": set(),
@@ -266,10 +287,14 @@ async def get_building_heatmap(
         unit_data[unit_key]["ticket_count"] += 1
         unit_data[unit_key]["categories"].add(ticket.category)
 
-        # Check if open
+        # Check if open (not resolved)
         if ticket.status not in (TicketStatus.RESOLVED,):
             total_open += 1
             unit_data[unit_key]["open_ticket_count"] += 1
+
+            # Track inspected separately
+            if ticket.status == TicketStatus.INSPECTED:
+                unit_data[unit_key]["inspected_count"] += 1
 
         # Update ghost status
         if ticket.is_ghost:
@@ -297,10 +322,16 @@ async def get_building_heatmap(
                 building.units_per_floor
             )
 
+        all_inspected = (
+            data["open_ticket_count"] > 0
+            and data["inspected_count"] == data["open_ticket_count"]
+        )
+
         risk_level = get_risk_level(
             data["max_priority"],
             data["open_ticket_count"],
             data["has_ghost"],
+            all_inspected=all_inspected,
         )
 
         units.append(UnitRiskData(
@@ -309,6 +340,7 @@ async def get_building_heatmap(
             position=position,
             ticket_count=data["ticket_count"],
             open_ticket_count=data["open_ticket_count"],
+            inspected_count=data["inspected_count"],
             max_priority=data["max_priority"],
             risk_level=risk_level,
             has_ghost=data["has_ghost"],
