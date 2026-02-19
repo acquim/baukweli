@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from src.api.v1.schemas.briefing import (
     BriefingResponse,
@@ -14,6 +14,7 @@ from src.api.v1.schemas.briefing import (
 from src.core.auth import CurrentUser, PMUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
+from src.models.inspection import Inspection
 from src.models.ticket import Ticket, TicketStatus
 from src.services.nlp.taxonomy import CATEGORY_PRIORITY, MaintenanceCategory
 
@@ -95,7 +96,8 @@ async def get_building_priorities(
     tickets = tickets_result.scalars().all()
 
     # Get tickets inspected today (completed today)
-    today_start = datetime.now(timezone.utc).replace(
+    # Use naive UTC to match the TIMESTAMP WITHOUT TIME ZONE columns
+    today_start = datetime.utcnow().replace(
         hour=0, minute=0, second=0, microsecond=0
     )
     inspected_query = (
@@ -171,6 +173,15 @@ async def get_building_priorities(
     priority_tickets.sort(key=lambda t: t.priority_score, reverse=True)
     top_priorities = priority_tickets[:limit]
 
+    # Count inspections completed by the current user today (across all buildings)
+    inspector_today_query = select(func.count(Inspection.id)).where(
+        Inspection.org_id == current_user.org_id,
+        Inspection.inspector_id == current_user.id,
+        Inspection.created_at >= today_start,
+    )
+    inspector_today_result = await session.execute(inspector_today_query)
+    inspector_completed_today = inspector_today_result.scalar() or 0
+
     return BriefingResponse(
         building_id=building.id,
         building_erp_id=building.erp_id,
@@ -181,6 +192,7 @@ async def get_building_priorities(
         ghost_count=ghost_count,
         human_flagged_count=human_flagged_count,
         generated_at=datetime.now(timezone.utc),
+        inspector_completed_today=inspector_completed_today,
     )
 
 

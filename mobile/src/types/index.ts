@@ -36,6 +36,8 @@ export interface Ticket {
 export interface TicketDetail extends Ticket {
   building_erp_id: string | null;
   building_address: string | null;
+  last_inspected_by: string | null;
+  last_inspected_at: string | null;
 }
 
 // Inspection types
@@ -55,6 +57,7 @@ export interface InspectionDetail extends Inspection {
   ticket_unit_id: string | null;
   building_id: string | null;
   building_address: string | null;
+  inspector_name: string | null;
 }
 
 // Priority/Briefing types
@@ -83,6 +86,7 @@ export interface Briefing {
   ghost_count: number;
   human_flagged_count: number;
   generated_at: string;
+  inspector_completed_today: number;
 }
 
 export interface NextPriorityResponse {

@@ -25,6 +25,42 @@ _DEV_USER_ID = uuid.UUID("00000000-0000-4000-a000-000000000002")
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
+async def _resolve_user_from_token_unverified(
+    token: str, session: AsyncSession
+) -> User | None:
+    """Decode a JWT without verification and look up the user by sub.
+
+    Used in dev mode (auth_enabled=False) so that real Auth0 sessions
+    resolve to their actual DB user and role instead of the hardcoded dev user.
+    Returns None if decoding fails or the user doesn't exist in the DB.
+    """
+    import json
+    import base64
+
+    try:
+        # Decode JWT payload without signature verification
+        parts = token.split(".")
+        if len(parts) < 2:
+            return None
+        # Add padding for base64url
+        payload_b64 = parts[1] + "=" * (4 - len(parts[1]) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(payload_b64))
+        sub = payload.get("sub")
+        if not sub:
+            return None
+    except Exception:
+        return None
+
+    from sqlalchemy.orm import selectinload
+
+    result = await session.execute(
+        select(User)
+        .options(selectinload(User.organization))
+        .where(User.auth0_sub == sub)
+    )
+    return result.scalar_one_or_none()
+
+
 async def _get_or_create_dev_user(session: AsyncSession) -> User:
     """Get or create the dev-mode user + org for local development."""
     # Ensure default org exists
@@ -91,7 +127,9 @@ async def resolve_role(
             except ValueError:
                 pass
         if direct_matches:
-            return min(direct_matches, key=lambda r: _ROLE_LEVEL.get(r, 99))
+            # Least-privilege: pick the most restrictive role when multiple match.
+            # Prevents accidental escalation when a user has multiple Auth0 roles.
+            return max(direct_matches, key=lambda r: _ROLE_LEVEL.get(r, 99))
 
         # Step 2: Check DB role_mappings for custom group→role mappings
         result = await session.execute(
@@ -102,7 +140,8 @@ async def resolve_role(
         )
         mappings = result.scalars().all()
         if mappings:
-            best = min(mappings, key=lambda m: _ROLE_LEVEL.get(m.role, 99))
+            # Least-privilege: pick the most restrictive mapped role
+            best = max(mappings, key=lambda m: _ROLE_LEVEL.get(m.role, 99))
             return best.role
 
     # Step 3: Fallback to direct role claim
@@ -132,6 +171,14 @@ async def get_current_user(
 
     # Dev mode bypass
     if not settings.auth_enabled:
+        # If a Bearer token is provided, try to resolve the real user from it
+        # so dev mode respects actual Auth0 identities and roles.
+        if credentials is not None:
+            user = await _resolve_user_from_token_unverified(
+                credentials.credentials, session
+            )
+            if user is not None:
+                return user
         return await _get_or_create_dev_user(session)
 
     # Auth required

@@ -18,7 +18,9 @@ from src.core.auth import CaretakerUser, CurrentUser
 from src.core.dependencies import DbSession
 from src.models.inspection import Inspection
 from src.models.ticket import Ticket, TicketStatus
+from src.models.user import User
 from src.services.file_upload import FileUploadHandler
+from src.services.ghost_detector.resolver import resolve_ghost_cluster_if_complete
 
 router = APIRouter(prefix="/inspections", tags=["inspections"])
 
@@ -90,8 +92,20 @@ async def create_inspection(
     # Update ticket status to INSPECTED
     ticket.status = TicketStatus.INSPECTED
 
+    # Resolve ghost cluster if all members are now inspected/resolved
+    if ticket.is_ghost:
+        await resolve_ghost_cluster_if_complete(session, ticket, current_user.org_id)
+
     await session.commit()
     await session.refresh(inspection)
+
+    # Generate audit vault fact sheet (fire-and-forget)
+    try:
+        from src.services.audit_vault.fact_sheet import generate_and_store_fact_sheet
+
+        await generate_and_store_fact_sheet(inspection, ticket, str(current_user.org_id))
+    except Exception:
+        pass  # Vault failure must not break inspection creation
 
     return InspectionUploadResponse(
         inspection=InspectionResponse.model_validate(inspection),
@@ -131,8 +145,20 @@ async def create_inspection_json(
     # Update ticket status
     ticket.status = TicketStatus.INSPECTED
 
+    # Resolve ghost cluster if all members are now inspected/resolved
+    if ticket.is_ghost:
+        await resolve_ghost_cluster_if_complete(session, ticket, current_user.org_id)
+
     await session.commit()
     await session.refresh(inspection)
+
+    # Generate audit vault fact sheet (fire-and-forget)
+    try:
+        from src.services.audit_vault.fact_sheet import generate_and_store_fact_sheet
+
+        await generate_and_store_fact_sheet(inspection, ticket, str(current_user.org_id))
+    except Exception:
+        pass  # Vault failure must not break inspection creation
 
     return InspectionResponse.model_validate(inspection)
 
@@ -250,6 +276,15 @@ async def get_inspection(
         response.building_id = inspection.ticket.building_id
         if inspection.ticket.building:
             response.building_address = inspection.ticket.building.address
+
+    # Resolve inspector name
+    if inspection.inspector_id:
+        user_result = await session.execute(
+            select(User).where(User.id == inspection.inspector_id)
+        )
+        user = user_result.scalar_one_or_none()
+        if user:
+            response.inspector_name = user.name or user.email
 
     return response
 

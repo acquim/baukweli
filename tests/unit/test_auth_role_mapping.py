@@ -286,8 +286,8 @@ async def test_groups_no_mapping_no_claim_defaults_viewer(async_session, default
 
 
 @pytest.mark.asyncio
-async def test_multiple_groups_highest_privilege_wins(async_session, default_org):
-    """Multiple groups → highest-privilege match (lowest _ROLE_LEVEL) wins."""
+async def test_multiple_groups_least_privilege_wins(async_session, default_org):
+    """Multiple groups → least-privilege match (highest _ROLE_LEVEL) wins."""
     from src.core.auth import get_current_user
 
     # Create two mappings: one for PM (level 1), one for CARETAKER (level 2)
@@ -317,8 +317,8 @@ async def test_multiple_groups_highest_privilege_wins(async_session, default_org
             session=async_session,
         )
 
-    # PM (level 1) beats CARETAKER (level 2)
-    assert user.role == UserRole.PM
+    # Least-privilege: CARETAKER (level 2) wins over PM (level 1)
+    assert user.role == UserRole.CARETAKER
 
 
 @pytest.mark.asyncio

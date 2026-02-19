@@ -37,6 +37,7 @@ class BriefingResponse(BaseModel):
     ghost_count: int
     human_flagged_count: int
     generated_at: datetime
+    inspector_completed_today: int = 0
 
 
 class NextPriorityResponse(BaseModel):

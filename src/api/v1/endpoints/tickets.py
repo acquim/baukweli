@@ -15,7 +15,10 @@ from src.api.v1.schemas.ticket import (
 from src.core.auth import CaretakerUser, CurrentUser
 from src.core.dependencies import DbSession
 from src.models.building import Building
+from src.models.inspection import Inspection
 from src.models.ticket import Ticket, TicketStatus
+from src.models.user import User
+from src.services.ghost_detector.resolver import resolve_ghost_cluster_if_complete
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -103,6 +106,26 @@ async def get_ticket(
         response.building_erp_id = ticket.building.erp_id
         response.building_address = ticket.building.address
 
+    # Resolve last inspection info for stale state detection
+    last_inspection_query = (
+        select(Inspection)
+        .where(Inspection.ticket_id == ticket_id)
+        .order_by(Inspection.created_at.desc())
+        .limit(1)
+    )
+    insp_result = await session.execute(last_inspection_query)
+    last_inspection = insp_result.scalar_one_or_none()
+
+    if last_inspection:
+        response.last_inspected_at = last_inspection.created_at
+        if last_inspection.inspector_id:
+            user_result = await session.execute(
+                select(User).where(User.id == last_inspection.inspector_id)
+            )
+            user = user_result.scalar_one_or_none()
+            if user:
+                response.last_inspected_by = user.name or user.email
+
     return response
 
 
@@ -175,6 +198,11 @@ async def update_ticket_status(
         raise HTTPException(status_code=404, detail="Ticket not found")
 
     ticket.status = TicketStatus(status.value)
+
+    # Resolve ghost cluster when status moves to INSPECTED or RESOLVED
+    if ticket.is_ghost and status.value in ("inspected", "resolved"):
+        await resolve_ghost_cluster_if_complete(session, ticket, current_user.org_id)
+
     await session.commit()
     await session.refresh(ticket)
 

@@ -39,6 +39,7 @@ class InspectionDetailResponse(InspectionResponse):
     ticket_unit_id: str | None = None
     building_id: UUID | None = None
     building_address: str | None = None
+    inspector_name: str | None = None
 
 
 class InspectionListResponse(BaseModel):

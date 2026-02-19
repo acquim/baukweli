@@ -42,6 +42,8 @@ class TicketDetailResponse(TicketResponse):
 
     building_erp_id: str | None = None
     building_address: str | None = None
+    last_inspected_by: str | None = None
+    last_inspected_at: datetime | None = None
 
 
 class TicketListResponse(BaseModel):
