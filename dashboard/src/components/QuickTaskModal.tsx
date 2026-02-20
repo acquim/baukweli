@@ -3,34 +3,80 @@ import { useQuery } from '@tanstack/react-query';
 import { X, Send, Zap, Minus } from 'lucide-react';
 import { api } from '@/lib/api';
 
+type AlertType = 'high_risk' | 'recurring' | 'no_inspection';
+
 interface QuickTaskModalProps {
   buildingId: string;
   buildingAddress: string;
+  alertType?: AlertType;
+  alertMessage?: string;
   onClose: () => void;
   onSent: () => void;
 }
 
-export function QuickTaskModal({ buildingId, buildingAddress, onClose, onSent }: QuickTaskModalProps) {
+function getTaskDefaults(alertType: AlertType | undefined, shortAddr: string, alertMessage?: string) {
+  switch (alertType) {
+    case 'high_risk': {
+      const scoreMatch = alertMessage?.match(/score\s+(\d+)/);
+      const score = scoreMatch ? scoreMatch[1] : 'elevated';
+      return {
+        title: `Risk assessment — ${shortAddr}`,
+        urgent: `Urgent: ${shortAddr} has a risk score of ${score}. Please conduct an immediate safety assessment, document any hazards, and report findings.`,
+        normal: `Reminder: ${shortAddr} has an elevated risk score. Please schedule a safety assessment at your earliest convenience.`,
+      };
+    }
+    case 'recurring': {
+      const countMatch = alertMessage?.match(/(\d+)\s+ghost/);
+      const count = countMatch ? countMatch[1] : 'multiple';
+      return {
+        title: `Recurring issue review — ${shortAddr}`,
+        urgent: `Urgent: There are ${count} recurring (ghost) tickets at ${shortAddr}, indicating unresolved maintenance issues. Please investigate the root cause, verify previous repairs, and document your findings.`,
+        normal: `Reminder: ${shortAddr} has ${count} recurring issues that need review. Please inspect and confirm whether previous repairs have resolved the problems.`,
+      };
+    }
+    case 'no_inspection': {
+      const daysMatch = alertMessage?.match(/(\d+)\s+days/);
+      if (daysMatch) {
+        const days = daysMatch[1];
+        return {
+          title: `Inspection overdue — ${shortAddr}`,
+          urgent: `Urgent: It has been ${days} days since the last inspection at ${shortAddr}. Please complete a follow-up walk-through and report any changes or new issues.`,
+          normal: `Reminder: ${shortAddr} is overdue for inspection (${days} days). Please schedule a walk-through at your earliest convenience.`,
+        };
+      }
+      return {
+        title: `Inspection required — ${shortAddr}`,
+        urgent: `Urgent: No inspections have been recorded at ${shortAddr}. Please complete a full property walk-through, document the condition of all common areas, and report any issues found.`,
+        normal: `Reminder: ${shortAddr} has no recorded inspections. Please schedule a full property walk-through.`,
+      };
+    }
+    default:
+      return {
+        title: `Safety walk — ${shortAddr}`,
+        urgent: `Urgent: Please complete the safety walk for ${shortAddr}.`,
+        normal: `Reminder: Please complete the safety walk for ${shortAddr}.`,
+      };
+  }
+}
+
+export function QuickTaskModal({ buildingId, buildingAddress, alertType, alertMessage, onClose, onSent }: QuickTaskModalProps) {
   const shortAddr = buildingAddress.split(',')[0];
+  const defaults = getTaskDefaults(alertType, shortAddr, alertMessage);
 
   const [assignedTo, setAssignedTo] = useState<string>('');
   const [priority, setPriority] = useState<'urgent' | 'normal'>('urgent');
-  const [message, setMessage] = useState(
-    `Urgent: Please complete the safety walk for ${shortAddr}.`
-  );
+  const [message, setMessage] = useState(defaults.urgent);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  const { data: caretakerData } = useQuery({
-    queryKey: ['caretakers'],
-    queryFn: () => api.getCaretakers(),
-  });
-
-  const { data: buildingCaretakers } = useQuery({
+  const { data: buildingCaretakers, isLoading: caretakersLoading } = useQuery({
     queryKey: ['buildingCaretakers', buildingId],
     queryFn: () => api.getBuildingCaretakers(buildingId),
   });
+
+  const assignedCaretakers = buildingCaretakers?.caretakers ?? [];
+  const hasCaretakers = assignedCaretakers.length > 0;
 
   // Auto-select the first assigned caretaker when data loads
   useEffect(() => {
@@ -44,9 +90,8 @@ export function QuickTaskModal({ buildingId, buildingAddress, onClose, onSent }:
 
   // Update message template when priority changes
   useEffect(() => {
-    const prefix = priority === 'urgent' ? 'Urgent' : 'Reminder';
-    setMessage(`${prefix}: Please complete the safety walk for ${shortAddr}.`);
-  }, [priority, shortAddr]);
+    setMessage(priority === 'urgent' ? defaults.urgent : defaults.normal);
+  }, [priority, defaults.urgent, defaults.normal]);
 
   const handleSend = async () => {
     setSending(true);
@@ -55,7 +100,7 @@ export function QuickTaskModal({ buildingId, buildingAddress, onClose, onSent }:
       await api.createDispatchTask({
         building_id: buildingId,
         assigned_to: assignedTo || null,
-        title: `Safety walk — ${shortAddr}`,
+        title: defaults.title,
         message,
         priority,
       });
@@ -95,7 +140,7 @@ export function QuickTaskModal({ buildingId, buildingAddress, onClose, onSent }:
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-lg font-semibold flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
             <Zap size={18} style={{ color: 'var(--warning)' }} />
-            Quick Task — {shortAddr}
+            {defaults.title}
           </h3>
           <button
             onClick={onClose}
@@ -122,26 +167,35 @@ export function QuickTaskModal({ buildingId, buildingAddress, onClose, onSent }:
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
                 Assign to
               </label>
-              <select
-                value={assignedTo}
-                onChange={(e) => setAssignedTo(e.target.value)}
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{
-                  backgroundColor: 'var(--bg-main)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <option value="">Unassigned</option>
-                {caretakerData?.caretakers.map((c) => {
-                  const isAssigned = buildingCaretakers?.caretakers.some(bc => bc.id === c.id);
-                  return (
+              {caretakersLoading ? (
+                <div className="rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--bg-main)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+                  Loading caretakers...
+                </div>
+              ) : !hasCaretakers ? (
+                <div
+                  className="rounded-lg px-3 py-2 text-xs"
+                  style={{ backgroundColor: 'rgba(255, 159, 67, 0.1)', color: 'var(--warning)' }}
+                >
+                  No caretakers assigned to this building. Please assign a caretaker first.
+                </div>
+              ) : (
+                <select
+                  value={assignedTo}
+                  onChange={(e) => setAssignedTo(e.target.value)}
+                  className="w-full rounded-lg border px-3 py-2 text-sm"
+                  style={{
+                    backgroundColor: 'var(--bg-main)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {assignedCaretakers.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}{isAssigned ? ' — assigned' : ''}
+                      {c.name}
                     </option>
-                  );
-                })}
-              </select>
+                  ))}
+                </select>
+              )}
             </div>
 
             {/* Priority toggle */}
@@ -208,11 +262,11 @@ export function QuickTaskModal({ buildingId, buildingAddress, onClose, onSent }:
             {/* Send button */}
             <button
               onClick={handleSend}
-              disabled={sending || !message.trim()}
+              disabled={sending || !message.trim() || !hasCaretakers}
               className="w-full rounded-lg px-4 py-2.5 text-sm font-medium cursor-pointer transition-all flex items-center justify-center gap-2"
               style={{
-                backgroundColor: sending || !message.trim() ? 'var(--border)' : 'var(--accent)',
-                color: sending || !message.trim() ? 'var(--text-muted)' : '#fff',
+                backgroundColor: sending || !message.trim() || !hasCaretakers ? 'var(--border)' : 'var(--accent)',
+                color: sending || !message.trim() || !hasCaretakers ? 'var(--text-muted)' : '#fff',
                 opacity: sending ? 0.7 : 1,
               }}
             >

@@ -17,10 +17,11 @@ import { apiClient } from '@/services/api/client';
 import { useAppStore } from '@/store';
 
 export default function InspectionSummaryScreen() {
-  const { inspectionId, ticketId, buildingId } = useLocalSearchParams<{
+  const { inspectionId, ticketId, buildingId, origin } = useLocalSearchParams<{
     inspectionId: string;
     ticketId: string;
     buildingId: string;
+    origin?: string;
   }>();
   const router = useRouter();
   const { isSyncing, pendingSyncCount, isOnline } = useAppStore();
@@ -39,9 +40,16 @@ export default function InspectionSummaryScreen() {
     enabled: !!buildingId,
   });
 
-  const handleBackToBriefing = useCallback(() => {
-    router.dismissAll();
-  }, [router]);
+  const backLabel = origin ? `Back to ${origin}` : 'Done';
+
+  const handleBack = useCallback(() => {
+    if (origin === 'Buildings') {
+      // Pop summary + ticket to return to building heatmap
+      router.dismiss(2);
+    } else {
+      router.dismissAll();
+    }
+  }, [router, origin]);
 
   const handleNextPriority = useCallback(() => {
     if (nextPriority?.ticket) {
@@ -149,9 +157,9 @@ export default function InspectionSummaryScreen() {
       <View style={styles.ctaContainer}>
         <TouchableOpacity
           style={styles.primaryButton}
-          onPress={handleBackToBriefing}
+          onPress={handleBack}
         >
-          <Text style={styles.primaryButtonText}>Back to Briefing</Text>
+          <Text style={styles.primaryButtonText}>{backLabel}</Text>
         </TouchableOpacity>
 
         {nextPriority?.ticket ? (

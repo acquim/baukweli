@@ -63,7 +63,7 @@ export default function BriefingScreen() {
   }, [setSelectedBuildingId]);
 
   const handleTicketPress = useCallback((ticketId: string) => {
-    router.push(`/ticket/${ticketId}`);
+    router.push({ pathname: `/ticket/${ticketId}`, params: { origin: 'Briefing' } });
   }, [router]);
 
   const handleViewHeatmap = useCallback(() => {

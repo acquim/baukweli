@@ -10,6 +10,7 @@ import {
   ScrollView,
   TouchableOpacity,
   Alert,
+  Platform,
   ActivityIndicator,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -22,7 +23,7 @@ import { getSurveyManifest } from '@/constants/surveyManifests';
 import type { SurveyManifest } from '@/types';
 
 export default function InspectionScreen() {
-  const { ticketId } = useLocalSearchParams<{ ticketId: string }>();
+  const { ticketId, origin } = useLocalSearchParams<{ ticketId: string; origin?: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { inspectorId, isOnline } = useAppStore();
@@ -30,6 +31,7 @@ export default function InspectionScreen() {
   const [surveyData, setSurveyData] = useState<Record<string, unknown>>({});
   const [photos, setPhotos] = useState<{ uri: string; filename: string; type: string }[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   // Fetch ticket to get category
   const { data: ticket, isLoading: loadingTicket } = useQuery({
@@ -69,8 +71,16 @@ export default function InspectionScreen() {
     }
   }, [surveyData]);
 
+  const showError = useCallback((title: string, msg: string) => {
+    setValidationError(msg);
+    if (Platform.OS !== 'web') {
+      Alert.alert(title, msg);
+    }
+  }, []);
+
   const handleSubmit = useCallback(async () => {
     if (!ticket) return;
+    setValidationError(null);
 
     // Validate required fields — only visible ones, and check photos state for photo fields
     if (manifest) {
@@ -84,7 +94,7 @@ export default function InspectionScreen() {
         });
 
       if (missingRequired.length > 0) {
-        Alert.alert(
+        showError(
           'Missing Required Fields',
           `Please fill in: ${missingRequired.map((f) => f.label).join(', ')}`
         );
@@ -117,6 +127,7 @@ export default function InspectionScreen() {
             inspectionId: result.id,
             ticketId: ticketId!,
             buildingId: ticket.building_id,
+            origin,
           },
         });
         return;
@@ -178,15 +189,17 @@ export default function InspectionScreen() {
           inspectionId,
           ticketId: ticketId!,
           buildingId: ticket.building_id,
+          origin,
         },
       });
     } catch (error) {
-      Alert.alert('Error', 'Failed to save inspection. Please try again.');
+      const msg = error instanceof Error ? error.message : 'Failed to save inspection. Please try again.';
+      showError('Error', msg);
       console.error('Inspection save error:', error);
     } finally {
       setIsSubmitting(false);
     }
-  }, [ticket, manifest, surveyData, photos, ticketId, inspectorId, isOnline, isFieldVisible, queryClient, router]);
+  }, [ticket, manifest, surveyData, photos, ticketId, inspectorId, isOnline, isFieldVisible, queryClient, router, showError]);
 
   if (loadingTicket) {
     return (
@@ -263,6 +276,15 @@ export default function InspectionScreen() {
 
       {/* Pinned Submit Button */}
       <View style={styles.bottomBar}>
+        {validationError && (
+          <TouchableOpacity
+            style={styles.errorBanner}
+            onPress={() => setValidationError(null)}
+          >
+            <Text style={styles.errorBannerText}>{validationError}</Text>
+            <Text style={styles.errorDismiss}>Dismiss</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           style={[styles.submitButton, isSubmitting && styles.submitButtonDisabled]}
           onPress={handleSubmit}
@@ -397,5 +419,28 @@ const styles = StyleSheet.create({
     color: '#1a1a2e',
     fontSize: 18,
     fontWeight: 'bold',
+  },
+  errorBanner: {
+    backgroundColor: 'rgba(255, 68, 68, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 68, 68, 0.3)',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  errorBannerText: {
+    color: '#ff4444',
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1,
+  },
+  errorDismiss: {
+    color: '#ff4444',
+    fontSize: 12,
+    marginLeft: 12,
+    opacity: 0.7,
   },
 });

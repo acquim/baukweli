@@ -307,6 +307,23 @@ async def create_dispatch_task(
             },
         )
 
+    # Broadcast via WebSocket to assigned user (if connected)
+    if task.assigned_to:
+        from src.services.ws_manager import ws_manager
+
+        await ws_manager.send_to_user(
+            task.assigned_to,
+            {
+                "type": "task_dispatched",
+                "payload": {
+                    "task_id": str(task.id),
+                    "building_id": str(task.building_id),
+                    "title": task.title,
+                    "priority": task.priority.value,
+                },
+            },
+        )
+
     return _task_to_response(task)
 
 
@@ -405,6 +422,18 @@ async def acknowledge_task(
     task.acknowledged_at = datetime.utcnow()
     await session.flush()
 
+    # Broadcast via WebSocket
+    if task.assigned_to:
+        from src.services.ws_manager import ws_manager
+
+        await ws_manager.send_to_user(
+            task.assigned_to,
+            {
+                "type": "task_updated",
+                "payload": {"task_id": str(task.id), "status": task.status.value},
+            },
+        )
+
     return _task_to_response(task)
 
 
@@ -441,5 +470,17 @@ async def update_task_status(
         task.completed_at = datetime.utcnow()
 
     await session.flush()
+
+    # Broadcast via WebSocket
+    if task.assigned_to:
+        from src.services.ws_manager import ws_manager
+
+        await ws_manager.send_to_user(
+            task.assigned_to,
+            {
+                "type": "task_updated",
+                "payload": {"task_id": str(task.id), "status": task.status.value},
+            },
+        )
 
     return _task_to_response(task)

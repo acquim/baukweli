@@ -19,7 +19,7 @@ import type { TicketDetail, Inspection } from '@/types';
 import { parseUTC } from '@/utils/date';
 
 export default function TicketDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, origin } = useLocalSearchParams<{ id: string; origin?: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -62,8 +62,8 @@ export default function TicketDetailScreen() {
   });
 
   const handleStartInspection = useCallback(() => {
-    router.push(`/inspection/${id}`);
-  }, [router, id]);
+    router.push({ pathname: `/inspection/${id}`, params: { origin } });
+  }, [router, id, origin]);
 
   const handleStatusChange = useCallback(
     (status: string) => {

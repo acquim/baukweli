@@ -38,7 +38,7 @@ export default function BuildingHeatmapScreen() {
           page_size: 1,
         });
         if (response.items.length > 0) {
-          router.push(`/ticket/${response.items[0].id}`);
+          router.push({ pathname: `/ticket/${response.items[0].id}`, params: { origin: 'Buildings' } });
         }
       } catch {
         // Silently fail - unit may have no tickets

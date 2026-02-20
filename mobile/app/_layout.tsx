@@ -18,6 +18,7 @@ import { Redirect } from 'expo-router';
 import { AvatarButton } from '@/components/profile/AvatarButton';
 import { StatusIndicators } from '@/components/profile/StatusIndicators';
 import { ProfileDrawer } from '@/components/profile/ProfileDrawer';
+import { webSocketManager } from '@/services/ws/WebSocketManager';
 
 // React Query client
 const queryClient = new QueryClient({
@@ -58,6 +59,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 function RootNavigator() {
   const [drawerVisible, setDrawerVisible] = useState(false);
   const openDrawer = useCallback(() => setDrawerVisible(true), []);
+  const { isAuthenticated, getAccessToken } = useAuth();
 
   // Initialize database on app start
   useEffect(() => {
@@ -116,6 +118,24 @@ function RootNavigator() {
       responseSub.remove();
     };
   }, []);
+
+  // Connect WebSocket when authenticated, disconnect on logout
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    webSocketManager.start(getAccessToken).catch(console.error);
+
+    const unsubscribe = webSocketManager.addEventListener((event) => {
+      if (event.type === 'task_dispatched' || event.type === 'task_updated') {
+        queryClient.invalidateQueries({ queryKey: ['dispatched-tasks'] });
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      webSocketManager.stop();
+    };
+  }, [isAuthenticated, getAccessToken]);
 
   const headerRight = () => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

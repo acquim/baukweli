@@ -124,7 +124,7 @@ export default function TasksScreen() {
     queryKey: ['dispatched-tasks', userId],
     queryFn: () => apiClient.getDispatchedTasks(userId ?? ''),
     enabled: !!userId,
-    refetchInterval: 15000, // poll every 15s
+    refetchInterval: 300000, // 5 min catch-up poll (real-time via WebSocket)
     refetchOnWindowFocus: true,
   });
 

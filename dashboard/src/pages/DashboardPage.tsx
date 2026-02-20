@@ -53,13 +53,13 @@ function CategoryTick({ x, y, payload }: { x: number; y: number; payload: { valu
 export function DashboardPage() {
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>(null);
   const [focusBuildingId, setFocusBuildingId] = useState<string | null>(null);
-  const [quickTaskBuilding, setQuickTaskBuilding] = useState<{ id: string; address: string } | null>(null);
+  const [quickTaskBuilding, setQuickTaskBuilding] = useState<{ id: string; address: string; alertType?: Alert['type']; alertMessage?: string } | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
   const handleAlertClick = useCallback((alert: Alert) => {
     // Always open the Quick Task modal for dispatch
-    setQuickTaskBuilding({ id: alert.buildingId, address: alert.buildingAddress });
+    setQuickTaskBuilding({ id: alert.buildingId, address: alert.buildingAddress, alertType: alert.type, alertMessage: alert.message });
 
     switch (alert.type) {
       case 'high_risk':
@@ -310,6 +310,8 @@ export function DashboardPage() {
         <QuickTaskModal
           buildingId={quickTaskBuilding.id}
           buildingAddress={quickTaskBuilding.address}
+          alertType={quickTaskBuilding.alertType}
+          alertMessage={quickTaskBuilding.alertMessage}
           onClose={() => setQuickTaskBuilding(null)}
           onSent={() => setQuickTaskBuilding(null)}
         />
