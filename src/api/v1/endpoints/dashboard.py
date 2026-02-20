@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.api.v1.schemas.dashboard import (
+    AuditLogEntry,
+    AuditLogResponse,
     CategoryBreakdown,
     DashboardMapResponse,
     DashboardSummaryResponse,
@@ -38,9 +40,11 @@ from src.api.v1.schemas.dashboard import (
 )
 from src.core.auth import AdminUser, CurrentUser, PMUser
 from src.core.database import get_async_session
+from src.models.audit_log import AuditLog
 from src.models.building import Building
 from src.models.inspection import Inspection
 from src.models.ticket import Ticket, TicketStatus
+from src.models.user import User
 from src.models.vendor import Vendor
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -616,6 +620,40 @@ def _check_tenant_statement(notes: str | None) -> bool:
     return bool(_TENANT_KEYWORDS.search(notes))
 
 
+async def _log_ticket_action(
+    session: AsyncSession,
+    ticket_id: UUID,
+    user_id: UUID,
+    action: str,
+    details: dict | None = None,
+) -> None:
+    """Record an audit log entry for chain of custody."""
+    entry = AuditLog(
+        ticket_id=ticket_id,
+        user_id=user_id,
+        action=action,
+        details=details,
+    )
+    session.add(entry)
+    await session.commit()
+
+
+def _derive_erp_source_name(category_raw: str | None) -> str | None:
+    """Derive ERP system name from the raw category string pattern."""
+    if not category_raw:
+        return None
+    raw = category_raw.lower()
+    if "gewerk:" in raw or "gewerk " in raw:
+        return "Haufe"
+    if ";" in category_raw and len(category_raw.split(";")) >= 3:
+        return "Immoware24"
+    if "aareon" in raw:
+        return "Aareon"
+    if "wodis" in raw:
+        return "Wodis"
+    return None
+
+
 async def _build_ticket_evidence(
     ticket: Ticket,
     session: AsyncSession,
@@ -678,6 +716,14 @@ async def _build_ticket_evidence(
                     if rt.inspections
                     else None
                 )
+                # Derive source type heuristically
+                if first_insp and _check_tenant_statement(first_insp.notes):
+                    src_type = "tenant_report"
+                elif first_insp:
+                    src_type = "caretaker_log"
+                else:
+                    src_type = "erp_import"
+                insp_photos = (first_insp.photo_urls or []) if first_insp else []
                 ghost_timeline.append(
                     GhostTimelineEntry(
                         ticket_id=rt.id,
@@ -690,6 +736,10 @@ async def _build_ticket_evidence(
                         inspection_notes=first_insp.notes if first_insp else None,
                         inspection_date=first_insp.created_at if first_insp else None,
                         nlp_keywords=_extract_nlp_keywords(rt.category, rt.description_clean),
+                        source_type=src_type,
+                        erp_source_name=_derive_erp_source_name(rt.category_raw) if src_type == "erp_import" else None,
+                        photo_urls=insp_photos,
+                        photo_count=len(insp_photos),
                     )
                 )
 
@@ -700,6 +750,13 @@ async def _build_ticket_evidence(
             if ticket.inspections
             else None
         )
+        if first_insp and _check_tenant_statement(first_insp.notes):
+            cur_src_type = "tenant_report"
+        elif first_insp:
+            cur_src_type = "caretaker_log"
+        else:
+            cur_src_type = "erp_import"
+        cur_insp_photos = (first_insp.photo_urls or []) if first_insp else []
         ghost_timeline.append(
             GhostTimelineEntry(
                 ticket_id=ticket.id,
@@ -712,8 +769,49 @@ async def _build_ticket_evidence(
                 inspection_notes=first_insp.notes if first_insp else None,
                 inspection_date=first_insp.created_at if first_insp else None,
                 nlp_keywords=_extract_nlp_keywords(ticket.category, ticket.description_clean),
+                source_type=cur_src_type,
+                erp_source_name=_derive_erp_source_name(ticket.category_raw) if cur_src_type == "erp_import" else None,
+                photo_urls=cur_insp_photos,
+                photo_count=len(cur_insp_photos),
             )
         )
+
+    # Compute gap days between consecutive ghost timeline entries
+    for i, entry in enumerate(ghost_timeline):
+        if i == 0:
+            entry.gap_days_from_previous = None
+        else:
+            prev = ghost_timeline[i - 1]
+            delta = entry.ticket_created_at - prev.ticket_created_at
+            entry.gap_days_from_previous = delta.days
+
+    # SLA computation
+    DEFAULT_SLA: dict[str, dict] = {
+        "LEGAL_MOLD": {"response_hours": 24, "resolution_days": 14},
+        "SAFETY_FIRE": {"response_hours": 4, "resolution_days": 7},
+        "MEP_ELECTRIC": {"response_hours": 24, "resolution_days": 14},
+        "default": {"response_hours": 72, "resolution_days": 30},
+    }
+    sla_response_deadline = None
+    sla_resolution_deadline = None
+    sla_status = None
+
+    if ticket.status.value != "resolved":
+        sla_cfg = DEFAULT_SLA.get(ticket.category, DEFAULT_SLA["default"])
+        created = ticket.ticket_created_at
+        sla_response_deadline = created + timedelta(hours=sla_cfg["response_hours"])
+        sla_resolution_deadline = created + timedelta(days=sla_cfg["resolution_days"])
+
+        now = created.tzinfo and datetime.now(created.tzinfo) or datetime.utcnow()
+        if now > sla_resolution_deadline:
+            sla_status = "breached"
+        else:
+            remaining = (sla_resolution_deadline - now).total_seconds()
+            total = (sla_resolution_deadline - created).total_seconds()
+            if total > 0 and remaining / total < 0.25:
+                sla_status = "at_risk"
+            else:
+                sla_status = "on_track"
 
     # Vendor info
     vendor_info = VendorInfo.model_validate(ticket.vendor) if ticket.vendor else None
@@ -732,10 +830,17 @@ async def _build_ticket_evidence(
         building_address=ticket.building.address,
         floor_count=ticket.building.floor_count,
         units_per_floor=ticket.building.units_per_floor,
+        building_latitude=ticket.building.latitude,
+        building_longitude=ticket.building.longitude,
+        risk_score=ticket.building.risk_score,
+        ghost_chain_length=len(ghost_timeline),
         inspections=inspection_list,
         ghost_timeline=ghost_timeline,
         evidence_readiness=evidence_readiness,
         vendor=vendor_info,
+        sla_response_deadline=sla_response_deadline,
+        sla_resolution_deadline=sla_resolution_deadline,
+        sla_status=sla_status,
     )
 
 
@@ -759,7 +864,41 @@ async def get_ticket_evidence(
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
 
+    # Log view action (fire-and-forget, don't block response)
+    try:
+        await _log_ticket_action(session, ticket_id, current_user.id, "viewed")
+    except Exception:
+        pass  # Non-critical — don't fail the read
+
     return await _build_ticket_evidence(ticket, session)
+
+
+@router.get("/tickets/{ticket_id}/audit-log", response_model=AuditLogResponse)
+async def get_ticket_audit_log(
+    ticket_id: UUID,
+    current_user: PMUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Get chain of custody audit log for a ticket. Requires MANAGER+ role."""
+    result = await session.execute(
+        select(AuditLog, User.email)
+        .join(User, AuditLog.user_id == User.id)
+        .where(AuditLog.ticket_id == ticket_id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(100)
+    )
+    rows = result.all()
+    entries = [
+        AuditLogEntry(
+            id=log.id,
+            action=log.action,
+            user_email=email,
+            details=log.details,
+            created_at=log.created_at,
+        )
+        for log, email in rows
+    ]
+    return AuditLogResponse(entries=entries)
 
 
 @router.post("/tickets/{ticket_id}/report")
@@ -768,7 +907,7 @@ async def generate_ticket_report(
     current_user: PMUser,
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Generate a PDF evidence report for a ticket."""
+    """Generate a branded Liability Shield evidence dossier PDF."""
     from fpdf import FPDF
 
     result = await session.execute(
@@ -786,56 +925,341 @@ async def generate_ticket_report(
 
     evidence = await _build_ticket_evidence(ticket, session)
 
-    pdf = FPDF()
+    # Log report generation
+    try:
+        await _log_ticket_action(session, ticket_id, current_user.id, "report_generated")
+    except Exception:
+        pass
+
+    now = datetime.utcnow()
+    doc_id = f"BKW-{str(ticket_id)[:8].upper()}-{now.strftime('%Y%m%d')}"
+
+    # Category formatting helper
+    def fmt_cat(c: str) -> str:
+        return c.replace("_", " ").title()
+
+    class LiabilityReportPDF(FPDF):
+        """Branded BAUKWELI Evidence Dossier."""
+
+        def header(self):
+            # Cyan accent line at top
+            self.set_draw_color(0, 242, 255)
+            self.set_line_width(0.8)
+            self.line(10, 10, 200, 10)
+            # Doc ID left
+            self.set_font("Courier", "", 7)
+            self.set_text_color(90, 122, 148)
+            self.set_xy(10, 12)
+            self.cell(0, 4, doc_id)
+            # Title right
+            self.set_font("Helvetica", "B", 7)
+            self.set_xy(10, 12)
+            self.cell(0, 4, "BAUKWELI EVIDENCE DOSSIER", align="R")
+            self.ln(10)
+
+        def footer(self):
+            self.set_y(-15)
+            self.set_font("Helvetica", "", 7)
+            self.set_text_color(90, 122, 148)
+            self.cell(0, 5, f"Page {self.page_no()}/{{nb}}", align="C")
+
+        def section_title(self, title: str):
+            self.set_font("Helvetica", "B", 13)
+            self.set_text_color(0, 242, 255)
+            self.cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
+            self.set_draw_color(26, 43, 60)
+            self.line(10, self.get_y(), 200, self.get_y())
+            self.ln(3)
+
+        def label_value(self, label: str, value: str):
+            self.set_font("Helvetica", "B", 9)
+            self.set_text_color(90, 122, 148)
+            self.cell(55, 6, label)
+            self.set_font("Courier", "", 9)
+            self.set_text_color(40, 40, 40)
+            self.cell(0, 6, value, new_x="LMARGIN", new_y="NEXT")
+
+        def check_mark(self, met: bool, label: str):
+            mark = "[Y]" if met else "[N]"
+            self.set_font("Courier", "B", 9)
+            if met:
+                self.set_text_color(0, 160, 66)
+            else:
+                self.set_text_color(200, 47, 38)
+            self.cell(8, 6, mark)
+            self.set_font("Helvetica", "", 9)
+            self.set_text_color(40, 40, 40)
+            self.cell(0, 6, label, new_x="LMARGIN", new_y="NEXT")
+
+    pdf = LiabilityReportPDF()
+    pdf.alias_nb_pages()
+    pdf.set_auto_page_break(auto=True, margin=20)
+
+    # ─── Page 1: Executive Summary ───
     pdf.add_page()
-    pdf.set_auto_page_break(auto=True, margin=15)
 
-    # Header
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 10, "Ticket Evidence Report", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 6, f"Ticket: {evidence.ticket_id}", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"Building: {evidence.building_address}", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"Category: {evidence.category} | Status: {evidence.status}", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"Description: {evidence.description}", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
+    pdf.set_font("Helvetica", "B", 22)
+    pdf.set_text_color(10, 16, 24)
+    pdf.cell(0, 12, "BAUKWELI LIABILITY SHIELD", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
 
-    # Evidence readiness
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, "Evidence Readiness", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", "", 10)
+    # Verification status
     r = evidence.evidence_readiness
-    pdf.cell(0, 6, f"Completion: {r.completion_pct}% ({r.level})", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"Inspection: {'Yes' if r.has_inspection else 'No'} | Moisture: {'Yes' if r.has_moisture_reading else 'No'} | Photos: {'Yes' if r.has_photos else 'No'} | Tenant Statement: {'Yes' if r.has_tenant_statement else 'No'}", new_x="LMARGIN", new_y="NEXT")
+    level_label = {"green": "VERIFIED", "yellow": "PARTIAL", "red": "INSUFFICIENT"}.get(r.level, r.level.upper())
+    level_color = {"green": (0, 160, 66), "yellow": (200, 136, 0), "red": (200, 47, 38)}.get(r.level, (90, 90, 90))
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_text_color(*level_color)
+    pdf.cell(0, 6, f"Evidence Status: {level_label}", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
 
-    # Inspections
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 8, f"Inspections ({len(evidence.inspections)})", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", "", 10)
-    for insp in evidence.inspections:
-        pdf.cell(0, 6, f"Date: {insp.created_at.strftime('%Y-%m-%d %H:%M')}", new_x="LMARGIN", new_y="NEXT")
-        if insp.notes:
-            pdf.multi_cell(0, 5, f"Notes: {insp.notes}")
-        if insp.metadata:
-            pdf.cell(0, 6, f"Metadata: {insp.metadata}", new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(2)
+    pdf.section_title("Asset Information")
+    pdf.label_value("Building:", evidence.building_address)
+    pdf.label_value("Unit:", evidence.unit_id or "Building-wide")
+    pdf.label_value("ERP ID:", evidence.building_erp_id)
+    pdf.label_value("Floors:", str(evidence.floor_count))
+    if evidence.building_latitude and evidence.building_longitude:
+        pdf.label_value("Coordinates:", f"{evidence.building_latitude:.6f}, {evidence.building_longitude:.6f}")
+    pdf.ln(3)
 
-    # Ghost timeline
+    pdf.section_title("Risk Executive Summary")
+    pdf.label_value("Primary Threat:", fmt_cat(evidence.category))
+    pdf.label_value("Risk Score:", f"{evidence.risk_score:.0f} / 100")
+    if evidence.ghost_chain_length > 0:
+        pdf.label_value("Ghost Status:", f"Recurring -- chain of {evidence.ghost_chain_length} occurrences")
+    else:
+        pdf.label_value("Ghost Status:", "No recurrence detected")
+    pdf.label_value("Mitigation State:", evidence.status.capitalize())
+    pdf.label_value("Description:", evidence.description[:120])
+    pdf.ln(3)
+
+    pdf.section_title("Evidence Readiness")
+    pdf.label_value("Completion:", f"{r.completion_pct:.0f}%")
+    pdf.check_mark(r.has_inspection, "Field Inspection")
+    pdf.check_mark(r.has_moisture_reading, "Moisture Reading")
+    pdf.check_mark(r.has_photos, "Photographic Evidence")
+    pdf.check_mark(r.has_tenant_statement, "Tenant Statement")
+
+    # ─── Page 2+: Evidence Vault ───
+    pdf.add_page()
+    pdf.section_title(f"Evidence Vault ({len(evidence.inspections)} inspections)")
+
+    if evidence.inspections:
+        # Table header
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.set_fill_color(245, 247, 250)
+        col_w = [35, 55, 50, 50]
+        headers = ["Date (UTC)", "Evidence Type", "Data / Reading", "Inspector"]
+        for i, h in enumerate(headers):
+            pdf.cell(col_w[i], 7, h, border=1, fill=True)
+        pdf.ln()
+
+        pdf.set_font("Courier", "", 8)
+        pdf.set_text_color(40, 40, 40)
+        for insp in evidence.inspections:
+            ts = insp.created_at.strftime("%Y-%m-%d %H:%M")
+            inspector = str(insp.inspector_id)[:8] if insp.inspector_id else "--"
+
+            # Photo row
+            if insp.photo_urls and len(insp.photo_urls) > 0:
+                pdf.cell(col_w[0], 6, ts, border=1)
+                pdf.cell(col_w[1], 6, "Photos", border=1)
+                pdf.cell(col_w[2], 6, f"{len(insp.photo_urls)} file(s)", border=1)
+                pdf.cell(col_w[3], 6, inspector, border=1)
+                pdf.ln()
+
+            # Metadata rows
+            if insp.metadata:
+                for key, val in insp.metadata.items():
+                    if key.startswith("_"):
+                        continue
+                    display_key = key.replace("_", " ").title()
+                    display_val = str(val)[:30] if val is not None else "--"
+                    pdf.cell(col_w[0], 6, ts, border=1)
+                    pdf.cell(col_w[1], 6, display_key[:25], border=1)
+                    pdf.cell(col_w[2], 6, display_val, border=1)
+                    pdf.cell(col_w[3], 6, inspector, border=1)
+                    pdf.ln()
+
+            # Notes row
+            if insp.notes:
+                pdf.cell(col_w[0], 6, ts, border=1)
+                pdf.cell(col_w[1], 6, "Inspector Note", border=1)
+                note_truncated = insp.notes[:45] + ("..." if len(insp.notes) > 45 else "")
+                pdf.cell(col_w[2], 6, note_truncated, border=1)
+                pdf.cell(col_w[3], 6, inspector, border=1)
+                pdf.ln()
+    else:
+        pdf.set_font("Helvetica", "I", 10)
+        pdf.set_text_color(130, 130, 130)
+        pdf.cell(0, 8, "No inspections recorded.", new_x="LMARGIN", new_y="NEXT")
+
+    # ─── Ghost Timeline ───
     if evidence.ghost_timeline:
-        pdf.set_font("Helvetica", "B", 12)
-        pdf.cell(0, 8, f"Ghost Timeline ({len(evidence.ghost_timeline)} entries)", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Helvetica", "", 10)
+        pdf.ln(6)
+        pdf.section_title(f"Ghost Timeline ({len(evidence.ghost_timeline)} entries)")
+
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.set_fill_color(245, 247, 250)
+        gt_col = [25, 60, 25, 20, 30, 25]
+        gt_headers = ["Date", "Description", "Category", "Status", "Vendor", "Gap (days)"]
+        for i, h in enumerate(gt_headers):
+            pdf.cell(gt_col[i], 7, h, border=1, fill=True)
+        pdf.ln()
+
+        pdf.set_font("Courier", "", 7)
+        pdf.set_text_color(40, 40, 40)
         for entry in evidence.ghost_timeline:
-            pdf.cell(0, 6, f"{entry.ticket_created_at.strftime('%Y-%m-%d')} | {entry.category} | {entry.status}", new_x="LMARGIN", new_y="NEXT")
-            pdf.cell(0, 6, f"  {entry.description}", new_x="LMARGIN", new_y="NEXT")
-            if entry.vendor_name:
-                pdf.cell(0, 6, f"  Vendor: {entry.vendor_name}", new_x="LMARGIN", new_y="NEXT")
-            pdf.ln(1)
+            gap_str = str(entry.gap_days_from_previous) if entry.gap_days_from_previous is not None else "--"
+            is_large_gap = entry.gap_days_from_previous is not None and entry.gap_days_from_previous > 14
+
+            if is_large_gap:
+                pdf.set_fill_color(255, 240, 220)
+            else:
+                pdf.set_fill_color(255, 255, 255)
+
+            pdf.cell(gt_col[0], 6, entry.ticket_created_at.strftime("%Y-%m-%d"), border=1, fill=is_large_gap)
+            desc_trunc = entry.description[:28] + ("..." if len(entry.description) > 28 else "")
+            pdf.cell(gt_col[1], 6, desc_trunc, border=1, fill=is_large_gap)
+            pdf.cell(gt_col[2], 6, fmt_cat(entry.category)[:12], border=1, fill=is_large_gap)
+            pdf.cell(gt_col[3], 6, entry.status[:10], border=1, fill=is_large_gap)
+            pdf.cell(gt_col[4], 6, (entry.vendor_name or "--")[:15], border=1, fill=is_large_gap)
+            pdf.cell(gt_col[5], 6, gap_str, border=1, fill=is_large_gap)
+            pdf.ln()
+
+    # ─── Structural Risk Analysis (Heatmap) ───
+    if evidence.building_id:
+        # Fetch heatmap data for the building
+        heatmap_tickets = await session.execute(
+            select(Ticket).where(
+                Ticket.building_id == evidence.building_id,
+                Ticket.org_id == current_user.org_id,
+            )
+        )
+        hm_tickets = heatmap_tickets.scalars().all()
+        if hm_tickets and evidence.floor_count > 0 and evidence.units_per_floor > 0:
+            # Build unit risk map
+            unit_grid: dict[str, dict] = {}
+            for t in hm_tickets:
+                uid = t.unit_id or "unassigned"
+                if uid not in unit_grid:
+                    unit_grid[uid] = {"open": 0, "total": 0, "ghost": False, "categories": set()}
+                unit_grid[uid]["total"] += 1
+                if t.status != TicketStatus.RESOLVED:
+                    unit_grid[uid]["open"] += 1
+                if t.is_ghost:
+                    unit_grid[uid]["ghost"] = True
+                unit_grid[uid]["categories"].add(t.category)
+
+            def _risk_level(info: dict) -> str:
+                if info["open"] >= 3 or info["ghost"]:
+                    return "critical"
+                if info["open"] == 2:
+                    return "high"
+                if info["open"] == 1:
+                    return "medium"
+                return "none" if info["total"] == 0 else "low"
+
+            RISK_PDF_COLORS = {
+                "critical": (255, 59, 48),
+                "high": (255, 171, 0),
+                "medium": (255, 214, 0),
+                "low": (0, 200, 83),
+                "none": (220, 220, 220),
+            }
+
+            pdf.add_page()
+            addr = evidence.building_address or "Building"
+            pdf.section_title(f"Structural Risk Analysis - {addr}")
+
+            cell_w = 22
+            cell_h = 14
+            label_w = 22
+            floors = evidence.floor_count
+            cols = evidence.units_per_floor
+
+            # Column headers (Riser A, B, C...)
+            pdf.set_font("Helvetica", "B", 7)
+            pdf.set_text_color(90, 122, 148)
+            pdf.cell(label_w, cell_h, "", border=0)
+            for ci in range(cols):
+                riser_label = f"Riser {chr(65 + ci)}"
+                pdf.cell(cell_w, cell_h, riser_label, border=0, align="C")
+            pdf.ln()
+
+            # Floor rows (top to bottom)
+            for fi in range(floors):
+                floor = floors - fi
+                pdf.set_font("Helvetica", "", 7)
+                pdf.set_text_color(90, 122, 148)
+                pdf.cell(label_w, cell_h, f"Floor {floor}", border=0, align="R")
+
+                for ci in range(cols):
+                    pos = ci + 1
+                    uid_key = f"{floor}-{pos}"
+                    info = unit_grid.get(uid_key, {"open": 0, "total": 0, "ghost": False, "categories": set()})
+                    level = _risk_level(info)
+                    r, g, b = RISK_PDF_COLORS.get(level, (220, 220, 220))
+                    pdf.set_fill_color(r, g, b)
+
+                    is_current = evidence.unit_id == uid_key
+                    if is_current:
+                        pdf.set_draw_color(0, 242, 255)
+                        pdf.set_line_width(0.6)
+                    else:
+                        pdf.set_draw_color(180, 180, 180)
+                        pdf.set_line_width(0.2)
+
+                    pdf.set_font("Helvetica", "B" if is_current else "", 8)
+                    pdf.set_text_color(40, 40, 40)
+                    count_text = str(info["open"]) if info["open"] > 0 else ""
+                    pdf.cell(cell_w, cell_h, count_text, border=1, fill=True, align="C")
+
+                pdf.ln()
+
+            # Legend
+            pdf.ln(4)
+            pdf.set_font("Helvetica", "", 7)
+            for level_name, (r, g, b) in RISK_PDF_COLORS.items():
+                if level_name == "none":
+                    continue
+                pdf.set_fill_color(r, g, b)
+                x_pos = pdf.get_x()
+                y_pos = pdf.get_y()
+                pdf.rect(x_pos, y_pos + 1, 4, 4, "F")
+                pdf.set_x(x_pos + 6)
+                pdf.set_text_color(60, 60, 60)
+                pdf.cell(20, 6, level_name.capitalize(), border=0)
+
+    # ─── Compliance Footer ───
+    pdf.add_page()
+    pdf.section_title("Compliance Statement")
+
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(60, 60, 60)
+    pdf.multi_cell(0, 5, (
+        "This document was generated from the BAUKWELI evidence management system. "
+        "All timestamps are UTC. Evidence was captured and stored in accordance with "
+        "digital evidence preservation standards. Data points are immutable and were "
+        "captured via logic-gated field protocols."
+    ))
+    pdf.ln(4)
+
+    pdf.label_value("Software Version:", "BAUKWELI v1.0")
+    pdf.label_value("Document ID:", doc_id)
+    pdf.label_value("Generated:", now.strftime("%Y-%m-%d %H:%M:%S UTC"))
+    pdf.label_value("Generated By:", current_user.email or str(current_user.id)[:8])
+    pdf.ln(8)
+
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(90, 122, 148)
+    pdf.cell(0, 6, "Authorized by: ________________________________    Date: ________________", new_x="LMARGIN", new_y="NEXT")
 
     pdf_bytes = pdf.output()
+    filename = f"bkw_{str(ticket_id)[:8]}_evidence_dossier.pdf"
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename=ticket_{ticket_id}_report.pdf"},
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )

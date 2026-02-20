@@ -124,6 +124,10 @@ class APIClient {
     return this.isOnline;
   }
 
+  getBaseURL(): string {
+    return this.client.defaults.baseURL || DEFAULT_API_URL;
+  }
+
   // Auth / Tenant Discovery (unauthenticated)
   async discover(email: string): Promise<DiscoverResponse> {
     const baseURL = this.client.defaults.baseURL || DEFAULT_API_URL;
@@ -260,6 +264,9 @@ class APIClient {
     inspector_id?: string;
     metadata?: Record<string, unknown>;
     notes?: string;
+    latitude?: number;
+    longitude?: number;
+    geotag_accuracy?: number;
   }): Promise<Inspection> {
     const response = await this.client.post('/inspections/json', data);
     return response.data;

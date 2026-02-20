@@ -1,21 +1,53 @@
-import { CheckCircle, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { CheckCircle, XCircle, Bell } from 'lucide-react';
 import type { EvidenceReadiness } from '@/types/api';
+import { QuickTaskModal } from '@/components/QuickTaskModal';
+import type { TicketContext } from '@/components/QuickTaskModal';
 
 interface EvidenceReadyMeterProps {
   readiness: EvidenceReadiness;
+  buildingId?: string;
+  buildingAddress?: string;
+  ticketContext?: TicketContext;
 }
 
+const SCROLL_TARGETS: Record<string, string | null> = {
+  'Inspection': null,
+  'Moisture Reading': '#sensor-logs',
+  'Photos': '#photo-carousel',
+  'Tenant Statement': '#decision-log',
+};
+
 function EvidenceBadge({ met, label }: { met: boolean; label: string }) {
+  const scrollTarget = !met ? SCROLL_TARGETS[label] : null;
+
+  const handleClick = () => {
+    if (!scrollTarget) return;
+    const el = document.querySelector(scrollTarget);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
     <div
-      className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm"
+      className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-all"
+      role={!met && scrollTarget ? 'button' : undefined}
+      tabIndex={!met && scrollTarget ? 0 : undefined}
+      onClick={!met && scrollTarget ? handleClick : undefined}
+      onKeyDown={!met && scrollTarget ? (e) => { if (e.key === 'Enter') handleClick(); } : undefined}
+      title={!met && scrollTarget ? 'Click to view section' : undefined}
       style={{
         backgroundColor: met ? 'rgba(0, 200, 83, 0.1)' : 'rgba(255, 59, 48, 0.1)',
         color: met ? 'var(--success)' : 'var(--danger)',
+        cursor: !met && scrollTarget ? 'pointer' : 'default',
       }}
     >
       {met ? <CheckCircle size={16} /> : <XCircle size={16} />}
-      <span>{label}</span>
+      <span className="flex-1">{label}</span>
+      {!met && scrollTarget && (
+        <span className="text-xs opacity-60">View</span>
+      )}
     </div>
   );
 }
@@ -26,13 +58,20 @@ const LEVEL_LABELS: Record<string, string> = {
   red: 'Insufficient',
 };
 
-export function EvidenceReadyMeter({ readiness }: EvidenceReadyMeterProps) {
+export function EvidenceReadyMeter({ readiness, buildingId, buildingAddress, ticketContext }: EvidenceReadyMeterProps) {
+  const [showTaskModal, setShowTaskModal] = useState(false);
   const { completion_pct, level } = readiness;
   const radius = 54;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (completion_pct / 100) * circumference;
   const color =
     level === 'green' ? 'var(--success)' : level === 'yellow' ? 'var(--warning)' : 'var(--danger)';
+
+  const missingItems: string[] = [];
+  if (!readiness.has_inspection) missingItems.push('inspection');
+  if (!readiness.has_moisture_reading) missingItems.push('moisture reading');
+  if (!readiness.has_photos) missingItems.push('photos');
+  if (!readiness.has_tenant_statement) missingItems.push('tenant statement');
 
   return (
     <div
@@ -76,6 +115,41 @@ export function EvidenceReadyMeter({ readiness }: EvidenceReadyMeterProps) {
         <EvidenceBadge met={readiness.has_photos} label="Photos" />
         <EvidenceBadge met={readiness.has_tenant_statement} label="Tenant Statement" />
       </div>
+
+      {level !== 'green' && buildingId && buildingAddress && (
+        <>
+          <button
+            onClick={() => setShowTaskModal(true)}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer transition-colors"
+            style={{
+              backgroundColor: 'rgba(255,171,0,0.15)',
+              color: 'var(--warning)',
+              border: 'none',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = 'rgba(255,171,0,0.25)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'rgba(255,171,0,0.15)';
+            }}
+          >
+            <Bell size={14} />
+            Send Reminder — Missing {missingItems.join(', ')}
+          </button>
+
+          {showTaskModal && (
+            <QuickTaskModal
+              buildingId={buildingId}
+              buildingAddress={buildingAddress}
+              alertType="no_inspection"
+              alertMessage={`Evidence gaps: missing ${missingItems.join(', ')}`}
+              ticketContext={ticketContext}
+              onClose={() => setShowTaskModal(false)}
+              onSent={() => setShowTaskModal(false)}
+            />
+          )}
+        </>
+      )}
     </div>
   );
 }

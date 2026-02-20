@@ -3,6 +3,7 @@
  */
 
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { getShieldConfig } from '@/constants/shieldConfig';
 import type { PriorityTicket } from '@/types';
 
 interface PriorityCardProps {
@@ -83,6 +84,14 @@ export function PriorityCard({ ticket, rank, onPress, isCompleted }: PriorityCar
         <Text style={[styles.description, isCompleted && styles.completedText]} numberOfLines={2}>
           {ticket.description_clean}
         </Text>
+
+        {!isCompleted && getShieldConfig(ticket.category).hardGate && (
+          <View style={styles.shieldGoal}>
+            <Text style={styles.shieldGoalText}>
+              {getShieldConfig(ticket.category).label} ({getShieldConfig(ticket.category).hint})
+            </Text>
+          </View>
+        )}
 
         <View style={styles.footer}>
           <View style={styles.indicators}>
@@ -232,6 +241,19 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     marginBottom: 10,
+  },
+  shieldGoal: {
+    backgroundColor: 'rgba(255, 59, 48, 0.1)',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    alignSelf: 'flex-start',
+    marginBottom: 8,
+  },
+  shieldGoalText: {
+    color: '#FF3B30',
+    fontSize: 10,
+    fontWeight: '600',
   },
   footer: {
     flexDirection: 'row',

@@ -13,6 +13,9 @@ class InspectionCreateRequest(BaseModel):
     inspector_id: UUID | None = None
     metadata_: dict = Field(default_factory=dict, alias="metadata")
     notes: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    geotag_accuracy: float | None = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -28,6 +31,9 @@ class InspectionResponse(BaseModel):
     metadata_: dict | None = Field(None, serialization_alias="metadata")
     photo_urls: list[str] | None
     notes: str | None
+    latitude: float | None = None
+    longitude: float | None = None
+    geotag_accuracy: float | None = None
     created_at: datetime
     updated_at: datetime
 

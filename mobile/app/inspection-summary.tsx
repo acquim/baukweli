@@ -1,5 +1,5 @@
 /**
- * Post-inspection summary screen — evidence receipt with sync status and next steps.
+ * Post-inspection receipt screen — "Truth Secured" experience with shield status.
  */
 
 import { useCallback } from 'react';
@@ -10,21 +10,45 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/services/api/client';
 import { useAppStore } from '@/store';
 
+function getShieldColor(pct: number): string {
+  if (pct >= 100) return '#00F2FF';
+  if (pct >= 75) return '#00C853';
+  if (pct >= 50) return '#FFAB00';
+  return '#FF3B30';
+}
+
+function getShieldLabel(pct: number): string {
+  if (pct >= 90) return 'Airtight';
+  if (pct >= 50) return 'Strong';
+  if (pct >= 25) return 'Partial';
+  return 'Incomplete';
+}
+
 export default function InspectionSummaryScreen() {
-  const { inspectionId, ticketId, buildingId, origin } = useLocalSearchParams<{
-    inspectionId: string;
-    ticketId: string;
-    buildingId: string;
-    origin?: string;
-  }>();
+  const { inspectionId, ticketId, buildingId, origin, shieldPercentage, gpsLat, gpsLng, gpsAccuracy } =
+    useLocalSearchParams<{
+      inspectionId: string;
+      ticketId: string;
+      buildingId: string;
+      origin?: string;
+      shieldPercentage?: string;
+      gpsLat?: string;
+      gpsLng?: string;
+      gpsAccuracy?: string;
+    }>();
   const router = useRouter();
   const { isSyncing, pendingSyncCount, isOnline } = useAppStore();
+
+  const shieldPct = shieldPercentage ? parseInt(shieldPercentage, 10) : 0;
+  const isAirtight = shieldPct >= 90;
+  const shieldColor = getShieldColor(shieldPct);
 
   // Fetch inspection details
   const { data: inspection, isLoading } = useQuery({
@@ -44,7 +68,6 @@ export default function InspectionSummaryScreen() {
 
   const handleBack = useCallback(() => {
     if (origin === 'Buildings') {
-      // Pop summary + ticket to return to building heatmap
       router.dismiss(2);
     } else {
       router.dismissAll();
@@ -56,6 +79,20 @@ export default function InspectionSummaryScreen() {
       router.replace(`/ticket/${nextPriority.ticket.id}`);
     }
   }, [router, nextPriority]);
+
+  const handleViewPdf = useCallback(() => {
+    // Derive dashboard URL from the API base URL (same host, port 5173)
+    const apiBase = apiClient.getBaseURL();
+    try {
+      const url = new URL(apiBase);
+      url.port = '5173';
+      url.pathname = `/ticket/${ticketId}`;
+      Linking.openURL(url.toString());
+    } catch {
+      // Fallback if URL parsing fails
+      Linking.openURL(`http://localhost:5173/ticket/${ticketId}`);
+    }
+  }, [ticketId]);
 
   if (isLoading) {
     return (
@@ -74,11 +111,20 @@ export default function InspectionSummaryScreen() {
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
       {/* Success Header */}
       <View style={styles.successHeader}>
-        <View style={styles.checkCircle}>
-          <Text style={styles.checkMark}>{'✓'}</Text>
+        <View
+          style={[
+            styles.checkCircle,
+            isAirtight && styles.checkCircleAirtight,
+          ]}
+        >
+          <Text style={styles.checkMark}>{isAirtight ? '\u2713' : '\u2713'}</Text>
         </View>
-        <Text style={styles.successTitle}>Inspection Complete</Text>
-        <Text style={styles.successSubtitle}>Evidence documented and saved</Text>
+        <Text style={styles.successTitle}>
+          {isAirtight ? 'Truth Secured' : 'Evidence Recorded'}
+        </Text>
+        <Text style={[styles.shieldSubtitle, { color: shieldColor }]}>
+          Shield Strength: {shieldPct}% — {getShieldLabel(shieldPct)}
+        </Text>
       </View>
 
       {/* Sync Status */}
@@ -145,6 +191,23 @@ export default function InspectionSummaryScreen() {
           <Text style={styles.evidenceValue}>{timestamp}</Text>
         </View>
 
+        {gpsLat && gpsLng && (
+          <View style={styles.evidenceRow}>
+            <Text style={styles.evidenceLabel}>GPS</Text>
+            <Text style={styles.evidenceValueMono}>
+              {parseFloat(gpsLat).toFixed(4)}, {parseFloat(gpsLng).toFixed(4)}
+              {gpsAccuracy ? ` (${Math.round(parseFloat(gpsAccuracy))}m)` : ''}
+            </Text>
+          </View>
+        )}
+
+        <View style={styles.evidenceRow}>
+          <Text style={styles.evidenceLabel}>Shield</Text>
+          <Text style={[styles.evidenceValue, { color: shieldColor }]}>
+            {shieldPct}% — {getShieldLabel(shieldPct)}
+          </Text>
+        </View>
+
         {inspection?.notes && (
           <View style={styles.notesSection}>
             <Text style={styles.evidenceLabel}>Notes</Text>
@@ -155,12 +218,15 @@ export default function InspectionSummaryScreen() {
 
       {/* CTAs */}
       <View style={styles.ctaContainer}>
-        <TouchableOpacity
-          style={styles.primaryButton}
-          onPress={handleBack}
-        >
+        <TouchableOpacity style={styles.primaryButton} onPress={handleBack}>
           <Text style={styles.primaryButtonText}>{backLabel}</Text>
         </TouchableOpacity>
+
+        {isOnline && (
+          <TouchableOpacity style={styles.pdfButton} onPress={handleViewPdf}>
+            <Text style={styles.pdfButtonText}>View Evidence PDF</Text>
+          </TouchableOpacity>
+        )}
 
         {nextPriority?.ticket ? (
           <TouchableOpacity
@@ -217,6 +283,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
   },
+  checkCircleAirtight: {
+    borderWidth: 3,
+    borderColor: '#00F2FF',
+    shadowColor: '#00F2FF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 12,
+    elevation: 8,
+  },
   checkMark: {
     fontSize: 40,
     color: '#0A1018',
@@ -228,9 +303,9 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 8,
   },
-  successSubtitle: {
-    color: '#5A7A94',
+  shieldSubtitle: {
     fontSize: 15,
+    fontWeight: '600',
   },
 
   // Sync status row
@@ -296,6 +371,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
   },
+  evidenceValueMono: {
+    color: '#E8EDF2',
+    fontSize: 13,
+    fontWeight: '500',
+    fontFamily: 'monospace',
+  },
   notesSection: {
     paddingTop: 12,
   },
@@ -320,9 +401,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primaryButtonText: {
-    color: '#E8EDF2',
+    color: '#111B26',
     fontSize: 17,
     fontWeight: 'bold',
+  },
+  pdfButton: {
+    backgroundColor: '#111B26',
+    padding: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#00C853',
+    minHeight: 56,
+    justifyContent: 'center',
+  },
+  pdfButtonText: {
+    color: '#00C853',
+    fontSize: 16,
+    fontWeight: '600',
   },
   secondaryButton: {
     backgroundColor: '#111B26',

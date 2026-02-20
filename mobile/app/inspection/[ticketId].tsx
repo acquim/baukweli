@@ -2,7 +2,7 @@
  * Inspection survey screen - logic-gated form based on ticket category
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -15,12 +15,16 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Location from 'expo-location';
 import { apiClient } from '@/services/api/client';
 import { database } from '@/services/database/schema';
 import { useAppStore } from '@/store';
 import { SurveyEngine } from '@/components/survey/SurveyEngine';
 import { getSurveyManifest } from '@/constants/surveyManifests';
-import type { SurveyManifest } from '@/types';
+import { GpsIndicator } from '@/components/inspection/GpsIndicator';
+import { ShieldStrengthMeter } from '@/components/inspection/ShieldStrengthMeter';
+import { computeShieldState } from '@/utils/inspection';
+import type { GpsStatus, SurveyManifest } from '@/types';
 
 export default function InspectionScreen() {
   const { ticketId, origin } = useLocalSearchParams<{ ticketId: string; origin?: string }>();
@@ -32,6 +36,36 @@ export default function InspectionScreen() {
   const [photos, setPhotos] = useState<{ uri: string; filename: string; type: string }[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<GpsStatus>('acquiring');
+  const [geoLocation, setGeoLocation] = useState<{
+    latitude: number;
+    longitude: number;
+    accuracy: number | null;
+  } | null>(null);
+
+  // Request location permission and capture GPS on mount
+  useEffect(() => {
+    (async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          setGpsStatus('unavailable');
+          return;
+        }
+        const loc = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+        setGeoLocation({
+          latitude: loc.coords.latitude,
+          longitude: loc.coords.longitude,
+          accuracy: loc.coords.accuracy,
+        });
+        setGpsStatus('locked');
+      } catch {
+        setGpsStatus('unavailable');
+      }
+    })();
+  }, []);
 
   // Fetch ticket to get category
   const { data: ticket, isLoading: loadingTicket } = useQuery({
@@ -44,6 +78,17 @@ export default function InspectionScreen() {
   const manifest: SurveyManifest | null = ticket
     ? getSurveyManifest(ticket.category)
     : null;
+
+  // Compute shield state reactively
+  const shieldState = useMemo(() => {
+    if (!ticket) return null;
+    return computeShieldState(
+      ticket.category,
+      surveyData,
+      photos.length,
+      { status: gpsStatus, accuracy: geoLocation?.accuracy ?? null }
+    );
+  }, [ticket, surveyData, photos.length, gpsStatus, geoLocation?.accuracy]);
 
   const handleDataChange = useCallback((fieldId: string, value: unknown) => {
     setSurveyData((prev) => ({ ...prev, [fieldId]: value }));
@@ -82,6 +127,15 @@ export default function InspectionScreen() {
     if (!ticket) return;
     setValidationError(null);
 
+    // Shield-based validation for hard-gated categories
+    if (shieldState && !shieldState.canSubmit) {
+      showError(
+        'Shield Incomplete',
+        `Complete all shield requirements: ${shieldState.missingItems.join(', ')}`
+      );
+      return;
+    }
+
     // Validate required fields — only visible ones, and check photos state for photo fields
     if (manifest) {
       const missingRequired = manifest.sections
@@ -112,6 +166,9 @@ export default function InspectionScreen() {
           inspector_id: inspectorId || undefined,
           metadata: surveyData,
           notes: (surveyData.notes as string) || undefined,
+          latitude: geoLocation?.latitude,
+          longitude: geoLocation?.longitude,
+          geotag_accuracy: geoLocation?.accuracy ?? undefined,
         });
 
         // Invalidate queries so related screens refresh
@@ -128,6 +185,10 @@ export default function InspectionScreen() {
             ticketId: ticketId!,
             buildingId: ticket.building_id,
             origin,
+            shieldPercentage: String(shieldState?.percentage ?? 0),
+            gpsLat: geoLocation?.latitude != null ? String(geoLocation.latitude) : undefined,
+            gpsLng: geoLocation?.longitude != null ? String(geoLocation.longitude) : undefined,
+            gpsAccuracy: geoLocation?.accuracy != null ? String(geoLocation.accuracy) : undefined,
           },
         });
         return;
@@ -171,6 +232,9 @@ export default function InspectionScreen() {
           metadata: surveyData,
           notes: (surveyData.notes as string) || null,
           photos: photos.map((p) => p.uri),
+          latitude: geoLocation?.latitude,
+          longitude: geoLocation?.longitude,
+          geotag_accuracy: geoLocation?.accuracy ?? undefined,
         },
       });
 
@@ -190,6 +254,10 @@ export default function InspectionScreen() {
           ticketId: ticketId!,
           buildingId: ticket.building_id,
           origin,
+          shieldPercentage: String(shieldState?.percentage ?? 0),
+          gpsLat: geoLocation?.latitude != null ? String(geoLocation.latitude) : undefined,
+          gpsLng: geoLocation?.longitude != null ? String(geoLocation.longitude) : undefined,
+          gpsAccuracy: geoLocation?.accuracy != null ? String(geoLocation.accuracy) : undefined,
         },
       });
     } catch (error) {
@@ -199,7 +267,7 @@ export default function InspectionScreen() {
     } finally {
       setIsSubmitting(false);
     }
-  }, [ticket, manifest, surveyData, photos, ticketId, inspectorId, isOnline, isFieldVisible, queryClient, router, showError]);
+  }, [ticket, manifest, surveyData, photos, ticketId, inspectorId, isOnline, isFieldVisible, queryClient, router, showError, geoLocation, shieldState]);
 
   if (loadingTicket) {
     return (
@@ -222,8 +290,11 @@ export default function InspectionScreen() {
       <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
         {/* Header */}
         <View style={styles.header}>
-          <View style={styles.categoryBadge}>
-            <Text style={styles.categoryText}>{ticket.category}</Text>
+          <View style={styles.headerBadges}>
+            <View style={styles.categoryBadge}>
+              <Text style={styles.categoryText}>{ticket.category}</Text>
+            </View>
+            <GpsIndicator status={gpsStatus} accuracy={geoLocation?.accuracy ?? null} />
           </View>
           <Text style={styles.ticketDescription} numberOfLines={2}>
             {ticket.description_clean}
@@ -274,8 +345,9 @@ export default function InspectionScreen() {
         )}
       </ScrollView>
 
-      {/* Pinned Submit Button */}
+      {/* Pinned Bottom Bar: Shield Meter + Submit */}
       <View style={styles.bottomBar}>
+        {shieldState && <ShieldStrengthMeter shieldState={shieldState} />}
         {validationError && (
           <TouchableOpacity
             style={styles.errorBanner}
@@ -286,14 +358,20 @@ export default function InspectionScreen() {
           </TouchableOpacity>
         )}
         <TouchableOpacity
-          style={[styles.submitButton, isSubmitting && styles.submitButtonDisabled]}
+          style={[
+            styles.submitButton,
+            isSubmitting && styles.submitButtonDisabled,
+            (shieldState && !shieldState.canSubmit) && styles.submitButtonIncomplete,
+          ]}
           onPress={handleSubmit}
           disabled={isSubmitting}
         >
           {isSubmitting ? (
             <ActivityIndicator color="#E8EDF2" />
+          ) : shieldState && !shieldState.canSubmit ? (
+            <Text style={styles.submitButtonText}>Complete Shield Requirements</Text>
           ) : (
-            <Text style={styles.submitButtonText}>✅ Complete Inspection</Text>
+            <Text style={styles.submitButtonText}>Complete Inspection</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -327,13 +405,17 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#1A2B3C',
   },
+  headerBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 12,
+  },
   categoryBadge: {
     backgroundColor: '#00F2FF',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 6,
-    alignSelf: 'flex-start',
-    marginBottom: 12,
   },
   categoryText: {
     color: '#E8EDF2',
@@ -414,6 +496,9 @@ const styles = StyleSheet.create({
   },
   submitButtonDisabled: {
     opacity: 0.6,
+  },
+  submitButtonIncomplete: {
+    backgroundColor: '#FFAB00',
   },
   submitButtonText: {
     color: '#111B26',

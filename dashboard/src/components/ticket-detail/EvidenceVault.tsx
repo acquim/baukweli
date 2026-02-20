@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Camera, Droplets, MessageSquare, X, Bell } from 'lucide-react';
+import { Camera, Droplets, MessageSquare, X, Bell, ShieldCheck, MapPin } from 'lucide-react';
+import { MapContainer, TileLayer, CircleMarker } from 'react-leaflet';
 import type { InspectionEvidence } from '@/types/api';
 import { parseUTC } from '@/lib/utils';
 import { QuickTaskModal } from '@/components/QuickTaskModal';
@@ -10,6 +11,102 @@ interface EvidenceVaultProps {
   buildingId: string;
   buildingAddress: string;
   ticketContext?: TicketContext;
+  buildingLatitude?: number | null;
+  buildingLongitude?: number | null;
+}
+
+function formatUTCTimestamp(iso: string): string {
+  const d = parseUTC(iso);
+  return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+}
+
+function LastVerifiedBadge({ inspections }: { inspections: InspectionEvidence[] }) {
+  if (inspections.length === 0) return null;
+  const latest = inspections.reduce((a, b) =>
+    parseUTC(a.created_at) > parseUTC(b.created_at) ? a : b
+  );
+
+  return (
+    <div
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium"
+      style={{ backgroundColor: 'rgba(0,200,83,0.15)', color: 'var(--success)' }}
+    >
+      <ShieldCheck size={12} />
+      <span>Last Verified:</span>
+      <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+        {formatUTCTimestamp(latest.created_at)}
+      </span>
+    </div>
+  );
+}
+
+function BuildingGeotagSnippet({
+  lat,
+  lng,
+  inspections,
+}: {
+  lat: number;
+  lng: number;
+  inspections: InspectionEvidence[];
+}) {
+  const geotaggedInspections = inspections.filter(
+    (insp) => insp.latitude != null && insp.longitude != null
+  );
+
+  return (
+    <div className="space-y-2">
+      <h4
+        className="text-sm font-medium flex items-center gap-2"
+        style={{ color: 'var(--text-secondary)' }}
+      >
+        <MapPin size={14} /> Evidence Location
+      </h4>
+      <div
+        className="rounded-lg border overflow-hidden"
+        style={{ borderColor: 'var(--border)', height: 200 }}
+      >
+        <MapContainer
+          center={[lat, lng]}
+          zoom={16}
+          scrollWheelZoom={false}
+          dragging={false}
+          zoomControl={false}
+          attributionControl={false}
+          style={{ height: '100%', width: '100%' }}
+        >
+          <TileLayer
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          {/* Building marker */}
+          <CircleMarker
+            center={[lat, lng]}
+            radius={8}
+            pathOptions={{ color: '#00F2FF', fillColor: '#00F2FF', fillOpacity: 0.6, weight: 2 }}
+          />
+          {/* Inspection geotag markers */}
+          {geotaggedInspections.map((insp) => (
+            <CircleMarker
+              key={insp.id}
+              center={[insp.latitude!, insp.longitude!]}
+              radius={5}
+              pathOptions={{ color: '#00C853', fillColor: '#00C853', fillOpacity: 0.8, weight: 2 }}
+            />
+          ))}
+        </MapContainer>
+      </div>
+      <div
+        className="text-xs px-1 space-y-0.5"
+        style={{ color: 'var(--text-muted)', fontFamily: "'JetBrains Mono', monospace" }}
+      >
+        <div>Building: {lat.toFixed(6)}, {lng.toFixed(6)}</div>
+        {geotaggedInspections.length > 0 && (
+          <div style={{ color: 'var(--success)' }}>
+            {geotaggedInspections.length} geotagged inspection{geotaggedInspections.length !== 1 ? 's' : ''}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function PhotoCarousel({
@@ -29,7 +126,7 @@ function PhotoCarousel({
   const allPhotos = inspections.flatMap((insp) =>
     (insp.photo_urls ?? []).map((url) => ({
       url,
-      date: parseUTC(insp.created_at).toLocaleDateString('de-DE'),
+      timestamp: formatUTCTimestamp(insp.created_at),
     }))
   );
 
@@ -97,9 +194,9 @@ function PhotoCarousel({
             />
             <div
               className="text-xs px-2 py-1"
-              style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-card)' }}
+              style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-card)', fontFamily: "'JetBrains Mono', monospace", fontSize: 10 }}
             >
-              {photo.date}
+              {photo.timestamp}
             </div>
           </button>
         ))}
@@ -130,7 +227,7 @@ function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] })
   const rows = inspections
     .filter((insp) => insp.metadata_)
     .map((insp) => ({
-      date: parseUTC(insp.created_at).toLocaleDateString('de-DE'),
+      timestamp: formatUTCTimestamp(insp.created_at),
       severity: (insp.metadata_?.severity as string) ?? '\u2014',
       moisture: (insp.metadata_?.moisture_level as string) ?? '\u2014',
       area: insp.metadata_?.area_sqm != null ? `${insp.metadata_.area_sqm} m\u00B2` : '\u2014',
@@ -154,10 +251,10 @@ function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] })
 
   return (
     <div className="rounded-lg border overflow-x-auto" style={{ borderColor: 'var(--border)' }}>
-      <table className="w-full text-sm min-w-[500px]">
+      <table className="w-full text-sm min-w-[600px]">
         <thead>
           <tr style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
-            {['Date', 'Severity', 'Moisture', 'Area', 'Type', 'Cost'].map((h) => (
+            {['Timestamp (UTC)', 'Severity', 'Moisture', 'Area', 'Type', 'Cost'].map((h) => (
               <th
                 key={h}
                 className="text-left px-3 py-2 font-medium"
@@ -171,8 +268,8 @@ function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] })
         <tbody>
           {rows.map((row, i) => (
             <tr key={i} className="border-t" style={{ borderColor: 'var(--border)' }}>
-              <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
-                {row.date}
+              <td className="px-3 py-2" style={{ color: 'var(--text-primary)', fontFamily: "'JetBrains Mono', monospace", fontSize: 11 }}>
+                {row.timestamp}
               </td>
               <td className="px-3 py-2">
                 <span
@@ -233,8 +330,8 @@ function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
     <div className="space-y-3">
       {tenantNotes.map((insp, i) => (
         <div key={i} className="px-4 py-3 rounded-lg" style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
-          <div className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
-            {parseUTC(insp.created_at).toLocaleDateString('de-DE')}
+          <div className="text-xs mb-1" style={{ color: 'var(--text-muted)', fontFamily: "'JetBrains Mono', monospace" }}>
+            {formatUTCTimestamp(insp.created_at)}
           </div>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
             {insp.notes}
@@ -245,7 +342,7 @@ function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
   );
 }
 
-export function EvidenceVault({ inspections, buildingId, buildingAddress, ticketContext }: EvidenceVaultProps) {
+export function EvidenceVault({ inspections, buildingId, buildingAddress, ticketContext, buildingLatitude, buildingLongitude }: EvidenceVaultProps) {
   return (
     <div
       className="rounded-xl border p-5 space-y-6"
@@ -255,11 +352,14 @@ export function EvidenceVault({ inspections, buildingId, buildingAddress, ticket
         animation: 'slideUp 0.3s ease-out both',
       }}
     >
-      <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
-        Evidence Vault
-      </h3>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
+          Evidence Vault
+        </h3>
+        <LastVerifiedBadge inspections={inspections} />
+      </div>
 
-      <div className="space-y-2">
+      <div id="photo-carousel" className="space-y-2">
         <h4
           className="text-sm font-medium flex items-center gap-2"
           style={{ color: 'var(--text-secondary)' }}
@@ -274,7 +374,7 @@ export function EvidenceVault({ inspections, buildingId, buildingAddress, ticket
         />
       </div>
 
-      <div className="space-y-2">
+      <div id="sensor-logs" className="space-y-2">
         <h4
           className="text-sm font-medium flex items-center gap-2"
           style={{ color: 'var(--text-secondary)' }}
@@ -284,7 +384,7 @@ export function EvidenceVault({ inspections, buildingId, buildingAddress, ticket
         <SensorLogsTable inspections={inspections} />
       </div>
 
-      <div className="space-y-2">
+      <div id="tenant-statements" className="space-y-2">
         <h4
           className="text-sm font-medium flex items-center gap-2"
           style={{ color: 'var(--text-secondary)' }}
@@ -293,6 +393,10 @@ export function EvidenceVault({ inspections, buildingId, buildingAddress, ticket
         </h4>
         <TenantSummary inspections={inspections} />
       </div>
+
+      {buildingLatitude != null && buildingLongitude != null && (
+        <BuildingGeotagSnippet lat={buildingLatitude} lng={buildingLongitude} inspections={inspections} />
+      )}
     </div>
   );
 }

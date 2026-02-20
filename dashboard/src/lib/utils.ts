@@ -31,6 +31,13 @@ export const STATUS_COLORS: Record<string, string> = {
 
 export const CATEGORY_COLORS = ['#00F2FF', '#FF3B30', '#FFAB00', '#00C853', '#8FA3B8', '#FF6B35', '#FFD600', '#5A7A94'];
 
+export const COMPLIANCE_TAGS: Record<string, { label: string; color: string; bg: string }> = {
+  LEGAL_MOLD: { label: 'Mietminderung Risk', color: 'var(--danger)', bg: 'rgba(255,59,48,0.15)' },
+  SAFETY_FIRE: { label: 'Safety Code Violation', color: '#FF6B35', bg: 'rgba(255,107,53,0.15)' },
+  MEP_ELECTRIC: { label: 'Safety Code Violation', color: '#FF6B35', bg: 'rgba(255,107,53,0.15)' },
+  STRUCTURAL: { label: 'Structural Integrity', color: 'var(--warning)', bg: 'rgba(255,171,0,0.15)' },
+};
+
 export function getVendorRiskLevel(ghostRate: number): { label: string; color: string; bgColor: string } {
   if (ghostRate > 50) return { label: 'High', color: '#FF3B30', bgColor: 'rgba(255,59,48,0.15)' };
   if (ghostRate > 20) return { label: 'Med', color: '#FFAB00', bgColor: 'rgba(255,171,0,0.15)' };

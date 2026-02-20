@@ -90,6 +90,8 @@ export const api = {
     if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
     return res.json();
   },
+  getTicketAuditLog: (ticketId: string) =>
+    fetchJSON<{ entries: Array<{ id: string; action: string; user_email: string; details: Record<string, unknown> | null; created_at: string }> }>(`${DASH}/tickets/${ticketId}/audit-log`),
   generateTicketReport: async (ticketId: string): Promise<Blob> => {
     const authHeaders = await getAuthHeaders();
     const res = await fetch(`${DASH}/tickets/${ticketId}/report`, {

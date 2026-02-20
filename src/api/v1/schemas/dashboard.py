@@ -169,6 +169,9 @@ class InspectionEvidence(BaseModel):
     metadata: dict[str, Any] | None = Field(default=None, alias="metadata_")
     photo_urls: list[str] | None
     notes: str | None
+    latitude: float | None = None
+    longitude: float | None = None
+    geotag_accuracy: float | None = None
     created_at: datetime
 
 
@@ -183,6 +186,11 @@ class GhostTimelineEntry(BaseModel):
     inspection_notes: str | None
     inspection_date: datetime | None
     nlp_keywords: list[str]
+    source_type: str = "erp_import"  # "erp_import" | "caretaker_log" | "tenant_report"
+    gap_days_from_previous: int | None = None
+    erp_source_name: str | None = None
+    photo_urls: list[str] = []
+    photo_count: int = 0
 
 
 class VendorInfo(BaseModel):
@@ -204,6 +212,18 @@ class EvidenceReadiness(BaseModel):
     level: str  # "green", "yellow", "red"
 
 
+class AuditLogEntry(BaseModel):
+    id: UUID
+    action: str
+    user_email: str
+    details: dict[str, Any] | None = None
+    created_at: datetime
+
+
+class AuditLogResponse(BaseModel):
+    entries: list[AuditLogEntry]
+
+
 class TicketEvidenceResponse(BaseModel):
     ticket_id: UUID
     description: str
@@ -218,7 +238,14 @@ class TicketEvidenceResponse(BaseModel):
     building_address: str
     floor_count: int
     units_per_floor: int
+    building_latitude: float | None = None
+    building_longitude: float | None = None
+    risk_score: float = 0.0
+    ghost_chain_length: int = 0
     inspections: list[InspectionEvidence]
     ghost_timeline: list[GhostTimelineEntry]
     evidence_readiness: EvidenceReadiness
     vendor: VendorInfo | None
+    sla_response_deadline: datetime | None = None
+    sla_resolution_deadline: datetime | None = None
+    sla_status: str | None = None  # "on_track", "at_risk", "breached"

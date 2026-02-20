@@ -15,6 +15,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/services/api/client';
 import { PreviousInspections } from '@/components/ticket/PreviousInspections';
+import { getShieldConfig } from '@/constants/shieldConfig';
 import type { TicketDetail, Inspection } from '@/types';
 import { parseUTC } from '@/utils/date';
 
@@ -119,9 +120,27 @@ export default function TicketDetailScreen() {
         </View>
 
         {ticket.is_ghost && (
-          <View style={styles.ghostBanner}>
-            <Text style={styles.ghostText}>👻 Recurring Issue</Text>
-          </View>
+          ticket.category === 'LEGAL_MOLD' || ticket.category === 'SAFETY_FIRE' ? (
+            <View style={styles.highLiabilityBanner}>
+              <Text style={styles.highLiabilityTitle}>
+                {ticket.category === 'LEGAL_MOLD' ? 'Recurring Mold Issue' : 'Recurring Safety Issue'}
+              </Text>
+              <Text style={styles.highLiabilitySubtext}>
+                {ticket.ghost_related_ids?.length ?? 0} previous occurrence(s). Shield requirements elevated.
+              </Text>
+              <Text style={styles.guidanceText}>
+                {ticket.category === 'LEGAL_MOLD'
+                  ? 'Check baseboards specifically. Document all moisture sources and ventilation.'
+                  : 'Verify safety equipment status. Document all exit routes and hazards.'}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.ghostBanner}>
+              <Text style={styles.ghostText}>
+                Recurring Issue ({ticket.ghost_related_ids?.length ?? 0} previous)
+              </Text>
+            </View>
+          )
         )}
 
         {ticket.is_ghost && ticket.ghost_related_ids && ticket.ghost_related_ids.length > 0 && (
@@ -130,7 +149,7 @@ export default function TicketDetailScreen() {
 
         {ticket.human_flagged && (
           <View style={styles.flaggedBanner}>
-            <Text style={styles.flaggedText}>🚩 Human Flagged</Text>
+            <Text style={styles.flaggedText}>Flagged for Review</Text>
           </View>
         )}
       </View>
@@ -181,12 +200,21 @@ export default function TicketDetailScreen() {
         <Text style={styles.sectionTitle}>Actions</Text>
         <View style={styles.actionsRow}>
           {ticket.status !== 'inspected' && ticket.status !== 'resolved' && (
-            <TouchableOpacity
-              style={[styles.actionButton, styles.primaryAction]}
-              onPress={handleStartInspection}
-            >
-              <Text style={styles.actionButtonText}>📸 Start Inspection</Text>
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity
+                style={[styles.actionButton, styles.primaryAction]}
+                onPress={handleStartInspection}
+              >
+                <Text style={styles.actionButtonText}>Start Inspection</Text>
+              </TouchableOpacity>
+              {getShieldConfig(ticket.category).hardGate && (
+                <View style={styles.shieldHint}>
+                  <Text style={styles.shieldHintText}>
+                    {getShieldConfig(ticket.category).label}: {getShieldConfig(ticket.category).hint}
+                  </Text>
+                </View>
+              )}
+            </>
           )}
         </View>
 
@@ -301,6 +329,31 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: 'bold',
   },
+  highLiabilityBanner: {
+    backgroundColor: 'rgba(255, 59, 48, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 59, 48, 0.25)',
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 12,
+  },
+  highLiabilityTitle: {
+    color: '#FF3B30',
+    fontSize: 15,
+    fontWeight: 'bold',
+    marginBottom: 4,
+  },
+  highLiabilitySubtext: {
+    color: '#FF3B30',
+    fontSize: 13,
+    opacity: 0.85,
+    marginBottom: 6,
+  },
+  guidanceText: {
+    color: '#FFAB00',
+    fontSize: 12,
+    fontStyle: 'italic',
+  },
   ghostBanner: {
     backgroundColor: 'rgba(255, 171, 0, 0.1)',
     padding: 8,
@@ -322,6 +375,18 @@ const styles = StyleSheet.create({
     color: '#FF3B30',
     fontSize: 14,
     fontWeight: '600',
+  },
+  shieldHint: {
+    backgroundColor: 'rgba(255, 59, 48, 0.08)',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginTop: 8,
+  },
+  shieldHintText: {
+    color: '#FF3B30',
+    fontSize: 12,
+    fontWeight: '500',
   },
   section: {
     padding: 16,

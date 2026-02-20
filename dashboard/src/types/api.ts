@@ -131,6 +131,9 @@ export interface InspectionEvidence {
   metadata_: Record<string, unknown> | null;
   photo_urls: string[] | null;
   notes: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  geotag_accuracy: number | null;
   created_at: string;
 }
 
@@ -145,6 +148,11 @@ export interface GhostTimelineEntry {
   inspection_notes: string | null;
   inspection_date: string | null;
   nlp_keywords: string[];
+  source_type: 'erp_import' | 'caretaker_log' | 'tenant_report';
+  gap_days_from_previous: number | null;
+  erp_source_name: string | null;
+  photo_urls: string[];
+  photo_count: number;
 }
 
 export interface VendorInfo {
@@ -178,10 +186,17 @@ export interface TicketEvidenceResponse {
   building_address: string;
   floor_count: number;
   units_per_floor: number;
+  building_latitude: number | null;
+  building_longitude: number | null;
+  risk_score: number;
+  ghost_chain_length: number;
   inspections: InspectionEvidence[];
   ghost_timeline: GhostTimelineEntry[];
   evidence_readiness: EvidenceReadiness;
   vendor: VendorInfo | null;
+  sla_response_deadline: string | null;
+  sla_resolution_deadline: string | null;
+  sla_status: 'on_track' | 'at_risk' | 'breached' | null;
 }
 
 export interface UnitRiskData {

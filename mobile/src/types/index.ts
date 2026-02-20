@@ -205,6 +205,34 @@ export interface DispatchTaskListResponse {
   tasks: DispatchTask[];
 }
 
+// Shield types
+export type ShieldLevel = 'none' | 'partial' | 'strong' | 'airtight';
+export type GpsStatus = 'acquiring' | 'locked' | 'unavailable';
+
+export interface ShieldRequirement {
+  id: string;
+  label: string;
+  met: boolean;
+}
+
+export interface ShieldState {
+  percentage: number;
+  level: ShieldLevel;
+  requirements: ShieldRequirement[];
+  missingItems: string[];
+  canSubmit: boolean;
+}
+
+export interface ShieldCategoryConfig {
+  minPhotos: number;
+  requiresMoisture: boolean;
+  requiresGps: boolean;
+  gpsMaxAccuracy: number;
+  hardGate: boolean;
+  label: string;
+  hint: string;
+}
+
 // Sync types
 export type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed';
 

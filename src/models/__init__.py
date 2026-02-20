@@ -1,5 +1,6 @@
 """ORM models."""
 
+from src.models.audit_log import AuditLog
 from src.models.building import Building
 from src.models.building_assignment import BuildingAssignment
 from src.models.custom_column_mapping import CustomColumnMapping
@@ -15,6 +16,7 @@ from src.models.user import User, UserRole
 from src.models.vendor import Vendor
 
 __all__ = [
+    "AuditLog",
     "Building",
     "BuildingAssignment",
     "CustomColumnMapping",

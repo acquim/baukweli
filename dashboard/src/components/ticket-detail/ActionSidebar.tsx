@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Wrench, FileText, Mail, Loader2 } from 'lucide-react';
+import { Wrench, ShieldCheck, Mail, Loader2 } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { VendorInfo, EvidenceReadiness } from '@/types/api';
@@ -30,7 +30,7 @@ export function ActionSidebar({ ticketId, status, vendor, category, evidenceRead
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ticket_${ticketId}_report.pdf`;
+      a.download = `bkw_${ticketId.slice(0, 8)}_evidence_dossier.pdf`;
       a.click();
       URL.revokeObjectURL(url);
     } finally {
@@ -71,20 +71,32 @@ export function ActionSidebar({ ticketId, status, vendor, category, evidenceRead
         <p className="text-xs" style={{ color: 'var(--success)' }}>Status updated to assigned</p>
       )}
 
-      {/* Generate Legal Report */}
+      {/* Generate Truth PDF */}
       <button
         onClick={handleGenerateReport}
         disabled={reportLoading || !canGenerateReport}
         className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         style={{
-          backgroundColor: canGenerateReport ? 'rgba(255, 171, 0, 0.15)' : 'rgba(255, 171, 0, 0.05)',
-          color: 'var(--warning)',
+          backgroundColor: canGenerateReport ? 'rgba(0, 242, 255, 0.2)' : 'rgba(255, 171, 0, 0.05)',
+          color: canGenerateReport ? 'var(--accent)' : 'var(--warning)',
+          boxShadow: canGenerateReport ? '0 0 12px rgba(0, 242, 255, 0.3)' : 'none',
+          animation: canGenerateReport ? 'pdfGlow 2s ease-in-out infinite' : 'none',
         }}
       >
-        {reportLoading ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
-        Generate Legal Report
+        {reportLoading ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />}
+        Generate Truth PDF
       </button>
-      {!canGenerateReport && (
+      <style>{`
+        @keyframes pdfGlow {
+          0%, 100% { box-shadow: 0 0 12px rgba(0, 242, 255, 0.3); }
+          50% { box-shadow: 0 0 20px rgba(0, 242, 255, 0.5), 0 0 4px rgba(0, 242, 255, 0.2); }
+        }
+      `}</style>
+      {canGenerateReport ? (
+        <p className="text-xs px-1" style={{ color: 'var(--text-muted)' }}>
+          Exports evidence dossier with timestamps, photos, and ghost timeline
+        </p>
+      ) : (
         <p className="text-xs px-1" style={{ color: 'var(--text-muted)' }}>
           Evidence readiness must be &ge;80% to generate report
         </p>

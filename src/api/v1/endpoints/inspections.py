@@ -33,6 +33,9 @@ async def create_inspection(
     inspector_id: UUID | None = Form(None, description="Inspector UUID"),
     metadata: str = Form("{}", description="JSON metadata for the inspection"),
     notes: str | None = Form(None, description="Inspector notes"),
+    latitude: float | None = Form(None, description="GPS latitude"),
+    longitude: float | None = Form(None, description="GPS longitude"),
+    geotag_accuracy: float | None = Form(None, description="GPS accuracy in meters"),
     photos: list[UploadFile] = File(default=[], description="Inspection photos"),
 ) -> InspectionUploadResponse:
     """
@@ -62,6 +65,9 @@ async def create_inspection(
         inspector_id=inspector_id,
         metadata_=metadata_dict,
         notes=notes,
+        latitude=latitude,
+        longitude=longitude,
+        geotag_accuracy=geotag_accuracy,
         org_id=current_user.org_id,
     )
     session.add(inspection)
@@ -138,6 +144,9 @@ async def create_inspection_json(
         inspector_id=request.inspector_id,
         metadata_=request.metadata_,
         notes=request.notes,
+        latitude=request.latitude,
+        longitude=request.longitude,
+        geotag_accuracy=request.geotag_accuracy,
         org_id=current_user.org_id,
     )
     session.add(inspection)

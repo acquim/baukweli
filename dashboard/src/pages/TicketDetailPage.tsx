@@ -1,13 +1,119 @@
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, Clock } from 'lucide-react';
 import { api } from '@/lib/api';
-import { formatCategory } from '@/lib/utils';
+import { formatCategory, formatTimeAgo, parseUTC, COMPLIANCE_TAGS, STATUS_COLORS } from '@/lib/utils';
 import { EvidenceVault } from '@/components/ticket-detail/EvidenceVault';
 import { GhostTimeline } from '@/components/ticket-detail/GhostTimeline';
 import { EvidenceReadyMeter } from '@/components/ticket-detail/EvidenceReadyMeter';
 import { ActionSidebar } from '@/components/ticket-detail/ActionSidebar';
 import { HeatmapCorrelation } from '@/components/ticket-detail/HeatmapCorrelation';
+import { RiskScoreMeter } from '@/components/ticket-detail/RiskScoreMeter';
+import { DecisionLog } from '@/components/ticket-detail/DecisionLog';
+import { ChainOfCustody } from '@/components/ticket-detail/ChainOfCustody';
+
+const STATUS_STEPS = ['detected', 'assigned', 'inspected', 'resolved'] as const;
+
+function SlaCountdown({
+  slaStatus,
+  slaResolutionDeadline,
+}: {
+  slaStatus: 'on_track' | 'at_risk' | 'breached';
+  slaResolutionDeadline: string;
+}) {
+  const deadline = parseUTC(slaResolutionDeadline);
+  const now = new Date();
+  const diffMs = deadline.getTime() - now.getTime();
+
+  const SLA_STYLES = {
+    on_track: { color: 'var(--accent)', bg: 'rgba(0,242,255,0.1)' },
+    at_risk: { color: 'var(--warning)', bg: 'rgba(255,171,0,0.1)' },
+    breached: { color: 'var(--danger)', bg: 'rgba(255,59,48,0.1)' },
+  };
+
+  const style = SLA_STYLES[slaStatus];
+
+  let text: string;
+  if (slaStatus === 'breached') {
+    const daysAgo = Math.ceil(Math.abs(diffMs) / (1000 * 60 * 60 * 24));
+    text = `SLA breached ${daysAgo} day${daysAgo !== 1 ? 's' : ''} ago`;
+  } else {
+    const totalHours = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60)));
+    const days = Math.floor(totalHours / 24);
+    const hours = totalHours % 24;
+    text = days > 0
+      ? `${days} day${days !== 1 ? 's' : ''}, ${hours}h remaining`
+      : `${hours} hour${hours !== 1 ? 's' : ''} remaining`;
+  }
+
+  return (
+    <div
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium mt-2"
+      style={{
+        backgroundColor: style.bg,
+        color: style.color,
+        animation: slaStatus === 'at_risk' ? 'pulse 2s infinite' : 'none',
+      }}
+    >
+      <Clock size={12} />
+      {text}
+    </div>
+  );
+}
+
+function StatusProgression({ currentStatus, createdAt }: { currentStatus: string; createdAt: string }) {
+  const currentIdx = STATUS_STEPS.indexOf(currentStatus as typeof STATUS_STEPS[number]);
+
+  return (
+    <div className="mt-4">
+      <div className="flex items-center gap-1">
+        {STATUS_STEPS.map((step, i) => {
+          const isCompleted = i <= currentIdx;
+          const isCurrent = i === currentIdx;
+          const color = isCompleted ? (STATUS_COLORS[step] ?? 'var(--accent)') : 'var(--border)';
+
+          return (
+            <div key={step} className="flex items-center gap-1" style={{ flex: i < STATUS_STEPS.length - 1 ? 1 : 'none' }}>
+              {/* Dot */}
+              <div
+                className="flex-shrink-0 w-3 h-3 rounded-full"
+                style={{
+                  backgroundColor: color,
+                  boxShadow: isCurrent ? `0 0 0 3px ${color}33` : 'none',
+                  animation: isCurrent ? 'pulse 2s infinite' : 'none',
+                }}
+              />
+              {/* Connector line */}
+              {i < STATUS_STEPS.length - 1 && (
+                <div
+                  className="flex-1 h-0.5 min-w-4"
+                  style={{ backgroundColor: i < currentIdx ? (STATUS_COLORS[STATUS_STEPS[i + 1]] ?? 'var(--accent)') : 'var(--border)' }}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex justify-between mt-1.5">
+        {STATUS_STEPS.map((step, i) => {
+          const isCompleted = i <= currentIdx;
+          return (
+            <span
+              key={step}
+              className="text-xs capitalize"
+              style={{ color: isCompleted ? 'var(--text-secondary)' : 'var(--text-muted)', fontSize: 10 }}
+            >
+              {step}
+            </span>
+          );
+        })}
+      </div>
+      <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
+        Created {formatTimeAgo(createdAt)}
+      </p>
+    </div>
+  );
+}
 
 export function TicketDetailPage() {
   const { ticketId } = useParams<{ ticketId: string }>();
@@ -58,6 +164,8 @@ export function TicketDetailPage() {
     );
   }
 
+  const complianceTag = COMPLIANCE_TAGS[evidence.category];
+
   return (
     <div className="p-6 space-y-6 max-w-7xl">
       {/* Breadcrumb */}
@@ -93,11 +201,27 @@ export function TicketDetailPage() {
               Flagged
             </span>
           )}
+          {complianceTag && (
+            <span
+              className="px-3 py-1 rounded-full text-sm font-medium"
+              style={{ backgroundColor: complianceTag.bg, color: complianceTag.color }}
+            >
+              {complianceTag.label}
+            </span>
+          )}
         </div>
         <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>{evidence.description}</h1>
         <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
           {evidence.building_address} {evidence.unit_id ? `· Unit ${evidence.unit_id}` : ''} · {evidence.building_erp_id}
         </p>
+
+        <StatusProgression currentStatus={evidence.status} createdAt={evidence.ticket_created_at} />
+        {evidence.sla_status && evidence.sla_resolution_deadline && (
+          <SlaCountdown
+            slaStatus={evidence.sla_status}
+            slaResolutionDeadline={evidence.sla_resolution_deadline}
+          />
+        )}
       </div>
 
       {/* Main grid */}
@@ -114,7 +238,10 @@ export function TicketDetailPage() {
               unitId: evidence.unit_id,
               isGhost: evidence.is_ghost,
             }}
+            buildingLatitude={evidence.building_latitude}
+            buildingLongitude={evidence.building_longitude}
           />
+          <DecisionLog inspections={evidence.inspections} />
           <GhostTimeline timeline={evidence.ghost_timeline} currentTicketId={evidence.ticket_id} />
           {heatmap && (
             <HeatmapCorrelation
@@ -130,7 +257,18 @@ export function TicketDetailPage() {
 
         {/* Right column */}
         <div className="space-y-6">
-          <EvidenceReadyMeter readiness={evidence.evidence_readiness} />
+          <RiskScoreMeter riskScore={evidence.risk_score} ghostChainLength={evidence.ghost_chain_length} />
+          <EvidenceReadyMeter
+            readiness={evidence.evidence_readiness}
+            buildingId={evidence.building_id}
+            buildingAddress={evidence.building_address}
+            ticketContext={{
+              category: evidence.category,
+              description: evidence.description,
+              unitId: evidence.unit_id,
+              isGhost: evidence.is_ghost,
+            }}
+          />
           <ActionSidebar
             ticketId={evidence.ticket_id}
             status={evidence.status}
@@ -138,6 +276,7 @@ export function TicketDetailPage() {
             category={evidence.category}
             evidenceReadiness={evidence.evidence_readiness}
           />
+          <ChainOfCustody ticketId={evidence.ticket_id} />
         </div>
       </div>
     </div>
