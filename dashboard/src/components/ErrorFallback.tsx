@@ -20,7 +20,7 @@ export function ErrorFallback({
     >
       <div
         className="p-3 rounded-full"
-        style={{ backgroundColor: 'rgba(248, 113, 113, 0.15)' }}
+        style={{ backgroundColor: 'rgba(255, 59, 48, 0.15)' }}
       >
         <AlertTriangle size={24} style={{ color: 'var(--danger)' }} />
       </div>
@@ -37,15 +37,15 @@ export function ErrorFallback({
           onClick={onRetry}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer"
           style={{
-            backgroundColor: 'rgba(79, 140, 255, 0.15)',
+            backgroundColor: 'rgba(0, 242, 255, 0.15)',
             color: 'var(--accent)',
             border: '1px solid var(--accent)',
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.backgroundColor = 'rgba(79, 140, 255, 0.25)';
+            e.currentTarget.style.backgroundColor = 'rgba(0, 242, 255, 0.25)';
           }}
           onMouseLeave={(e) => {
-            e.currentTarget.style.backgroundColor = 'rgba(79, 140, 255, 0.15)';
+            e.currentTarget.style.backgroundColor = 'rgba(0, 242, 255, 0.15)';
           }}
         >
           <RefreshCw size={14} />

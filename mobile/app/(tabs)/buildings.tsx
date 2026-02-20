@@ -29,10 +29,10 @@ function BuildingCard({
   hasPendingSync: boolean;
 }) {
   const getRiskColor = (score: number) => {
-    if (score >= 80) return '#ff4444';
-    if (score >= 50) return '#ff9f43';
-    if (score >= 20) return '#ffd93d';
-    return '#4ade80';
+    if (score >= 80) return '#FF3B30';
+    if (score >= 50) return '#FFAB00';
+    if (score >= 20) return '#FFD600';
+    return '#00C853';
   };
 
   return (
@@ -112,7 +112,7 @@ export default function BuildingsScreen() {
   if (isLoading && buildings.length === 0) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#4f8cff" />
+        <ActivityIndicator size="large" color="#00F2FF" />
         <Text style={styles.loadingText}>Loading buildings...</Text>
       </View>
     );
@@ -135,7 +135,7 @@ export default function BuildingsScreen() {
           <RefreshControl
             refreshing={isRefetching}
             onRefresh={() => refetch()}
-            tintColor="#4f8cff"
+            tintColor="#00F2FF"
           />
         }
         ListEmptyComponent={
@@ -155,28 +155,28 @@ export default function BuildingsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   loadingText: {
-    color: '#888',
+    color: '#5A7A94',
     marginTop: 12,
   },
   listContent: {
     padding: 16,
   },
   card: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   cardHeader: {
     flexDirection: 'row',
@@ -190,7 +190,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   erpId: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 18,
     fontWeight: 'bold',
   },
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#ff9f43',
+    backgroundColor: '#FFAB00',
   },
   riskBadge: {
     paddingHorizontal: 10,
@@ -206,12 +206,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   riskText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 12,
     fontWeight: 'bold',
   },
   address: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 14,
     lineHeight: 20,
   },
@@ -219,10 +219,10 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: '#2a2a4e',
+    borderTopColor: '#1A2B3C',
   },
   unitInfo: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 12,
   },
   emptyContainer: {
@@ -234,23 +234,23 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   emptyTitle: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 20,
     fontWeight: 'bold',
     marginBottom: 8,
   },
   emptyText: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
     textAlign: 'center',
   },
   offlineBanner: {
-    backgroundColor: '#ff9f43',
+    backgroundColor: '#FFAB00',
     padding: 8,
     alignItems: 'center',
   },
   offlineText: {
-    color: '#1a1a2e',
+    color: '#111B26',
     fontWeight: '600',
     fontSize: 12,
   },

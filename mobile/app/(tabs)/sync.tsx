@@ -31,12 +31,12 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 // -- Helpers ------------------------------------------------------------------
 
 const DOT_COLORS: Record<SyncLogType, string> = {
-  item_synced: '#4ade80',
-  sync_complete: '#4f8cff',
-  sync_start: '#4f8cff',
-  item_failed: '#ff4444',
-  reconnected: '#ff9f43',
-  disconnected: '#ff9f43',
+  item_synced: '#00C853',
+  sync_complete: '#00F2FF',
+  sync_start: '#00F2FF',
+  item_failed: '#FF3B30',
+  reconnected: '#FFAB00',
+  disconnected: '#FFAB00',
 };
 
 function formatTime(isoString: string): string {
@@ -110,7 +110,7 @@ function ActivityTimeline({ entries }: { entries: SyncLogEntry[] }) {
             <View
               style={[
                 styles.timelineDot,
-                { backgroundColor: DOT_COLORS[entry.type] || '#888' },
+                { backgroundColor: DOT_COLORS[entry.type] || '#5A7A94' },
               ]}
             />
             <Text style={styles.timelineTime}>{formatTime(entry.timestamp)}</Text>
@@ -314,7 +314,7 @@ export default function SyncScreen() {
               value={tempApiUrl}
               onChangeText={setTempApiUrl}
               placeholder="API URL"
-              placeholderTextColor="#666"
+              placeholderTextColor="#3A5268"
               autoCapitalize="none"
               autoCorrect={false}
             />
@@ -349,7 +349,7 @@ export default function SyncScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   content: {
     paddingBottom: 40,
@@ -365,16 +365,16 @@ const styles = StyleSheet.create({
   },
   heroIcon: {
     fontSize: 28,
-    color: '#fff',
+    color: '#E8EDF2',
     marginBottom: 4,
   },
   heroLabel: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 18,
     fontWeight: '700',
   },
   heroSublabel: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 13,
   },
 
@@ -383,10 +383,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1a1a2e',
+    borderBottomColor: '#111B26',
   },
   sectionTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
@@ -408,18 +408,18 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   timelineTime: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 12,
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     width: 50,
   },
   timelineMessage: {
-    color: '#ccc',
+    color: '#B8C8D8',
     fontSize: 13,
     flex: 1,
   },
   emptyText: {
-    color: '#555',
+    color: '#3A5268',
     fontSize: 13,
     fontStyle: 'italic',
   },
@@ -437,23 +437,23 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   connOnline: {
-    backgroundColor: '#4ade80',
+    backgroundColor: '#00C853',
   },
   connOffline: {
-    backgroundColor: '#ff4444',
+    backgroundColor: '#FF3B30',
   },
   connUnknown: {
-    backgroundColor: '#888',
+    backgroundColor: '#5A7A94',
   },
   connectionLabel: {
-    color: '#ccc',
+    color: '#B8C8D8',
     fontSize: 14,
   },
 
   // Sync button (ghost/outline style)
   syncButton: {
     borderWidth: 1,
-    borderColor: '#4f8cff',
+    borderColor: '#00F2FF',
     borderRadius: 8,
     paddingVertical: 12,
     alignItems: 'center',
@@ -462,15 +462,15 @@ const styles = StyleSheet.create({
     borderColor: '#333',
   },
   syncButtonText: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 15,
     fontWeight: '600',
   },
   syncButtonTextDisabled: {
-    color: '#555',
+    color: '#3A5268',
   },
   offlineHint: {
-    color: '#ff9f43',
+    color: '#FFAB00',
     fontSize: 12,
     textAlign: 'center',
     marginTop: 8,
@@ -483,7 +483,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   chevron: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
   },
   settingsBody: {
@@ -491,42 +491,42 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   inputLabel: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
   },
   input: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 8,
     padding: 12,
-    color: '#fff',
+    color: '#E8EDF2',
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   saveButton: {
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     borderRadius: 8,
     paddingVertical: 12,
     alignItems: 'center',
   },
   saveButtonText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
     fontWeight: '600',
   },
 
   // Danger
   dangerTitle: {
-    color: '#ff4444',
+    color: '#FF3B30',
   },
   dangerButton: {
     borderWidth: 1,
-    borderColor: '#ff4444',
+    borderColor: '#FF3B30',
     borderRadius: 8,
     paddingVertical: 12,
     alignItems: 'center',
   },
   dangerButtonText: {
-    color: '#ff4444',
+    color: '#FF3B30',
     fontSize: 15,
     fontWeight: '600',
   },

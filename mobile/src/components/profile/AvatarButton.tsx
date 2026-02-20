@@ -17,8 +17,8 @@ interface AvatarButtonProps {
 function PersonIcon({ size }: { size: number }) {
   return (
     <Svg width={size * 0.6} height={size * 0.6} viewBox="0 0 24 24" fill="none">
-      <Circle cx="12" cy="8" r="4" fill="#fff" />
-      <Path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6" fill="#fff" />
+      <Circle cx="12" cy="8" r="4" fill="#E8EDF2" />
+      <Path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6" fill="#E8EDF2" />
     </Svg>
   );
 }
@@ -71,10 +71,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   avatar: {
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
   },
   fallback: {
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
     justifyContent: 'center',
     alignItems: 'center',
   },

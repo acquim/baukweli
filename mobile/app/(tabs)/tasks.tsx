@@ -93,7 +93,7 @@ function TaskCard({
           activeOpacity={0.7}
         >
           {acknowledging ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <ActivityIndicator size="small" color="#E8EDF2" />
           ) : (
             <Text style={styles.ackButtonText}>Acknowledge</Text>
           )}
@@ -180,7 +180,7 @@ export default function TasksScreen() {
   if (isLoading) {
     return (
       <View style={styles.emptyContainer}>
-        <ActivityIndicator size="large" color="#4f8cff" />
+        <ActivityIndicator size="large" color="#00F2FF" />
       </View>
     );
   }
@@ -219,8 +219,8 @@ export default function TasksScreen() {
             <RefreshControl
               refreshing={isRefetching}
               onRefresh={refetch}
-              tintColor="#4f8cff"
-              colors={['#4f8cff']}
+              tintColor="#00F2FF"
+              colors={['#00F2FF']}
             />
           }
           ListHeaderComponent={
@@ -241,7 +241,7 @@ export default function TasksScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f0f23',
+    backgroundColor: '#0A1018',
   },
   listContent: {
     padding: 16,
@@ -251,19 +251,19 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   sectionTitle: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 13,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
   card: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   cardHeader: {
     flexDirection: 'row',
@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   cardTitle: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 15,
     fontWeight: '600',
     flex: 1,
@@ -284,23 +284,23 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   badgeUrgent: {
-    backgroundColor: 'rgba(248, 113, 113, 0.15)',
+    backgroundColor: 'rgba(255, 59, 48, 0.15)',
   },
   badgeNormal: {
-    backgroundColor: 'rgba(79, 140, 255, 0.15)',
+    backgroundColor: 'rgba(0, 242, 255, 0.15)',
   },
   badgeText: {
     fontSize: 11,
     fontWeight: '600',
   },
   badgeTextUrgent: {
-    color: '#f87171',
+    color: '#FF3B30',
   },
   badgeTextNormal: {
-    color: '#4f8cff',
+    color: '#00F2FF',
   },
   cardMessage: {
-    color: '#ccc',
+    color: '#B8C8D8',
     fontSize: 13,
     lineHeight: 18,
     marginBottom: 10,
@@ -311,18 +311,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cardAddress: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     flex: 1,
     marginRight: 8,
   },
   timeSince: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 11,
   },
   ackButton: {
     marginTop: 12,
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
     borderRadius: 8,
     paddingVertical: 12,
     alignItems: 'center',
@@ -333,7 +333,7 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   ackButtonText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
     fontWeight: '600',
   },
@@ -342,7 +342,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   ackLabelText: {
-    color: '#4ade80',
+    color: '#00C853',
     fontSize: 12,
     fontWeight: '500',
   },
@@ -351,27 +351,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 32,
-    backgroundColor: '#0f0f23',
+    backgroundColor: '#0A1018',
   },
   emptyIcon: {
     fontSize: 48,
     marginBottom: 16,
   },
   emptyTitle: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 18,
     fontWeight: '600',
     marginBottom: 8,
   },
   emptySubtitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,
   },
   retryButton: {
     marginTop: 16,
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
     borderRadius: 8,
     paddingHorizontal: 24,
     paddingVertical: 10,
@@ -379,7 +379,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   retryButtonText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
     fontWeight: '600',
   },

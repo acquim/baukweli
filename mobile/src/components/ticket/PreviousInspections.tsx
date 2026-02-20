@@ -75,7 +75,7 @@ export function PreviousInspections({ ghostRelatedIds }: PreviousInspectionsProp
             if (ticketQuery?.isLoading) {
               return (
                 <View key={ticketId} style={styles.entryCard}>
-                  <ActivityIndicator size="small" color="#4f8cff" />
+                  <ActivityIndicator size="small" color="#00F2FF" />
                 </View>
               );
             }
@@ -142,7 +142,7 @@ export function PreviousInspections({ ghostRelatedIds }: PreviousInspectionsProp
 const styles = StyleSheet.create({
   container: {
     marginTop: 8,
-    backgroundColor: 'rgba(255, 159, 67, 0.05)',
+    backgroundColor: 'rgba(255, 171, 0, 0.05)',
     borderRadius: 8,
     overflow: 'hidden',
   },
@@ -154,13 +154,13 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   headerText: {
-    color: '#ff9f43',
+    color: '#FFAB00',
     fontSize: 14,
     fontWeight: '600',
     flex: 1,
   },
   chevron: {
-    color: '#ff9f43',
+    color: '#FFAB00',
     fontSize: 12,
     marginLeft: 8,
   },
@@ -169,18 +169,18 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   offlineNote: {
-    color: '#ff9f43',
+    color: '#FFAB00',
     fontSize: 12,
     marginBottom: 8,
     fontStyle: 'italic',
   },
   entryCard: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 8,
     padding: 12,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   entryHeader: {
     flexDirection: 'row',
@@ -189,41 +189,41 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   entryDate: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
   },
   categoryBadge: {
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 4,
   },
   categoryText: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 11,
     fontWeight: '600',
   },
   inspectionRow: {
     paddingVertical: 6,
     borderTopWidth: 1,
-    borderTopColor: '#2a2a4e',
+    borderTopColor: '#1A2B3C',
   },
   inspectionDate: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 12,
   },
   inspectionNotes: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 13,
     marginTop: 4,
   },
   photoCount: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 11,
     marginTop: 4,
   },
   noInspections: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 12,
     fontStyle: 'italic',
   },
@@ -231,15 +231,15 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: '#2a2a4e',
+    borderTopColor: '#1A2B3C',
   },
   viewLinkText: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 13,
     fontWeight: '600',
   },
   errorText: {
-    color: '#ff4444',
+    color: '#FF3B30',
     fontSize: 12,
   },
 });

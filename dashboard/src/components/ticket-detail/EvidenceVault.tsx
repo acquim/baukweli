@@ -3,21 +3,25 @@ import { Camera, Droplets, MessageSquare, X, Bell } from 'lucide-react';
 import type { InspectionEvidence } from '@/types/api';
 import { parseUTC } from '@/lib/utils';
 import { QuickTaskModal } from '@/components/QuickTaskModal';
+import type { TicketContext } from '@/components/QuickTaskModal';
 
 interface EvidenceVaultProps {
   inspections: InspectionEvidence[];
   buildingId: string;
   buildingAddress: string;
+  ticketContext?: TicketContext;
 }
 
 function PhotoCarousel({
   inspections,
   buildingId,
   buildingAddress,
+  ticketContext,
 }: {
   inspections: InspectionEvidence[];
   buildingId: string;
   buildingAddress: string;
+  ticketContext?: TicketContext;
 }) {
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
   const [showTaskModal, setShowTaskModal] = useState(false);
@@ -46,14 +50,14 @@ function PhotoCarousel({
             onClick={() => setShowTaskModal(true)}
             className="self-start flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer transition-colors"
             style={{
-              backgroundColor: 'rgba(251,191,36,0.15)',
+              backgroundColor: 'rgba(255,171,0,0.15)',
               color: 'var(--warning)',
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'rgba(251,191,36,0.25)';
+              e.currentTarget.style.backgroundColor = 'rgba(255,171,0,0.25)';
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'rgba(251,191,36,0.15)';
+              e.currentTarget.style.backgroundColor = 'rgba(255,171,0,0.15)';
             }}
           >
             <Bell size={14} />
@@ -65,6 +69,7 @@ function PhotoCarousel({
           <QuickTaskModal
             buildingId={buildingId}
             buildingAddress={buildingAddress}
+            ticketContext={ticketContext}
             onClose={() => setShowTaskModal(false)}
             onSent={() => setShowTaskModal(false)}
           />
@@ -176,7 +181,7 @@ function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] })
                     backgroundColor:
                       row.severity === 'high' || row.severity === 'critical'
                         ? 'rgba(248,113,113,0.15)'
-                        : 'rgba(251,191,36,0.15)',
+                        : 'rgba(255,171,0,0.15)',
                     color:
                       row.severity === 'high' || row.severity === 'critical'
                         ? 'var(--danger)'
@@ -240,7 +245,7 @@ function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
   );
 }
 
-export function EvidenceVault({ inspections, buildingId, buildingAddress }: EvidenceVaultProps) {
+export function EvidenceVault({ inspections, buildingId, buildingAddress, ticketContext }: EvidenceVaultProps) {
   return (
     <div
       className="rounded-xl border p-5 space-y-6"
@@ -265,6 +270,7 @@ export function EvidenceVault({ inspections, buildingId, buildingAddress }: Evid
           inspections={inspections}
           buildingId={buildingId}
           buildingAddress={buildingAddress}
+          ticketContext={ticketContext}
         />
       </div>
 

@@ -62,7 +62,7 @@ export function MeterReading({ field, value, onChange, onPhotoAdded }: MeterRead
               onChangeText={handleReadingChange}
               keyboardType="numeric"
               placeholder="0.000"
-              placeholderTextColor="#666"
+              placeholderTextColor="#3A5268"
             />
             <Text style={styles.unit}>{field.unit || 'm³'}</Text>
           </View>
@@ -108,25 +108,25 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   label: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 14,
     marginBottom: 12,
   },
   required: {
-    color: '#ff4444',
+    color: '#FF3B30',
   },
   content: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 10,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   readingSection: {
     marginBottom: 16,
   },
   sectionLabel: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     marginBottom: 8,
   },
@@ -136,29 +136,29 @@ const styles = StyleSheet.create({
   },
   readingInput: {
     flex: 1,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
     borderRadius: 8,
     padding: 14,
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 24,
     fontWeight: 'bold',
     textAlign: 'center',
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   unit: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 16,
     marginLeft: 12,
   },
   photoSection: {},
   photoButton: {
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
     borderRadius: 10,
     padding: 24,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
     borderStyle: 'dashed',
   },
   photoButtonIcon: {
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   photoButtonText: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
   },
   photoPreviewContainer: {
@@ -176,33 +176,33 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 150,
     borderRadius: 8,
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     marginBottom: 8,
   },
   retakeButton: {
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 6,
   },
   retakeButtonText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 13,
   },
   instructions: {
     marginTop: 12,
-    backgroundColor: 'rgba(79, 140, 255, 0.1)',
+    backgroundColor: 'rgba(0, 242, 255, 0.1)',
     borderRadius: 8,
     padding: 12,
   },
   instructionsTitle: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 12,
     fontWeight: '600',
     marginBottom: 4,
   },
   instructionsText: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     lineHeight: 18,
   },

@@ -204,7 +204,7 @@ export default function InspectionScreen() {
   if (loadingTicket) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#4f8cff" />
+        <ActivityIndicator size="large" color="#00F2FF" />
       </View>
     );
   }
@@ -291,7 +291,7 @@ export default function InspectionScreen() {
           disabled={isSubmitting}
         >
           {isSubmitting ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color="#E8EDF2" />
           ) : (
             <Text style={styles.submitButtonText}>✅ Complete Inspection</Text>
           )}
@@ -304,7 +304,7 @@ export default function InspectionScreen() {
 const styles = StyleSheet.create({
   outerContainer: {
     flex: 1,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   container: {
     flex: 1,
@@ -316,19 +316,19 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   errorText: {
-    color: '#ff4444',
+    color: '#FF3B30',
     fontSize: 16,
   },
   header: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   categoryBadge: {
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 6,
@@ -336,44 +336,44 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   categoryText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
     fontWeight: '600',
   },
   ticketDescription: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     lineHeight: 22,
   },
   unitInfo: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
     marginTop: 8,
   },
   offlineBanner: {
-    backgroundColor: '#ff9f43',
+    backgroundColor: '#FFAB00',
     padding: 10,
     alignItems: 'center',
   },
   offlineText: {
-    color: '#1a1a2e',
+    color: '#111B26',
     fontWeight: '600',
     fontSize: 13,
   },
   section: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   sectionTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
     marginBottom: 12,
   },
   noManifestText: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 14,
   },
   photosGrid: {
@@ -384,7 +384,7 @@ const styles = StyleSheet.create({
   photoThumb: {
     width: 60,
     height: 60,
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
@@ -396,8 +396,8 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 32,
     borderTopWidth: 1,
-    borderTopColor: '#2a2a4e',
-    backgroundColor: '#0f0f1e',
+    borderTopColor: '#1A2B3C',
+    backgroundColor: '#0A1018',
     elevation: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
@@ -405,7 +405,7 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
   },
   submitButton: {
-    backgroundColor: '#4ade80',
+    backgroundColor: '#00C853',
     padding: 18,
     borderRadius: 12,
     alignItems: 'center',
@@ -416,14 +416,14 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   submitButtonText: {
-    color: '#1a1a2e',
+    color: '#111B26',
     fontSize: 18,
     fontWeight: 'bold',
   },
   errorBanner: {
-    backgroundColor: 'rgba(255, 68, 68, 0.15)',
+    backgroundColor: 'rgba(255, 59, 48, 0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 68, 68, 0.3)',
+    borderColor: 'rgba(255, 59, 48, 0.3)',
     borderRadius: 8,
     padding: 12,
     marginBottom: 12,
@@ -432,13 +432,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   errorBannerText: {
-    color: '#ff4444',
+    color: '#FF3B30',
     fontSize: 13,
     fontWeight: '600',
     flex: 1,
   },
   errorDismiss: {
-    color: '#ff4444',
+    color: '#FF3B30',
     fontSize: 12,
     marginLeft: 12,
     opacity: 0.7,

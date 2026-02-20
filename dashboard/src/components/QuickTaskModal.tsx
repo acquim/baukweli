@@ -5,16 +5,85 @@ import { api } from '@/lib/api';
 
 type AlertType = 'high_risk' | 'recurring' | 'no_inspection';
 
+export interface TicketContext {
+  category: string;
+  description: string;
+  unitId?: string | null;
+  isGhost?: boolean;
+}
+
 interface QuickTaskModalProps {
   buildingId: string;
   buildingAddress: string;
   alertType?: AlertType;
   alertMessage?: string;
+  ticketContext?: TicketContext;
   onClose: () => void;
   onSent: () => void;
 }
 
-function getTaskDefaults(alertType: AlertType | undefined, shortAddr: string, alertMessage?: string) {
+const CATEGORY_LABELS: Record<string, string> = {
+  LEGAL_MOLD: 'mold / moisture',
+  MEP_PLUMBING: 'plumbing',
+  MEP_HEATING: 'heating',
+  MEP_ELECTRIC: 'electrical',
+  SAFETY_FIRE: 'fire safety',
+  STRUCTURAL: 'structural',
+  EXTERIOR: 'exterior / facade',
+  COMMON_AREA: 'common area',
+  GENERAL: 'general maintenance',
+};
+
+function getTicketDefaults(shortAddr: string, ctx: TicketContext) {
+  const catLabel = CATEGORY_LABELS[ctx.category] ?? ctx.category.toLowerCase().replace(/_/g, ' ');
+  const location = ctx.unitId ? `${shortAddr}, Unit ${ctx.unitId}` : shortAddr;
+  const ghostNote = ctx.isGhost ? ' This is a recurring issue — please verify whether previous repairs resolved the problem.' : '';
+
+  switch (ctx.category) {
+    case 'LEGAL_MOLD':
+      return {
+        title: `Mold evidence needed — ${shortAddr}`,
+        urgent: `Urgent: The mold case at ${location} ("${ctx.description}") is missing evidence. Please photograph all affected areas, take moisture readings, and record a tenant statement.${ghostNote}`,
+        normal: `Reminder: Please upload inspection evidence (photos, moisture readings, tenant statement) for the mold case at ${location}.${ghostNote}`,
+      };
+    case 'MEP_PLUMBING':
+      return {
+        title: `Plumbing inspection — ${shortAddr}`,
+        urgent: `Urgent: The plumbing issue at ${location} ("${ctx.description}") requires inspection. Please check for leaks, document water meter readings, photograph affected fixtures, and note any water damage.${ghostNote}`,
+        normal: `Reminder: Please inspect and document the plumbing issue at ${location} ("${ctx.description}").${ghostNote}`,
+      };
+    case 'MEP_HEATING':
+      return {
+        title: `Heating inspection — ${shortAddr}`,
+        urgent: `Urgent: The heating issue at ${location} ("${ctx.description}") needs immediate attention. Please check the heating system, document thermostat readings, and photograph any visible damage.${ghostNote}`,
+        normal: `Reminder: Please inspect the heating issue at ${location} ("${ctx.description}") and document your findings.${ghostNote}`,
+      };
+    case 'MEP_ELECTRIC':
+      return {
+        title: `Electrical inspection — ${shortAddr}`,
+        urgent: `Urgent: The electrical issue at ${location} ("${ctx.description}") poses a potential safety risk. Please inspect the affected area, document any hazards, and photograph the condition.${ghostNote}`,
+        normal: `Reminder: Please inspect and document the electrical issue at ${location} ("${ctx.description}").${ghostNote}`,
+      };
+    case 'SAFETY_FIRE':
+      return {
+        title: `Fire safety check — ${shortAddr}`,
+        urgent: `Urgent: The fire safety issue at ${location} ("${ctx.description}") requires immediate inspection. Please verify fire equipment, check escape routes, and document any deficiencies.${ghostNote}`,
+        normal: `Reminder: Please complete the fire safety inspection at ${location} for "${ctx.description}".${ghostNote}`,
+      };
+    default:
+      return {
+        title: `${catLabel.charAt(0).toUpperCase() + catLabel.slice(1)} inspection — ${shortAddr}`,
+        urgent: `Urgent: The ${catLabel} issue at ${location} ("${ctx.description}") requires inspection. Please document the current condition with photos and notes.${ghostNote}`,
+        normal: `Reminder: Please inspect and document the ${catLabel} issue at ${location} ("${ctx.description}").${ghostNote}`,
+      };
+  }
+}
+
+function getTaskDefaults(alertType: AlertType | undefined, shortAddr: string, alertMessage?: string, ticketContext?: TicketContext) {
+  if (ticketContext) {
+    return getTicketDefaults(shortAddr, ticketContext);
+  }
+
   switch (alertType) {
     case 'high_risk': {
       const scoreMatch = alertMessage?.match(/score\s+(\d+)/);
@@ -59,9 +128,9 @@ function getTaskDefaults(alertType: AlertType | undefined, shortAddr: string, al
   }
 }
 
-export function QuickTaskModal({ buildingId, buildingAddress, alertType, alertMessage, onClose, onSent }: QuickTaskModalProps) {
+export function QuickTaskModal({ buildingId, buildingAddress, alertType, alertMessage, ticketContext, onClose, onSent }: QuickTaskModalProps) {
   const shortAddr = buildingAddress.split(',')[0];
-  const defaults = getTaskDefaults(alertType, shortAddr, alertMessage);
+  const defaults = getTaskDefaults(alertType, shortAddr, alertMessage, ticketContext);
 
   const [assignedTo, setAssignedTo] = useState<string>('');
   const [priority, setPriority] = useState<'urgent' | 'normal'>('urgent');
@@ -174,7 +243,7 @@ export function QuickTaskModal({ buildingId, buildingAddress, alertType, alertMe
               ) : !hasCaretakers ? (
                 <div
                   className="rounded-lg px-3 py-2 text-xs"
-                  style={{ backgroundColor: 'rgba(255, 159, 67, 0.1)', color: 'var(--warning)' }}
+                  style={{ backgroundColor: 'rgba(255, 171, 0, 0.1)', color: 'var(--warning)' }}
                 >
                   No caretakers assigned to this building. Please assign a caretaker first.
                 </div>
@@ -253,7 +322,7 @@ export function QuickTaskModal({ buildingId, buildingAddress, alertType, alertMe
             {error && (
               <div
                 className="rounded-lg px-3 py-2 text-xs"
-                style={{ backgroundColor: 'rgba(248, 113, 113, 0.1)', color: 'var(--danger)' }}
+                style={{ backgroundColor: 'rgba(255, 59, 48, 0.1)', color: 'var(--danger)' }}
               >
                 {error}
               </div>

@@ -75,7 +75,7 @@ export default function TicketDetailScreen() {
   if (isLoading) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#4f8cff" />
+        <ActivityIndicator size="large" color="#00F2FF" />
       </View>
     );
   }
@@ -245,35 +245,35 @@ export default function TicketDetailScreen() {
 function getStatusColor(status: string): string {
   switch (status) {
     case 'resolved':
-      return '#4ade80';
+      return '#00C853';
     case 'inspected':
-      return '#4f8cff';
+      return '#00F2FF';
     case 'assigned':
-      return '#ff9f43';
+      return '#FFAB00';
     default:
-      return '#888';
+      return '#5A7A94';
   }
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   errorText: {
-    color: '#ff4444',
+    color: '#FF3B30',
     fontSize: 16,
   },
   header: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   headerTop: {
     flexDirection: 'row',
@@ -281,13 +281,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   categoryBadge: {
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 6,
   },
   categoryText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
     fontWeight: '600',
   },
@@ -297,46 +297,46 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   statusText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 11,
     fontWeight: 'bold',
   },
   ghostBanner: {
-    backgroundColor: 'rgba(255, 159, 67, 0.1)',
+    backgroundColor: 'rgba(255, 171, 0, 0.1)',
     padding: 8,
     borderRadius: 6,
     marginTop: 12,
   },
   ghostText: {
-    color: '#ff9f43',
+    color: '#FFAB00',
     fontSize: 14,
     fontWeight: '600',
   },
   flaggedBanner: {
-    backgroundColor: 'rgba(255, 68, 68, 0.1)',
+    backgroundColor: 'rgba(255, 59, 48, 0.1)',
     padding: 8,
     borderRadius: 6,
     marginTop: 8,
   },
   flaggedText: {
-    color: '#ff4444',
+    color: '#FF3B30',
     fontSize: 14,
     fontWeight: '600',
   },
   section: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   sectionTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
     marginBottom: 12,
   },
   description: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     lineHeight: 24,
   },
@@ -345,14 +345,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#1a1a2e',
+    borderBottomColor: '#111B26',
   },
   detailLabel: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
   },
   detailValue: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
     flex: 1,
     textAlign: 'right',
@@ -367,10 +367,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   primaryAction: {
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
   },
   actionButtonText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     fontWeight: '600',
   },
@@ -378,7 +378,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   statusButton: {
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     padding: 12,
     borderRadius: 8,
     alignItems: 'center',
@@ -387,15 +387,15 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   resolveButton: {
-    backgroundColor: '#4ade80',
+    backgroundColor: '#00C853',
   },
   statusButtonText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
     fontWeight: '600',
   },
   inspectionCard: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 8,
     padding: 12,
     marginBottom: 8,
@@ -406,40 +406,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   inspectionDate: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
   },
   photoCount: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 12,
   },
   inspectionNotes: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 14,
     marginTop: 8,
   },
   emptyText: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 14,
     fontStyle: 'italic',
   },
   staleBanner: {
-    backgroundColor: 'rgba(79, 140, 255, 0.15)',
+    backgroundColor: 'rgba(0, 242, 255, 0.15)',
     padding: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(79, 140, 255, 0.3)',
+    borderBottomColor: 'rgba(0, 242, 255, 0.3)',
   },
   staleBannerText: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 13,
     fontWeight: '600',
     flex: 1,
   },
   staleDismiss: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 12,
     marginLeft: 12,
     opacity: 0.7,

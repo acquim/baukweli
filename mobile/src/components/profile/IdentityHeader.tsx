@@ -32,9 +32,9 @@ export function IdentityHeader({ title, onAvatarPress }: IdentityHeaderProps) {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   content: {
     flexDirection: 'row',
@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
     height: 56,
   },
   title: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 18,
     fontWeight: 'bold',
     flex: 1,

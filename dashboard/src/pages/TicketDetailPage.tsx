@@ -1,4 +1,4 @@
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, AlertTriangle } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -12,6 +12,16 @@ import { HeatmapCorrelation } from '@/components/ticket-detail/HeatmapCorrelatio
 export function TicketDetailPage() {
   const { ticketId } = useParams<{ ticketId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromLabel = (location.state as { fromLabel?: string } | null)?.fromLabel ?? 'Overview';
+
+  const goBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/');
+    }
+  };
 
   const { data: evidence, isLoading, error } = useQuery({
     queryKey: ['ticket-evidence', ticketId],
@@ -37,10 +47,10 @@ export function TicketDetailPage() {
   if (error || !evidence) {
     return (
       <div className="p-6">
-        <Link to="/" className="inline-flex items-center gap-2 text-sm mb-4" style={{ color: 'var(--accent)' }}>
-          <ArrowLeft size={16} /> Back to Dashboard
-        </Link>
-        <div className="flex items-center gap-3 p-4 rounded-xl border" style={{ borderColor: 'var(--danger)', backgroundColor: 'rgba(248,113,113,0.1)', color: 'var(--danger)' }}>
+        <button onClick={goBack} className="inline-flex items-center gap-2 text-sm mb-4 cursor-pointer" style={{ color: 'var(--accent)', background: 'none', border: 'none', padding: 0 }}>
+          <ArrowLeft size={16} /> Back to {fromLabel}
+        </button>
+        <div className="flex items-center gap-3 p-4 rounded-xl border" style={{ borderColor: 'var(--danger)', backgroundColor: 'rgba(255,59,48,0.1)', color: 'var(--danger)' }}>
           <AlertTriangle size={20} />
           <span>Ticket not found or failed to load.</span>
         </div>
@@ -51,35 +61,35 @@ export function TicketDetailPage() {
   return (
     <div className="p-6 space-y-6 max-w-7xl">
       {/* Breadcrumb */}
-      <Link to="/" className="inline-flex items-center gap-2 text-sm" style={{ color: 'var(--accent)' }}>
-        <ArrowLeft size={16} /> Back to Dashboard
-      </Link>
+      <button onClick={goBack} className="inline-flex items-center gap-2 text-sm cursor-pointer" style={{ color: 'var(--accent)', background: 'none', border: 'none', padding: 0 }}>
+        <ArrowLeft size={16} /> Back to {fromLabel}
+      </button>
 
       {/* Ticket Header */}
       <div style={{ animation: 'slideUp 0.2s ease-out both' }}>
         <div className="flex items-center gap-3 flex-wrap mb-2">
           <span
             className="px-3 py-1 rounded-full text-sm font-semibold"
-            style={{ backgroundColor: 'rgba(251,191,36,0.15)', color: 'var(--warning)' }}
+            style={{ backgroundColor: 'rgba(255,171,0,0.15)', color: 'var(--warning)' }}
           >
             {formatCategory(evidence.category)}
           </span>
           <span
             className="px-3 py-1 rounded-full text-sm font-medium capitalize"
             style={{
-              backgroundColor: evidence.status === 'resolved' ? 'rgba(52,211,153,0.15)' : 'rgba(79,140,255,0.15)',
+              backgroundColor: evidence.status === 'resolved' ? 'rgba(0,200,83,0.15)' : 'rgba(0,242,255,0.15)',
               color: evidence.status === 'resolved' ? 'var(--success)' : 'var(--accent)',
             }}
           >
             {evidence.status}
           </span>
           {evidence.is_ghost && (
-            <span className="px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(248,113,113,0.15)', color: 'var(--danger)' }}>
+            <span className="px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(255,59,48,0.15)', color: 'var(--danger)' }}>
               Ghost Ticket
             </span>
           )}
           {evidence.human_flagged && (
-            <span className="px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(167,139,250,0.15)', color: '#a78bfa' }}>
+            <span className="px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(255,171,0,0.15)', color: 'var(--warning)' }}>
               Flagged
             </span>
           )}
@@ -98,6 +108,12 @@ export function TicketDetailPage() {
             inspections={evidence.inspections}
             buildingId={evidence.building_id}
             buildingAddress={evidence.building_address}
+            ticketContext={{
+              category: evidence.category,
+              description: evidence.description,
+              unitId: evidence.unit_id,
+              isGhost: evidence.is_ghost,
+            }}
           />
           <GhostTimeline timeline={evidence.ghost_timeline} currentTicketId={evidence.ticket_id} />
           {heatmap && (
@@ -107,7 +123,7 @@ export function TicketDetailPage() {
               floorCount={heatmap.floor_count}
               unitsPerFloor={heatmap.units_per_floor}
               highlightUnitId={evidence.unit_id}
-              onUnitSwitch={(newTicketId) => navigate(`/ticket/${newTicketId}`)}
+              onUnitSwitch={(newTicketId) => navigate(`/ticket/${newTicketId}`, { state: { fromLabel: 'Ticket Detail' } })}
             />
           )}
         </div>

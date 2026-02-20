@@ -149,9 +149,9 @@ function RootNavigator() {
       <Stack
         screenOptions={{
           headerStyle: {
-            backgroundColor: '#1a1a2e',
+            backgroundColor: '#111B26',
           },
-          headerTintColor: '#fff',
+          headerTintColor: '#E8EDF2',
           headerTitleStyle: {
             fontWeight: 'bold',
           },

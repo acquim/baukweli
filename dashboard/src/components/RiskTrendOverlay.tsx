@@ -101,8 +101,8 @@ export function RiskTrendOverlay({ onClose }: RiskTrendOverlayProps) {
                 type="monotone"
                 dataKey="new_tickets"
                 name="New Tickets"
-                stroke="#4f8cff"
-                fill="rgba(79, 140, 255, 0.2)"
+                stroke="#00F2FF"
+                fill="rgba(0, 242, 255, 0.2)"
                 strokeWidth={2}
               />
               <Area
@@ -110,8 +110,8 @@ export function RiskTrendOverlay({ onClose }: RiskTrendOverlayProps) {
                 type="monotone"
                 dataKey="ghost_tickets"
                 name="Ghost Tickets"
-                stroke="#f87171"
-                fill="rgba(248, 113, 113, 0.2)"
+                stroke="#FF3B30"
+                fill="rgba(255, 59, 48, 0.2)"
                 strokeWidth={2}
               />
               <Line
@@ -119,9 +119,9 @@ export function RiskTrendOverlay({ onClose }: RiskTrendOverlayProps) {
                 type="monotone"
                 dataKey="avg_risk"
                 name="Avg Risk"
-                stroke="#fbbf24"
+                stroke="#FFAB00"
                 strokeWidth={2}
-                dot={{ fill: '#fbbf24', r: 3 }}
+                dot={{ fill: '#FFAB00', r: 3 }}
               />
             </AreaChart>
           </ResponsiveContainer>
@@ -129,13 +129,13 @@ export function RiskTrendOverlay({ onClose }: RiskTrendOverlayProps) {
 
         <div className="flex gap-6 mt-4 justify-center">
           <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-            <span className="w-3 h-0.5 rounded" style={{ backgroundColor: '#4f8cff' }} /> New Tickets
+            <span className="w-3 h-0.5 rounded" style={{ backgroundColor: '#00F2FF' }} /> New Tickets
           </span>
           <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-            <span className="w-3 h-0.5 rounded" style={{ backgroundColor: '#f87171' }} /> Ghost Tickets
+            <span className="w-3 h-0.5 rounded" style={{ backgroundColor: '#FF3B30' }} /> Ghost Tickets
           </span>
           <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-            <span className="w-3 h-0.5 rounded" style={{ backgroundColor: '#fbbf24' }} /> Avg Risk
+            <span className="w-3 h-0.5 rounded" style={{ backgroundColor: '#FFAB00' }} /> Avg Risk
           </span>
         </div>
       </div>

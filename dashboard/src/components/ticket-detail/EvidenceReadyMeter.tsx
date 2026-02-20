@@ -10,7 +10,7 @@ function EvidenceBadge({ met, label }: { met: boolean; label: string }) {
     <div
       className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm"
       style={{
-        backgroundColor: met ? 'rgba(52, 211, 153, 0.1)' : 'rgba(248, 113, 113, 0.1)',
+        backgroundColor: met ? 'rgba(0, 200, 83, 0.1)' : 'rgba(255, 59, 48, 0.1)',
         color: met ? 'var(--success)' : 'var(--danger)',
       }}
     >

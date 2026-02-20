@@ -216,7 +216,7 @@ export function DashboardPage() {
                 dataKey="value"
               >
                 {statusData.map((entry) => (
-                  <Cell key={entry.name} fill={STATUS_COLORS[entry.name] ?? '#4f8cff'} />
+                  <Cell key={entry.name} fill={STATUS_COLORS[entry.name] ?? '#00F2FF'} />
                 ))}
               </Pie>
               <Tooltip
@@ -248,7 +248,7 @@ export function DashboardPage() {
                   />
                   <Bar dataKey="count" radius={[0, 4, 4, 0]}>
                     {statusBarData.map((entry) => (
-                      <Cell key={entry.name} fill={STATUS_COLORS[entry.name] ?? '#4f8cff'} />
+                      <Cell key={entry.name} fill={STATUS_COLORS[entry.name] ?? '#00F2FF'} />
                     ))}
                   </Bar>
                 </BarChart>

@@ -24,10 +24,10 @@ export function MultiPointScan({ field, value, onChange }: MultiPointScanProps) 
 
   const getReadingColor = (reading: number): string => {
     // For moisture readings, higher = worse
-    if (reading >= 80) return '#ff4444';
-    if (reading >= 60) return '#ff9f43';
-    if (reading >= 40) return '#ffd93d';
-    return '#4ade80';
+    if (reading >= 80) return '#FF3B30';
+    if (reading >= 60) return '#FFAB00';
+    if (reading >= 40) return '#FFD600';
+    return '#00C853';
   };
 
   return (
@@ -63,7 +63,7 @@ export function MultiPointScan({ field, value, onChange }: MultiPointScanProps) 
                 onChangeText={(text) => handlePointChange(point.id, text)}
                 keyboardType="numeric"
                 placeholder="--"
-                placeholderTextColor="#666"
+                placeholderTextColor="#3A5268"
               />
               <Text style={styles.unit}>{point.unit}</Text>
             </View>
@@ -76,19 +76,19 @@ export function MultiPointScan({ field, value, onChange }: MultiPointScanProps) 
         <Text style={styles.legendTitle}>Reading Guide:</Text>
         <View style={styles.legendRow}>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#4ade80' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#00C853' }]} />
             <Text style={styles.legendText}>&lt;40% Normal</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#ffd93d' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#FFD600' }]} />
             <Text style={styles.legendText}>40-60% Monitor</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#ff9f43' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#FFAB00' }]} />
             <Text style={styles.legendText}>60-80% Risk</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#ff4444' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#FF3B30' }]} />
             <Text style={styles.legendText}>&gt;80% Critical</Text>
           </View>
         </View>
@@ -102,24 +102,24 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   label: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 14,
     marginBottom: 8,
   },
   required: {
-    color: '#ff4444',
+    color: '#FF3B30',
   },
   mandatory: {
-    color: '#ff9f43',
+    color: '#FFAB00',
     fontSize: 12,
     marginBottom: 12,
   },
   pointsContainer: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 10,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   pointRow: {
     flexDirection: 'row',
@@ -127,19 +127,19 @@ const styles = StyleSheet.create({
     padding: 14,
     minHeight: 56,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   pointNumber: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
   },
   pointNumberText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 12,
     fontWeight: 'bold',
   },
@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   pointLabel: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
   },
   readingContainer: {
@@ -156,30 +156,30 @@ const styles = StyleSheet.create({
   },
   readingInput: {
     width: 72,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
     borderRadius: 6,
     padding: 10,
     minHeight: 48,
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     textAlign: 'center',
     borderWidth: 2,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   unit: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     marginLeft: 6,
     width: 20,
   },
   legend: {
     marginTop: 12,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 8,
     padding: 10,
   },
   legendTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 11,
     marginBottom: 6,
   },
@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   legendText: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 10,
   },
 });

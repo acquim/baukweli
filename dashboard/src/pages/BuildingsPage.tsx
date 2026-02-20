@@ -161,7 +161,7 @@ export function BuildingsPage() {
                       {caretakersQ.isLoading ? (
                         <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Loading caretakers...</span>
                       ) : caretakersQ.isError ? (
-                        <span className="text-xs" style={{ color: 'var(--danger, #f87171)' }}>Failed to load caretakers</span>
+                        <span className="text-xs" style={{ color: 'var(--danger, #FF3B30)' }}>Failed to load caretakers</span>
                       ) : caretakers.length === 0 ? (
                         <span className="text-xs" style={{ color: 'var(--text-muted)' }}>No caretakers in your org</span>
                       ) : (

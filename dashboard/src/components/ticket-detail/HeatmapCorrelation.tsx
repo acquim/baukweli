@@ -14,10 +14,10 @@ interface HeatmapCorrelationProps {
 }
 
 const RISK_COLORS: Record<string, string> = {
-  critical: '#f87171',
-  high: '#fb923c',
-  medium: '#fbbf24',
-  low: '#34d399',
+  critical: '#FF3B30',
+  high: '#FFAB00',
+  medium: '#FFD600',
+  low: '#00C853',
   none: 'var(--border)',
 };
 

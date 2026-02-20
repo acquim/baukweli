@@ -137,19 +137,19 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
   },
   dotOnline: {
-    backgroundColor: '#4ade80',
+    backgroundColor: '#00C853',
   },
   dotOffline: {
-    backgroundColor: '#ff4444',
+    backgroundColor: '#FF3B30',
   },
   dotPending: {
-    backgroundColor: '#ff9f43',
+    backgroundColor: '#FFAB00',
   },
   syncBadge: {
-    backgroundColor: '#ff9f43',
+    backgroundColor: '#FFAB00',
     borderRadius: 8,
     minWidth: 18,
     height: 18,
@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   syncBadgeText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 10,
     fontWeight: 'bold',
   },
@@ -171,11 +171,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   fullLabel: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 13,
   },
   lastSync: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 12,
     marginTop: 2,
   },

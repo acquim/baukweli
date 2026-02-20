@@ -2,25 +2,31 @@
 @import "tailwindcss";
 
 :root {
-  --bg-primary: #0f0f1e;
-  --bg-card: #1a1a2e;
-  --bg-card-hover: #222240;
-  --accent: #4f8cff;
-  --accent-hover: #6ba0ff;
-  --text-primary: #e4e4f0;
-  --text-secondary: #8888a8;
-  --text-muted: #5c5c78;
-  --border: #2a2a45;
-  --success: #34d399;
-  --warning: #fbbf24;
-  --danger: #f87171;
+  /* BAUKWELI Brand — Dark Schema */
+  --bg-primary: #0A1018;
+  --bg-card: #111B26;
+  --bg-card-hover: #1A2B3C;
+  --accent: #00F2FF;
+  --accent-hover: #33F5FF;
+  --text-primary: #E8EDF2;
+  --text-secondary: #5A7A94;
+  --text-muted: #3A5268;
+  --border: #1A2B3C;
+  --success: #00C853;
+  --warning: #FFAB00;
+  --danger: #FF3B30;
+  --bau-cobalt: #1A2B3C;
+  --ukweli-cyan: #00F2FF;
+  --truth-green: #00C853;
+  --risk-amber: #FFAB00;
+  --text-light: #8FA3B8;
 }
 
 body {
   margin: 0;
   background-color: var(--bg-primary);
   color: var(--text-primary);
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'IBM Plex Sans', 'Inter', system-ui, -apple-system, sans-serif;
 }
 
 /* Animations */
@@ -87,7 +93,7 @@ main {
 
 /* Leaflet dark theme overrides */
 .leaflet-container {
-  background: #0d0d1a !important;
+  background: #070D14 !important;
 }
 
 .leaflet-tile-pane {
@@ -101,7 +107,7 @@ main {
 }
 
 .leaflet-control-attribution {
-  background-color: rgba(26, 26, 46, 0.8) !important;
+  background-color: rgba(17, 27, 38, 0.8) !important;
   color: var(--text-muted) !important;
 }
 

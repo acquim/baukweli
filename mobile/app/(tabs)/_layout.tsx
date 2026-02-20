@@ -67,11 +67,11 @@ export default function TabsLayout() {
           />
         ),
         tabBarStyle: {
-          backgroundColor: '#1a1a2e',
-          borderTopColor: '#2a2a4e',
+          backgroundColor: '#111B26',
+          borderTopColor: '#1A2B3C',
         },
-        tabBarActiveTintColor: '#4f8cff',
-        tabBarInactiveTintColor: '#888',
+        tabBarActiveTintColor: '#00F2FF',
+        tabBarInactiveTintColor: '#5A7A94',
       }}
     >
       <Tabs.Screen
@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   iconFocused: {
-    backgroundColor: 'rgba(79, 140, 255, 0.1)',
+    backgroundColor: 'rgba(0, 242, 255, 0.1)',
   },
   iconText: {
     fontSize: 20,
@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -4,
     right: -8,
-    backgroundColor: '#ff4444',
+    backgroundColor: '#FF3B30',
     borderRadius: 10,
     minWidth: 18,
     height: 18,
@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   badgeText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 10,
     fontWeight: 'bold',
   },

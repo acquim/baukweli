@@ -16,30 +16,30 @@ export function PriorityCard({ ticket, rank, onPress, isCompleted }: PriorityCar
   const getCategoryColor = (category: string): string => {
     switch (category) {
       case 'LEGAL_MOLD':
-        return '#ff4444';
+        return '#FF3B30';
       case 'SAFETY_FIRE':
         return '#ff6b35';
       case 'MEP_PLUMBING':
-        return '#4f8cff';
+        return '#00F2FF';
       case 'MEP_HEATING':
-        return '#ff9f43';
+        return '#FFAB00';
       case 'MEP_ELECTRIC':
-        return '#ffd93d';
+        return '#FFD600';
       default:
-        return '#888';
+        return '#5A7A94';
     }
   };
 
   const getRankBadgeStyle = (rank: number) => {
     switch (rank) {
       case 1:
-        return { backgroundColor: '#ff4444', borderColor: '#ff4444' };
+        return { backgroundColor: '#FF3B30', borderColor: '#FF3B30' };
       case 2:
-        return { backgroundColor: '#ff9f43', borderColor: '#ff9f43' };
+        return { backgroundColor: '#FFAB00', borderColor: '#FFAB00' };
       case 3:
-        return { backgroundColor: '#ffd93d', borderColor: '#ffd93d' };
+        return { backgroundColor: '#FFD600', borderColor: '#FFD600' };
       default:
-        return { backgroundColor: '#888', borderColor: '#888' };
+        return { backgroundColor: '#5A7A94', borderColor: '#5A7A94' };
     }
   };
 
@@ -146,27 +146,27 @@ export function PriorityCard({ ticket, rank, onPress, isCompleted }: PriorityCar
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 12,
     marginBottom: 12,
     flexDirection: 'row',
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   completedCard: {
-    backgroundColor: 'rgba(74, 222, 128, 0.06)',
-    borderColor: 'rgba(74, 222, 128, 0.2)',
+    backgroundColor: 'rgba(0, 200, 83, 0.06)',
+    borderColor: 'rgba(0, 200, 83, 0.2)',
     opacity: 0.85,
   },
   rankContainer: {
     width: 48,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
     justifyContent: 'center',
     alignItems: 'center',
   },
   completedRankContainer: {
-    backgroundColor: 'rgba(74, 222, 128, 0.1)',
+    backgroundColor: 'rgba(0, 200, 83, 0.1)',
   },
   rankBadge: {
     width: 32,
@@ -182,15 +182,15 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#4ade80',
+    backgroundColor: '#00C853',
   },
   completedCheckmark: {
-    color: '#0f0f1e',
+    color: '#0A1018',
     fontSize: 18,
     fontWeight: 'bold',
   },
   completedLabel: {
-    color: '#4ade80',
+    color: '#00C853',
     fontSize: 10,
     fontWeight: '600',
     marginLeft: 8,
@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   rankText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 12,
     fontWeight: 'bold',
   },
@@ -218,17 +218,17 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   categoryText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 10,
     fontWeight: 'bold',
   },
   unitId: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     marginLeft: 8,
   },
   description: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
     lineHeight: 20,
     marginBottom: 10,
@@ -244,27 +244,27 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   indicator: {
-    backgroundColor: 'rgba(255, 159, 67, 0.1)',
+    backgroundColor: 'rgba(255, 171, 0, 0.1)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
   flaggedIndicator: {
-    backgroundColor: 'rgba(255, 68, 68, 0.1)',
+    backgroundColor: 'rgba(255, 59, 48, 0.1)',
   },
   indicatorText: {
-    color: '#ff9f43',
+    color: '#FFAB00',
     fontSize: 10,
   },
   scoreContainer: {
     alignItems: 'flex-end',
   },
   scoreLabel: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 10,
   },
   scoreValue: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 20,
     fontWeight: 'bold',
   },
@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
   },
   scoreBar: {
     height: 4,
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     borderRadius: 2,
     flexDirection: 'row',
     overflow: 'hidden',
@@ -282,19 +282,19 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   severitySegment: {
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
   },
   recurrenceSegment: {
-    backgroundColor: '#ff9f43',
+    backgroundColor: '#FFAB00',
   },
   humanSegment: {
-    backgroundColor: '#ff4444',
+    backgroundColor: '#FF3B30',
   },
   scoreLegend: {
     marginTop: 4,
   },
   scoreLegendText: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 9,
   },
 });

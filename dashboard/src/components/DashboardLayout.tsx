@@ -5,6 +5,29 @@ import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings } 
 import { api } from '@/lib/api';
 import type { MeResponse } from '@/types/api';
 
+function BaukweliCube({ size = 24 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <polygon points="60,15 100,38 60,61 20,38" fill="#2A3F52" opacity="0.95"/>
+      <polygon points="20,38 60,61 60,107 20,84" fill="#142230" opacity="0.95"/>
+      <polygon points="60,61 100,38 100,84 60,107" fill="#1E3344" opacity="0.95"/>
+      <g stroke="#00F2FF" strokeOpacity="0.35" strokeWidth="1" fill="none">
+        <line x1="60" y1="15" x2="100" y2="38"/>
+        <line x1="100" y1="38" x2="60" y2="61"/>
+        <line x1="60" y1="61" x2="20" y2="38"/>
+        <line x1="20" y1="38" x2="60" y2="15"/>
+        <line x1="20" y1="38" x2="20" y2="84"/>
+        <line x1="20" y1="84" x2="60" y2="107"/>
+        <line x1="60" y1="61" x2="60" y2="107"/>
+        <line x1="100" y1="38" x2="100" y2="84"/>
+        <line x1="100" y1="84" x2="60" y2="107"/>
+      </g>
+      <circle cx="100" cy="38" r="4" fill="#00F2FF" opacity="0.9"/>
+      <circle cx="100" cy="38" r="2.5" fill="#FFFFFF" opacity="0.85"/>
+    </svg>
+  );
+}
+
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Overview' },
   { to: '/buildings', icon: Building2, label: 'Buildings' },
@@ -24,13 +47,13 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 const ROLE_COLORS: Record<string, string> = {
-  admin: '#f87171',
-  pm: '#4f8cff',
-  caretaker: '#34d399',
-  auditor: '#a78bfa',
-  viewer: '#94a3b8',
-  manager: '#4f8cff',
-  inspector: '#34d399',
+  admin: '#FF3B30',
+  pm: '#00F2FF',
+  caretaker: '#00C853',
+  auditor: '#8FA3B8',
+  viewer: '#5A7A94',
+  manager: '#00F2FF',
+  inspector: '#00C853',
 };
 
 export function DashboardLayout() {
@@ -76,8 +99,10 @@ export function DashboardLayout() {
       >
         <div className="flex items-center justify-between px-6 py-5 border-b" style={{ borderColor: 'var(--border)' }}>
           <div className="flex items-center gap-3">
-            <Building2 size={24} style={{ color: 'var(--accent)' }} />
-            <span className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Baukweli</span>
+            <BaukweliCube size={28} />
+            <span className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
+              <span style={{ color: 'var(--text-light)' }}>BAU</span><span style={{ color: 'var(--accent)' }}>KWELI</span>
+            </span>
           </div>
           <button
             className="md:hidden p-1 rounded-lg cursor-pointer"
@@ -134,8 +159,8 @@ export function DashboardLayout() {
                 <span
                   className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
                   style={{
-                    color: ROLE_COLORS[profile.role] || '#94a3b8',
-                    backgroundColor: `${ROLE_COLORS[profile.role] || '#94a3b8'}20`,
+                    color: ROLE_COLORS[profile.role] || '#5A7A94',
+                    backgroundColor: `${ROLE_COLORS[profile.role] || '#5A7A94'}20`,
                   }}
                 >
                   {ROLE_LABELS[profile.role] || profile.role}
@@ -172,8 +197,10 @@ export function DashboardLayout() {
             <Menu size={22} />
           </button>
           <div className="flex items-center gap-2 flex-1">
-            <Building2 size={18} style={{ color: 'var(--accent)' }} />
-            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Baukweli</span>
+            <BaukweliCube size={22} />
+            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+              <span style={{ color: 'var(--text-light)' }}>BAU</span><span style={{ color: 'var(--accent)' }}>KWELI</span>
+            </span>
           </div>
           <button
             onClick={() => logout({ logoutParams: { returnTo: window.location.origin } })}

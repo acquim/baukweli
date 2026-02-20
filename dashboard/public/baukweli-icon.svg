@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <defs>
+    <linearGradient id="topFace" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2A3F52"/>
+      <stop offset="100%" stop-color="#1A2B3C"/>
+    </linearGradient>
+    <linearGradient id="leftFace" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#142230"/>
+      <stop offset="100%" stop-color="#0E1A26"/>
+    </linearGradient>
+    <linearGradient id="rightFace" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E3344"/>
+      <stop offset="100%" stop-color="#152636"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" rx="16" fill="#0A1018"/>
+  <g transform="translate(60,60) scale(0.38) translate(-400,-275)">
+    <polygon points="400,125 540,205 400,285 260,205" fill="url(#topFace)" opacity="0.95"/>
+    <polygon points="260,205 400,285 400,425 260,345" fill="url(#leftFace)" opacity="0.95"/>
+    <polygon points="400,285 540,205 540,345 400,425" fill="url(#rightFace)" opacity="0.95"/>
+    <g stroke="#00F2FF" stroke-opacity="0.3" stroke-width="1.5" fill="none">
+      <line x1="400" y1="125" x2="540" y2="205"/>
+      <line x1="540" y1="205" x2="400" y2="285"/>
+      <line x1="400" y1="285" x2="260" y2="205"/>
+      <line x1="260" y1="205" x2="400" y2="125"/>
+      <line x1="260" y1="205" x2="260" y2="345"/>
+      <line x1="260" y1="345" x2="400" y2="425"/>
+      <line x1="400" y1="285" x2="400" y2="425"/>
+      <line x1="540" y1="205" x2="540" y2="345"/>
+      <line x1="540" y1="345" x2="400" y2="425"/>
+    </g>
+    <circle cx="540" cy="205" r="8" fill="#00F2FF" opacity="0.9"/>
+    <circle cx="540" cy="205" r="4.5" fill="#FFFFFF" opacity="0.85"/>
+  </g>
+</svg>

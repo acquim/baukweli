@@ -141,12 +141,12 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   label: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 14,
     marginBottom: 12,
   },
   required: {
-    color: '#ff4444',
+    color: '#FF3B30',
   },
   buttonsRow: {
     flexDirection: 'row',
@@ -154,12 +154,12 @@ const styles = StyleSheet.create({
   },
   photoButton: {
     flex: 1,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 10,
     padding: 16,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
     borderStyle: 'dashed',
     minHeight: 64,
     justifyContent: 'center',
@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   photoButtonText: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 13,
   },
   photosGrid: {
@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 8,
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
   },
   removeButton: {
     position: 'absolute',
@@ -194,12 +194,12 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#ff4444',
+    backgroundColor: '#FF3B30',
     justifyContent: 'center',
     alignItems: 'center',
   },
   removeButtonText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 20,
     fontWeight: 'bold',
     lineHeight: 22,

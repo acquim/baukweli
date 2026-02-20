@@ -6,16 +6,16 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function getRiskColor(riskScore: number): string {
-  if (riskScore >= 75) return '#f87171'; // red
-  if (riskScore >= 50) return '#fbbf24'; // yellow
-  if (riskScore >= 25) return '#4f8cff'; // blue/accent
-  return '#34d399'; // green
+  if (riskScore >= 75) return '#FF3B30'; // critical
+  if (riskScore >= 50) return '#FFAB00'; // risk amber
+  if (riskScore >= 25) return '#00F2FF'; // ukweli cyan
+  return '#00C853'; // truth green
 }
 
 export function getGhostRateColor(rate: number): string {
-  if (rate >= 60) return '#f87171';
-  if (rate >= 30) return '#fbbf24';
-  return '#34d399';
+  if (rate >= 60) return '#FF3B30';
+  if (rate >= 30) return '#FFAB00';
+  return '#00C853';
 }
 
 export function formatCategory(cat: string): string {
@@ -23,18 +23,18 @@ export function formatCategory(cat: string): string {
 }
 
 export const STATUS_COLORS: Record<string, string> = {
-  detected: '#4f8cff',
-  assigned: '#fbbf24',
-  inspected: '#a78bfa',
-  resolved: '#34d399',
+  detected: '#5A7A94',
+  assigned: '#FFAB00',
+  inspected: '#00F2FF',
+  resolved: '#00C853',
 };
 
-export const CATEGORY_COLORS = ['#4f8cff', '#f87171', '#fbbf24', '#34d399', '#a78bfa', '#fb923c', '#67e8f9', '#f472b6'];
+export const CATEGORY_COLORS = ['#00F2FF', '#FF3B30', '#FFAB00', '#00C853', '#8FA3B8', '#FF6B35', '#FFD600', '#5A7A94'];
 
 export function getVendorRiskLevel(ghostRate: number): { label: string; color: string; bgColor: string } {
-  if (ghostRate > 50) return { label: 'High', color: '#f87171', bgColor: 'rgba(248,113,113,0.15)' };
-  if (ghostRate > 20) return { label: 'Med', color: '#fbbf24', bgColor: 'rgba(251,191,36,0.15)' };
-  return { label: 'Low', color: '#34d399', bgColor: 'rgba(52,211,153,0.15)' };
+  if (ghostRate > 50) return { label: 'High', color: '#FF3B30', bgColor: 'rgba(255,59,48,0.15)' };
+  if (ghostRate > 20) return { label: 'Med', color: '#FFAB00', bgColor: 'rgba(255,171,0,0.15)' };
+  return { label: 'Low', color: '#00C853', bgColor: 'rgba(0,200,83,0.15)' };
 }
 
 export function formatCurrency(value: number | null): string {

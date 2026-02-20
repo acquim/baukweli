@@ -13,7 +13,7 @@ function EvidenceBadge({ met, label }: { met: boolean; label: string }) {
     <span
       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors"
       style={{
-        backgroundColor: met ? 'rgba(52, 211, 153, 0.15)' : 'rgba(248, 113, 113, 0.15)',
+        backgroundColor: met ? 'rgba(0, 200, 83, 0.15)' : 'rgba(255, 59, 48, 0.15)',
         color: met ? 'var(--success)' : 'var(--danger)',
       }}
       title={met ? `${label}: Present` : `${label}: Missing`}
@@ -147,6 +147,7 @@ export function LiabilityShieldView({ cases, avgCompletion }: LiabilityShieldPro
                 <td className="px-4 py-3 max-w-xs truncate">
                   <Link
                     to={`/ticket/${c.ticket_id}`}
+                    state={{ fromLabel: 'Liability Shield' }}
                     className="hover:underline"
                     style={{ color: 'var(--accent)' }}
                   >

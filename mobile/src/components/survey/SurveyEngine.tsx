@@ -74,7 +74,7 @@ export function SurveyEngine({
               value={(value as string) || ''}
               onChangeText={(text) => onDataChange(field.id, text)}
               placeholder={field.placeholder}
-              placeholderTextColor="#666"
+              placeholderTextColor="#3A5268"
             />
           </View>
         );
@@ -91,7 +91,7 @@ export function SurveyEngine({
               value={(value as string) || ''}
               onChangeText={(text) => onDataChange(field.id, text)}
               placeholder={field.placeholder}
-              placeholderTextColor="#666"
+              placeholderTextColor="#3A5268"
               multiline
               numberOfLines={4}
             />
@@ -115,7 +115,7 @@ export function SurveyEngine({
               }}
               keyboardType="numeric"
               placeholder={field.placeholder}
-              placeholderTextColor="#666"
+              placeholderTextColor="#3A5268"
             />
           </View>
         );
@@ -162,8 +162,8 @@ export function SurveyEngine({
               <Switch
                 value={!!value}
                 onValueChange={(checked) => onDataChange(field.id, checked)}
-                trackColor={{ false: '#2a2a4e', true: '#4f8cff' }}
-                thumbColor={value ? '#fff' : '#888'}
+                trackColor={{ false: '#1A2B3C', true: '#00F2FF' }}
+                thumbColor={value ? '#E8EDF2' : '#5A7A94'}
               />
               <Text style={styles.checkboxLabel}>{field.label}</Text>
             </TouchableOpacity>
@@ -244,16 +244,16 @@ const styles = StyleSheet.create({
   section: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   sectionTitle: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 18,
     fontWeight: 'bold',
     marginBottom: 4,
   },
   sectionDescription: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 13,
     marginBottom: 16,
   },
@@ -261,25 +261,25 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   fieldLabel: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 14,
     marginBottom: 8,
   },
   required: {
-    color: '#ff4444',
+    color: '#FF3B30',
   },
   unit: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 12,
   },
   textInput: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 8,
     padding: 12,
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   textArea: {
     minHeight: 100,
@@ -291,25 +291,25 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   selectOption: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
     minHeight: 48,
     justifyContent: 'center',
   },
   selectOptionSelected: {
-    backgroundColor: '#4f8cff',
-    borderColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
+    borderColor: '#00F2FF',
   },
   selectOptionText: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 14,
   },
   selectOptionTextSelected: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontWeight: '600',
   },
   checkboxContainer: {
@@ -318,18 +318,18 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   checkboxLabel: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     marginLeft: 12,
     flex: 1,
   },
   instructionContainer: {
-    backgroundColor: 'rgba(79, 140, 255, 0.1)',
+    backgroundColor: 'rgba(0, 242, 255, 0.1)',
     borderRadius: 10,
     padding: 14,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: 'rgba(79, 140, 255, 0.3)',
+    borderColor: 'rgba(0, 242, 255, 0.3)',
   },
   instructionIconRow: {
     flexDirection: 'row',
@@ -341,12 +341,12 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   instructionLabel: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 14,
     fontWeight: '600',
   },
   instructionText: {
-    color: '#ccc',
+    color: '#B8C8D8',
     fontSize: 14,
     lineHeight: 20,
   },

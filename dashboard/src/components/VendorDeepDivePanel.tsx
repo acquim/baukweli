@@ -113,7 +113,7 @@ export function VendorDeepDivePanel({ vendorId, onClose }: VendorDeepDivePanelPr
                       <span
                         key={s.category}
                         className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium"
-                        style={{ backgroundColor: 'rgba(52,211,153,0.15)', color: '#34d399' }}
+                        style={{ backgroundColor: 'rgba(0,200,83,0.15)', color: '#00C853' }}
                       >
                         <CheckCircle size={12} />
                         {formatCategory(s.category)} ({s.count})

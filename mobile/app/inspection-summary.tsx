@@ -60,7 +60,7 @@ export default function InspectionSummaryScreen() {
   if (isLoading) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#4ade80" />
+        <ActivityIndicator size="large" color="#00C853" />
       </View>
     );
   }
@@ -92,7 +92,7 @@ export default function InspectionSummaryScreen() {
           </>
         ) : isSyncing ? (
           <>
-            <ActivityIndicator size="small" color="#4f8cff" />
+            <ActivityIndicator size="small" color="#00F2FF" />
             <Text style={styles.syncText}>Syncing...</Text>
           </>
         ) : pendingSyncCount > 0 ? (
@@ -173,7 +173,7 @@ export default function InspectionSummaryScreen() {
           </TouchableOpacity>
         ) : loadingNext ? (
           <View style={styles.secondaryButton}>
-            <ActivityIndicator size="small" color="#4f8cff" />
+            <ActivityIndicator size="small" color="#00F2FF" />
           </View>
         ) : (
           <View style={styles.allDoneCard}>
@@ -190,7 +190,7 @@ export default function InspectionSummaryScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   scrollContent: {
     paddingBottom: 40,
@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
 
   // Success header
@@ -212,24 +212,24 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#4ade80',
+    backgroundColor: '#00C853',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 20,
   },
   checkMark: {
     fontSize: 40,
-    color: '#0f0f1e',
+    color: '#0A1018',
     fontWeight: 'bold',
   },
   successTitle: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 24,
     fontWeight: 'bold',
     marginBottom: 8,
   },
   successSubtitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 15,
   },
 
@@ -240,7 +240,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     marginHorizontal: 16,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 10,
     gap: 10,
   },
@@ -250,16 +250,16 @@ const styles = StyleSheet.create({
     borderRadius: 5,
   },
   syncedDot: {
-    backgroundColor: '#4ade80',
+    backgroundColor: '#00C853',
   },
   offlineDot: {
-    backgroundColor: '#ff9f43',
+    backgroundColor: '#FFAB00',
   },
   pendingDot: {
-    backgroundColor: '#ffd93d',
+    backgroundColor: '#FFD600',
   },
   syncText: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 13,
     flex: 1,
   },
@@ -267,14 +267,14 @@ const styles = StyleSheet.create({
   // Evidence card
   evidenceCard: {
     margin: 16,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   cardTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
@@ -285,14 +285,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   evidenceLabel: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
   },
   evidenceValue: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 14,
     fontWeight: '500',
   },
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   notesText: {
-    color: '#ccc',
+    color: '#B8C8D8',
     fontSize: 13,
     marginTop: 4,
     lineHeight: 20,
@@ -312,7 +312,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   primaryButton: {
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
     padding: 18,
     borderRadius: 12,
     alignItems: 'center',
@@ -320,35 +320,35 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primaryButtonText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 17,
     fontWeight: 'bold',
   },
   secondaryButton: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     padding: 18,
     borderRadius: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#4f8cff',
+    borderColor: '#00F2FF',
     minHeight: 56,
     justifyContent: 'center',
   },
   secondaryButtonText: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 16,
     fontWeight: '600',
   },
   allDoneCard: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     padding: 18,
     borderRadius: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   allDoneText: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
   },
 });

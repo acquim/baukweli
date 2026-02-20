@@ -50,7 +50,7 @@ export default function BuildingHeatmapScreen() {
   if (isLoading) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#4f8cff" />
+        <ActivityIndicator size="large" color="#00F2FF" />
         <Text style={styles.loadingText}>Loading heatmap...</Text>
       </View>
     );
@@ -93,19 +93,19 @@ export default function BuildingHeatmapScreen() {
         <Text style={styles.legendTitle}>Risk Levels</Text>
         <View style={styles.legendRow}>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#4ade80' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#00C853' }]} />
             <Text style={styles.legendText}>Low</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#ffd93d' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#FFD600' }]} />
             <Text style={styles.legendText}>Medium</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#ff9f43' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#FFAB00' }]} />
             <Text style={styles.legendText}>High</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#ff4444' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#FF3B30' }]} />
             <Text style={styles.legendText}>Critical</Text>
           </View>
         </View>
@@ -162,47 +162,47 @@ export default function BuildingHeatmapScreen() {
 function getRiskColor(level: string): string {
   switch (level) {
     case 'critical':
-      return '#ff4444';
+      return '#FF3B30';
     case 'high':
-      return '#ff9f43';
+      return '#FFAB00';
     case 'medium':
-      return '#ffd93d';
+      return '#FFD600';
     default:
-      return '#4ade80';
+      return '#00C853';
   }
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   loadingText: {
-    color: '#888',
+    color: '#5A7A94',
     marginTop: 12,
   },
   errorText: {
-    color: '#ff4444',
+    color: '#FF3B30',
     fontSize: 16,
   },
   header: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   buildingId: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 24,
     fontWeight: 'bold',
   },
   buildingAddress: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
     marginTop: 4,
   },
@@ -210,32 +210,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   statItem: {
     flex: 1,
     alignItems: 'center',
   },
   statValue: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 28,
     fontWeight: 'bold',
   },
   openCount: {
-    color: '#ff9f43',
+    color: '#FFAB00',
   },
   statLabel: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     marginTop: 4,
   },
   legend: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   legendTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
@@ -255,26 +255,26 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   legendText: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 12,
   },
   unitsList: {
     padding: 16,
   },
   unitsTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
     marginBottom: 12,
   },
   unitCard: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 10,
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   unitHeader: {
     flexDirection: 'row',
@@ -283,7 +283,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   unitId: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     fontWeight: '600',
   },
@@ -293,16 +293,16 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   riskBadgeText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 10,
     fontWeight: 'bold',
   },
   unitInfo: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 13,
   },
   ghostBadge: {
-    color: '#ff9f43',
+    color: '#FFAB00',
     fontSize: 12,
     marginTop: 6,
   },

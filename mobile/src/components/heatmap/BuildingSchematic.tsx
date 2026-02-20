@@ -39,15 +39,15 @@ export function BuildingSchematic({
   const getRiskColor = (level: string): string => {
     switch (level) {
       case 'critical':
-        return '#ff4444';
+        return '#FF3B30';
       case 'high':
-        return '#ff9f43';
+        return '#FFAB00';
       case 'medium':
-        return '#ffd93d';
+        return '#FFD600';
       case 'low':
-        return '#4ade80';
+        return '#00C853';
       default:
-        return '#2a2a4e';
+        return '#1A2B3C';
     }
   };
 
@@ -66,7 +66,7 @@ export function BuildingSchematic({
           y={0}
           width={width}
           height={height}
-          fill="#1a1a2e"
+          fill="#111B26"
           rx={8}
         />
 
@@ -80,7 +80,7 @@ export function BuildingSchematic({
               <SvgText
                 x={PADDING + 16}
                 y={floorY + UNIT_HEIGHT / 2 + 5}
-                fill="#888"
+                fill="#5A7A94"
                 fontSize={12}
                 textAnchor="middle"
               >
@@ -93,7 +93,7 @@ export function BuildingSchematic({
                 y1={floorY + UNIT_HEIGHT + 2}
                 x2={width - PADDING}
                 y2={floorY + UNIT_HEIGHT + 2}
-                stroke="#2a2a4e"
+                stroke="#1A2B3C"
                 strokeWidth={1}
               />
 
@@ -107,7 +107,7 @@ export function BuildingSchematic({
                 const unitY = floorY;
 
                 const riskLevel = unitData?.risk_level || 'none';
-                const fillColor = unitData ? getRiskColor(riskLevel) : '#2a2a4e';
+                const fillColor = unitData ? getRiskColor(riskLevel) : '#1A2B3C';
                 const hasIssues = unitData && unitData.open_ticket_count > 0;
 
                 return (
@@ -120,7 +120,7 @@ export function BuildingSchematic({
                       fill={fillColor}
                       rx={4}
                       opacity={hasIssues ? 1 : 0.3}
-                      stroke={hasIssues ? '#fff' : '#2a2a4e'}
+                      stroke={hasIssues ? '#E8EDF2' : '#1A2B3C'}
                       strokeWidth={hasIssues ? 1 : 0}
                     />
 
@@ -128,7 +128,7 @@ export function BuildingSchematic({
                     <SvgText
                       x={unitX + UNIT_WIDTH / 2}
                       y={unitY + UNIT_HEIGHT / 2 - 4}
-                      fill="#fff"
+                      fill="#E8EDF2"
                       fontSize={10}
                       fontWeight="bold"
                       textAnchor="middle"
@@ -141,7 +141,7 @@ export function BuildingSchematic({
                       <SvgText
                         x={unitX + UNIT_WIDTH / 2}
                         y={unitY + UNIT_HEIGHT / 2 + 12}
-                        fill="rgba(255,255,255,0.8)"
+                        fill="rgba(232,237,242,0.8)"
                         fontSize={9}
                         textAnchor="middle"
                       >
@@ -159,7 +159,7 @@ export function BuildingSchematic({
         <SvgText
           x={width / 2}
           y={PADDING - 4}
-          fill="#666"
+          fill="#3A5268"
           fontSize={10}
           textAnchor="middle"
         >
@@ -170,7 +170,7 @@ export function BuildingSchematic({
         <SvgText
           x={width / 2}
           y={height - 4}
-          fill="#666"
+          fill="#3A5268"
           fontSize={10}
           textAnchor="middle"
         >

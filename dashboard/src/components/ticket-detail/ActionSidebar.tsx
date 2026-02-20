@@ -60,7 +60,7 @@ export function ActionSidebar({ ticketId, status, vendor, category, evidenceRead
         disabled={!canApprove || statusMutation.isPending}
         className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         style={{
-          backgroundColor: canApprove ? 'rgba(79, 140, 255, 0.15)' : 'rgba(79, 140, 255, 0.05)',
+          backgroundColor: canApprove ? 'rgba(0, 242, 255, 0.15)' : 'rgba(0, 242, 255, 0.05)',
           color: 'var(--accent)',
         }}
       >
@@ -77,7 +77,7 @@ export function ActionSidebar({ ticketId, status, vendor, category, evidenceRead
         disabled={reportLoading || !canGenerateReport}
         className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         style={{
-          backgroundColor: canGenerateReport ? 'rgba(251, 191, 36, 0.15)' : 'rgba(251, 191, 36, 0.05)',
+          backgroundColor: canGenerateReport ? 'rgba(255, 171, 0, 0.15)' : 'rgba(255, 171, 0, 0.05)',
           color: 'var(--warning)',
         }}
       >
@@ -97,7 +97,7 @@ export function ActionSidebar({ ticketId, status, vendor, category, evidenceRead
             href={`mailto:${vendor.contact_email ?? ''}?subject=${encodeURIComponent(`[${category}] Ticket ${ticketId.slice(0, 8)}`)}`}
             className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors"
             style={{
-              backgroundColor: 'rgba(52, 211, 153, 0.15)',
+              backgroundColor: 'rgba(0, 200, 83, 0.15)',
               color: 'var(--success)',
             }}
           >

@@ -60,8 +60,8 @@ function DrawerAvatar({ picture }: { picture?: string }) {
   return (
     <View style={styles.largeAvatarFallback}>
       <Svg width={40} height={40} viewBox="0 0 24 24" fill="none">
-        <Circle cx="12" cy="8" r="4" fill="#fff" />
-        <Path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6" fill="#fff" />
+        <Circle cx="12" cy="8" r="4" fill="#E8EDF2" />
+        <Path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6" fill="#E8EDF2" />
       </Svg>
     </View>
   );
@@ -226,9 +226,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     bottom: 0,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
     borderLeftWidth: 1,
-    borderLeftColor: '#2a2a4e',
+    borderLeftColor: '#1A2B3C',
   },
   closeButton: {
     position: 'absolute',
@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   closeText: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 20,
   },
   scrollContent: {
@@ -257,7 +257,7 @@ const styles = StyleSheet.create({
     paddingTop: 32,
     paddingBottom: 24,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
     marginBottom: 16,
   },
   largeAvatar: {
@@ -270,43 +270,43 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 12,
   },
   userName: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 20,
     fontWeight: 'bold',
     marginBottom: 4,
   },
   userEmail: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 13,
     marginBottom: 10,
   },
   roleBadge: {
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
   roleBadgeText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 12,
     fontWeight: '600',
   },
   sectionCard: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   sectionTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 11,
     fontWeight: '600',
     letterSpacing: 0.5,
@@ -319,16 +319,16 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   statValue: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     fontWeight: '600',
     minWidth: 28,
   },
   statWarning: {
-    color: '#ff9f43',
+    color: '#FFAB00',
   },
   statLabel: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 13,
   },
   appInfo: {
@@ -336,12 +336,12 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   appName: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 12,
     fontWeight: '500',
   },
   appVersion: {
-    color: '#444',
+    color: '#2A3F52',
     fontSize: 11,
     marginTop: 2,
   },
@@ -351,14 +351,14 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 68, 68, 0.3)',
-    backgroundColor: 'rgba(255, 68, 68, 0.08)',
+    borderColor: 'rgba(255, 59, 48, 0.3)',
+    backgroundColor: 'rgba(255, 59, 48, 0.08)',
     alignItems: 'center',
     minHeight: 48,
     justifyContent: 'center',
   },
   logoutText: {
-    color: '#ff4444',
+    color: '#FF3B30',
     fontSize: 15,
     fontWeight: '600',
   },

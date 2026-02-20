@@ -25,7 +25,7 @@ export function GhostTimeline({ timeline, currentTicketId }: GhostTimelineProps)
       <h3 className="text-lg font-semibold flex items-center gap-2 mb-6" style={{ color: 'var(--text-primary)' }}>
         <Ghost size={18} style={{ color: 'var(--warning)' }} />
         Ghost Timeline
-        <span className="text-xs font-normal px-2 py-0.5 rounded-full" style={{ backgroundColor: 'rgba(251,191,36,0.15)', color: 'var(--warning)' }}>
+        <span className="text-xs font-normal px-2 py-0.5 rounded-full" style={{ backgroundColor: 'rgba(255,171,0,0.15)', color: 'var(--warning)' }}>
           {timeline.length} occurrences
         </span>
       </h3>
@@ -62,7 +62,7 @@ export function GhostTimeline({ timeline, currentTicketId }: GhostTimelineProps)
                   className="rounded-lg border p-4"
                   style={{
                     borderColor: isCurrent ? 'var(--accent)' : 'var(--border)',
-                    backgroundColor: isCurrent ? 'rgba(79, 140, 255, 0.05)' : 'transparent',
+                    backgroundColor: isCurrent ? 'rgba(0, 242, 255, 0.05)' : 'transparent',
                   }}
                 >
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
@@ -71,7 +71,7 @@ export function GhostTimeline({ timeline, currentTicketId }: GhostTimelineProps)
                     </span>
                     <span
                       className="px-2 py-0.5 rounded text-xs font-medium"
-                      style={{ backgroundColor: 'rgba(251,191,36,0.15)', color: 'var(--warning)' }}
+                      style={{ backgroundColor: 'rgba(255,171,0,0.15)', color: 'var(--warning)' }}
                     >
                       {formatCategory(entry.category)}
                     </span>
@@ -96,6 +96,7 @@ export function GhostTimeline({ timeline, currentTicketId }: GhostTimelineProps)
                   {!isCurrent && (
                     <Link
                       to={`/ticket/${entry.ticket_id}`}
+                      state={{ fromLabel: 'Ticket Detail' }}
                       className="inline-flex items-center gap-1.5 text-xs font-medium mb-2 transition-colors"
                       style={{ color: 'var(--accent)' }}
                       onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent-hover)'; }}

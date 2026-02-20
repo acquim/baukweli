@@ -14,18 +14,18 @@ function TenantStatusBanner({ status }: { status: string }) {
 
   const config = status === 'pending'
     ? {
-        bg: 'rgba(251, 191, 36, 0.1)',
-        border: 'rgba(251, 191, 36, 0.3)',
-        color: '#fbbf24',
-        icon: <Info size={16} style={{ color: '#fbbf24' }} />,
+        bg: 'rgba(255, 171, 0, 0.1)',
+        border: 'rgba(255, 171, 0, 0.3)',
+        color: '#FFAB00',
+        icon: <Info size={16} style={{ color: '#FFAB00' }} />,
         title: 'Setup in progress',
         message: 'Complete the steps below to activate your organization.',
       }
     : {
-        bg: 'rgba(248, 113, 113, 0.1)',
-        border: 'rgba(248, 113, 113, 0.3)',
-        color: '#f87171',
-        icon: <AlertTriangle size={16} style={{ color: '#f87171' }} />,
+        bg: 'rgba(255, 59, 48, 0.1)',
+        border: 'rgba(255, 59, 48, 0.3)',
+        color: '#FF3B30',
+        icon: <AlertTriangle size={16} style={{ color: '#FF3B30' }} />,
         title: 'Organization suspended',
         message: 'Contact support to restore access.',
       };
@@ -81,7 +81,7 @@ function ConnectionWizard({ org }: { org: OrganizationInfo }) {
             onClick={() => setSelected('sso')}
             className="text-left rounded-lg p-4 cursor-pointer transition-all"
             style={{
-              backgroundColor: selected === 'sso' ? 'rgba(79, 140, 255, 0.08)' : 'var(--bg-primary)',
+              backgroundColor: selected === 'sso' ? 'rgba(0, 242, 255, 0.08)' : 'var(--bg-primary)',
               border: `2px solid ${selected === 'sso' ? 'var(--accent)' : 'var(--border)'}`,
             }}
           >
@@ -99,7 +99,7 @@ function ConnectionWizard({ org }: { org: OrganizationInfo }) {
             onClick={() => setSelected('manual')}
             className="text-left rounded-lg p-4 cursor-pointer transition-all"
             style={{
-              backgroundColor: selected === 'manual' ? 'rgba(79, 140, 255, 0.08)' : 'var(--bg-primary)',
+              backgroundColor: selected === 'manual' ? 'rgba(0, 242, 255, 0.08)' : 'var(--bg-primary)',
               border: `2px solid ${selected === 'manual' ? 'var(--accent)' : 'var(--border)'}`,
             }}
           >
@@ -280,8 +280,8 @@ function SsoSection({ org }: { org: OrganizationInfo }) {
               <span
                 className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
                 style={{
-                  backgroundColor: 'rgba(52, 211, 153, 0.15)',
-                  color: '#34d399',
+                  backgroundColor: 'rgba(0, 200, 83, 0.15)',
+                  color: '#00C853',
                 }}
               >
                 Enabled
@@ -429,9 +429,9 @@ function RoleMappingsSection() {
           <div
             className="rounded-lg p-3 flex items-center gap-2 text-xs"
             style={{
-              backgroundColor: 'rgba(248, 113, 113, 0.1)',
-              border: '1px solid rgba(248, 113, 113, 0.3)',
-              color: '#f87171',
+              backgroundColor: 'rgba(255, 59, 48, 0.1)',
+              border: '1px solid rgba(255, 59, 48, 0.3)',
+              color: '#FF3B30',
             }}
           >
             <AlertTriangle size={14} />
@@ -560,7 +560,7 @@ function RoleMappingsSection() {
                         <span
                           className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
                           style={{
-                            backgroundColor: 'rgba(79, 140, 255, 0.1)',
+                            backgroundColor: 'rgba(0, 242, 255, 0.1)',
                             color: 'var(--accent)',
                           }}
                         >
@@ -712,13 +712,13 @@ function ScimTokensSection() {
           <div
             className="rounded-lg p-4 space-y-2"
             style={{
-              backgroundColor: 'rgba(251, 191, 36, 0.1)',
-              border: '1px solid rgba(251, 191, 36, 0.3)',
+              backgroundColor: 'rgba(255, 171, 0, 0.1)',
+              border: '1px solid rgba(255, 171, 0, 0.3)',
             }}
           >
             <div className="flex items-center gap-2">
-              <AlertTriangle size={14} style={{ color: '#fbbf24' }} />
-              <span className="text-xs font-medium" style={{ color: '#fbbf24' }}>
+              <AlertTriangle size={14} style={{ color: '#FFAB00' }} />
+              <span className="text-xs font-medium" style={{ color: '#FFAB00' }}>
                 Copy this token now — it won't be shown again
               </span>
             </div>
@@ -736,7 +736,7 @@ function ScimTokensSection() {
               <button
                 onClick={handleCopy}
                 className="p-2 rounded-lg cursor-pointer shrink-0"
-                style={{ color: copied ? '#34d399' : 'var(--text-secondary)', border: '1px solid var(--border)' }}
+                style={{ color: copied ? '#00C853' : 'var(--text-secondary)', border: '1px solid var(--border)' }}
               >
                 {copied ? <Check size={14} /> : <Copy size={14} />}
               </button>
@@ -835,8 +835,8 @@ function ScimTokensSection() {
                       <span
                         className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
                         style={{
-                          backgroundColor: token.is_active ? 'rgba(52, 211, 153, 0.15)' : 'rgba(156, 163, 175, 0.15)',
-                          color: token.is_active ? '#34d399' : 'var(--text-muted)',
+                          backgroundColor: token.is_active ? 'rgba(0, 200, 83, 0.15)' : 'rgba(90, 122, 148, 0.15)',
+                          color: token.is_active ? '#00C853' : 'var(--text-muted)',
                         }}
                       >
                         {token.is_active ? 'Active' : 'Revoked'}

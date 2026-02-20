@@ -97,7 +97,7 @@ export default function BriefingScreen() {
   if (loadingBuildings) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#4f8cff" />
+        <ActivityIndicator size="large" color="#00F2FF" />
         <Text style={styles.loadingText}>Loading buildings...</Text>
       </View>
     );
@@ -110,7 +110,7 @@ export default function BriefingScreen() {
         <RefreshControl
           refreshing={isRefetching}
           onRefresh={() => refetch()}
-          tintColor="#4f8cff"
+          tintColor="#00F2FF"
         />
       }
     >
@@ -156,7 +156,7 @@ export default function BriefingScreen() {
         <>
           {loadingBriefing ? (
             <View style={styles.loadingContainer}>
-              <ActivityIndicator size="small" color="#4f8cff" />
+              <ActivityIndicator size="small" color="#00F2FF" />
             </View>
           ) : briefing ? (
             <>
@@ -193,7 +193,7 @@ export default function BriefingScreen() {
                 >
                   <Text style={[
                     styles.statValue,
-                    { color: '#ff9f43' },
+                    { color: '#FFAB00' },
                     activeFilter === 'recurring' && styles.statValueActive,
                   ]}>
                     {briefing.ghost_count}
@@ -215,7 +215,7 @@ export default function BriefingScreen() {
                 >
                   <Text style={[
                     styles.statValue,
-                    { color: '#ff4444' },
+                    { color: '#FF3B30' },
                     activeFilter === 'flagged' && styles.statValueActive,
                   ]}>
                     {briefing.human_flagged_count}
@@ -320,16 +320,16 @@ export default function BriefingScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
   },
   loadingText: {
-    color: '#888',
+    color: '#5A7A94',
     marginTop: 12,
   },
   loadingContainer: {
@@ -346,66 +346,66 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   sectionTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
   },
   clearFilterText: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 12,
     fontWeight: '600',
   },
   buildingSelector: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     padding: 16,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   buildingName: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 18,
     fontWeight: 'bold',
   },
   buildingAddress: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
     marginTop: 4,
   },
   placeholderText: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 16,
   },
   dropdownArrow: {
     position: 'absolute',
     right: 16,
     top: 20,
-    color: '#888',
+    color: '#5A7A94',
   },
   buildingList: {
     marginTop: 8,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
     overflow: 'hidden',
   },
   buildingItem: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a2a4e',
+    borderBottomColor: '#1A2B3C',
   },
   buildingItemSelected: {
-    backgroundColor: 'rgba(79, 140, 255, 0.1)',
+    backgroundColor: 'rgba(0, 242, 255, 0.1)',
   },
   buildingItemName: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     fontWeight: '600',
   },
   buildingItemAddress: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 13,
     marginTop: 2,
   },
@@ -416,7 +416,7 @@ const styles = StyleSheet.create({
   },
   statItem: {
     flex: 1,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     padding: 16,
     borderRadius: 12,
     alignItems: 'center',
@@ -426,32 +426,32 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   statItemActive: {
-    borderColor: '#4f8cff',
-    backgroundColor: 'rgba(79, 140, 255, 0.12)',
+    borderColor: '#00F2FF',
+    backgroundColor: 'rgba(0, 242, 255, 0.12)',
   },
   statItemRecurring: {
-    borderColor: '#ff9f43',
-    backgroundColor: 'rgba(255, 159, 67, 0.12)',
+    borderColor: '#FFAB00',
+    backgroundColor: 'rgba(255, 171, 0, 0.12)',
   },
   statItemFlagged: {
-    borderColor: '#ff4444',
-    backgroundColor: 'rgba(255, 68, 68, 0.12)',
+    borderColor: '#FF3B30',
+    backgroundColor: 'rgba(255, 59, 48, 0.12)',
   },
   statValue: {
-    color: '#4f8cff',
+    color: '#00F2FF',
     fontSize: 28,
     fontWeight: 'bold',
   },
   statValueActive: {
-    color: '#fff',
+    color: '#E8EDF2',
   },
   statLabel: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 12,
     marginTop: 4,
   },
   statLabelActive: {
-    color: '#ccc',
+    color: '#B8C8D8',
   },
   actionsRow: {
     flexDirection: 'row',
@@ -460,13 +460,13 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     flex: 1,
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
     padding: 14,
     borderRadius: 10,
     alignItems: 'center',
   },
   actionButtonText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     fontWeight: '600',
   },
@@ -479,25 +479,25 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   emptyTitle: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 20,
     fontWeight: 'bold',
     marginBottom: 8,
   },
   emptyText: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 14,
     textAlign: 'center',
   },
   offlineBanner: {
-    backgroundColor: '#ff9f43',
+    backgroundColor: '#FFAB00',
     padding: 12,
     margin: 16,
     borderRadius: 8,
     alignItems: 'center',
   },
   offlineText: {
-    color: '#1a1a2e',
+    color: '#111B26',
     fontWeight: '600',
   },
 });

@@ -115,7 +115,7 @@ export function PortfolioMap({ buildings, activeFilter, focusBuildingId, onFocus
             }}
           >
             <Popup>
-              <div style={{ color: '#1a1a2e', minWidth: 200 }}>
+              <div style={{ color: '#111B26', minWidth: 200 }}>
                 <strong>{b.erp_id}</strong>
                 <br />
                 <span style={{ fontSize: 12 }}>{b.address}</span>
@@ -125,8 +125,8 @@ export function PortfolioMap({ buildings, activeFilter, focusBuildingId, onFocus
                     marginTop: 4,
                     padding: '2px 6px',
                     borderRadius: 4,
-                    backgroundColor: '#fef2f2',
-                    color: '#dc2626',
+                    backgroundColor: 'rgba(255,59,48,0.1)',
+                    color: '#FF3B30',
                     fontSize: 10,
                     fontWeight: 600,
                     display: 'inline-block',

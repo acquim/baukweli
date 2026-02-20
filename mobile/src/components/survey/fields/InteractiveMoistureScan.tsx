@@ -38,19 +38,19 @@ const ZONES: ZoneConfig[] = [
 ];
 
 function getReadingColor(reading: number | undefined): string {
-  if (reading === undefined) return 'rgba(42, 42, 78, 0.5)';
-  if (reading >= 80) return 'rgba(255, 68, 68, 0.4)';
-  if (reading >= 60) return 'rgba(255, 159, 67, 0.4)';
-  if (reading >= 40) return 'rgba(255, 217, 61, 0.4)';
-  return 'rgba(74, 222, 128, 0.4)';
+  if (reading === undefined) return 'rgba(26, 43, 60, 0.5)';
+  if (reading >= 80) return 'rgba(255, 59, 48, 0.4)';
+  if (reading >= 60) return 'rgba(255, 171, 0, 0.4)';
+  if (reading >= 40) return 'rgba(255, 214, 0, 0.4)';
+  return 'rgba(0, 200, 83, 0.4)';
 }
 
 function getReadingStrokeColor(reading: number | undefined): string {
-  if (reading === undefined) return '#2a2a4e';
-  if (reading >= 80) return '#ff4444';
-  if (reading >= 60) return '#ff9f43';
-  if (reading >= 40) return '#ffd93d';
-  return '#4ade80';
+  if (reading === undefined) return '#1A2B3C';
+  if (reading >= 80) return '#FF3B30';
+  if (reading >= 60) return '#FFAB00';
+  if (reading >= 40) return '#FFD600';
+  return '#00C853';
 }
 
 export function InteractiveMoistureScan({ field, value, onChange }: InteractiveMoistureScanProps) {
@@ -98,25 +98,25 @@ export function InteractiveMoistureScan({ field, value, onChange }: InteractiveM
       <View style={styles.svgContainer}>
         <Svg width={300} height={200} viewBox="0 0 300 200">
           {/* Room outline */}
-          <Rect x={5} y={5} width={290} height={190} fill="#1a1a2e" stroke="#2a2a4e" strokeWidth={2} rx={4} />
+          <Rect x={5} y={5} width={290} height={190} fill="#111B26" stroke="#1A2B3C" strokeWidth={2} rx={4} />
 
           {/* Ceiling line */}
-          <Line x1={5} y1={55} x2={295} y2={55} stroke="#2a2a4e" strokeWidth={1} />
+          <Line x1={5} y1={55} x2={295} y2={55} stroke="#1A2B3C" strokeWidth={1} />
 
           {/* Floor line */}
-          <Line x1={5} y1={155} x2={295} y2={155} stroke="#2a2a4e" strokeWidth={1} />
+          <Line x1={5} y1={155} x2={295} y2={155} stroke="#1A2B3C" strokeWidth={1} />
 
           {/* Wall texture lines */}
-          <Line x1={5} y1={80} x2={5} y2={155} stroke="#2a2a4e" strokeWidth={2} />
-          <Line x1={295} y1={55} x2={295} y2={155} stroke="#2a2a4e" strokeWidth={2} />
+          <Line x1={5} y1={80} x2={5} y2={155} stroke="#1A2B3C" strokeWidth={2} />
+          <Line x1={295} y1={55} x2={295} y2={155} stroke="#1A2B3C" strokeWidth={2} />
 
           {/* Window frame */}
-          <Rect x={100} y={65} width={100} height={60} fill="#0f0f1e" stroke="#555" strokeWidth={1.5} rx={2} />
-          <Line x1={150} y1={65} x2={150} y2={125} stroke="#555" strokeWidth={1} />
-          <Line x1={100} y1={95} x2={200} y2={95} stroke="#555" strokeWidth={1} />
+          <Rect x={100} y={65} width={100} height={60} fill="#0A1018" stroke="#3A5268" strokeWidth={1.5} rx={2} />
+          <Line x1={150} y1={65} x2={150} y2={125} stroke="#3A5268" strokeWidth={1} />
+          <Line x1={100} y1={95} x2={200} y2={95} stroke="#3A5268" strokeWidth={1} />
 
           {/* Corner wall junction */}
-          <Line x1={80} y1={5} x2={80} y2={55} stroke="#2a2a4e" strokeWidth={1} strokeDasharray="4 2" />
+          <Line x1={80} y1={5} x2={80} y2={55} stroke="#1A2B3C" strokeWidth={1} strokeDasharray="4 2" />
 
           {/* Interactive zones */}
           {zoneMap.map((zone) => {
@@ -137,7 +137,7 @@ export function InteractiveMoistureScan({ field, value, onChange }: InteractiveM
                 <SvgText
                   x={zone.x + zone.width / 2}
                   y={zone.y + zone.height / 2 - 6}
-                  fill="#fff"
+                  fill="#E8EDF2"
                   fontSize={10}
                   fontWeight="bold"
                   textAnchor="middle"
@@ -147,7 +147,7 @@ export function InteractiveMoistureScan({ field, value, onChange }: InteractiveM
                 <SvgText
                   x={zone.x + zone.width / 2}
                   y={zone.y + zone.height / 2 + 10}
-                  fill={reading !== undefined ? '#fff' : '#666'}
+                  fill={reading !== undefined ? '#E8EDF2' : '#3A5268'}
                   fontSize={reading !== undefined ? 14 : 10}
                   fontWeight={reading !== undefined ? 'bold' : 'normal'}
                   textAnchor="middle"
@@ -159,8 +159,8 @@ export function InteractiveMoistureScan({ field, value, onChange }: InteractiveM
           })}
 
           {/* Labels */}
-          <SvgText x={150} y={48} fill="#666" fontSize={9} textAnchor="middle">CEILING</SvgText>
-          <SvgText x={150} y={170} fill="#666" fontSize={9} textAnchor="middle">FLOOR</SvgText>
+          <SvgText x={150} y={48} fill="#3A5268" fontSize={9} textAnchor="middle">CEILING</SvgText>
+          <SvgText x={150} y={170} fill="#3A5268" fontSize={9} textAnchor="middle">FLOOR</SvgText>
         </Svg>
 
         {/* Touchable overlay for zones */}
@@ -187,19 +187,19 @@ export function InteractiveMoistureScan({ field, value, onChange }: InteractiveM
         <Text style={styles.legendTitle}>Reading Guide:</Text>
         <View style={styles.legendRow}>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#4ade80' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#00C853' }]} />
             <Text style={styles.legendText}>&lt;40%</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#ffd93d' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#FFD600' }]} />
             <Text style={styles.legendText}>40-60%</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#ff9f43' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#FFAB00' }]} />
             <Text style={styles.legendText}>60-80%</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#ff4444' }]} />
+            <View style={[styles.legendDot, { backgroundColor: '#FF3B30' }]} />
             <Text style={styles.legendText}>&gt;80%</Text>
           </View>
         </View>
@@ -223,7 +223,7 @@ export function InteractiveMoistureScan({ field, value, onChange }: InteractiveM
               onChangeText={setInputValue}
               keyboardType="numeric"
               placeholder="0"
-              placeholderTextColor="#666"
+              placeholderTextColor="#3A5268"
               autoFocus
               selectTextOnFocus
             />
@@ -254,20 +254,20 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   label: {
-    color: '#aaa',
+    color: '#8FA3B8',
     fontSize: 14,
     marginBottom: 8,
   },
   required: {
-    color: '#ff4444',
+    color: '#FF3B30',
   },
   mandatory: {
-    color: '#ff9f43',
+    color: '#FFAB00',
     fontSize: 12,
     marginBottom: 8,
   },
   hint: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 12,
     marginBottom: 12,
     fontStyle: 'italic',
@@ -277,11 +277,11 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     width: 300,
     height: 200,
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
     borderRadius: 10,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   zoneTouchArea: {
     position: 'absolute',
@@ -289,12 +289,12 @@ const styles = StyleSheet.create({
   },
   legend: {
     marginTop: 12,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 8,
     padding: 10,
   },
   legendTitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 11,
     marginBottom: 6,
   },
@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   legendText: {
-    color: '#666',
+    color: '#3A5268',
     fontSize: 10,
   },
   modalOverlay: {
@@ -325,36 +325,36 @@ const styles = StyleSheet.create({
     padding: 40,
   },
   modalContent: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#111B26',
     borderRadius: 16,
     padding: 24,
     width: '100%',
     borderWidth: 1,
-    borderColor: '#2a2a4e',
+    borderColor: '#1A2B3C',
   },
   modalTitle: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 18,
     fontWeight: 'bold',
     textAlign: 'center',
   },
   modalSubtitle: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 13,
     textAlign: 'center',
     marginTop: 4,
     marginBottom: 16,
   },
   modalInput: {
-    backgroundColor: '#0f0f1e',
+    backgroundColor: '#0A1018',
     borderRadius: 10,
     padding: 16,
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 28,
     fontWeight: 'bold',
     textAlign: 'center',
     borderWidth: 2,
-    borderColor: '#4f8cff',
+    borderColor: '#00F2FF',
     minHeight: 64,
   },
   modalActions: {
@@ -366,13 +366,13 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 14,
     borderRadius: 10,
-    backgroundColor: '#2a2a4e',
+    backgroundColor: '#1A2B3C',
     alignItems: 'center',
     minHeight: 48,
     justifyContent: 'center',
   },
   modalCancelText: {
-    color: '#888',
+    color: '#5A7A94',
     fontSize: 16,
     fontWeight: '600',
   },
@@ -380,13 +380,13 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 14,
     borderRadius: 10,
-    backgroundColor: '#4f8cff',
+    backgroundColor: '#00F2FF',
     alignItems: 'center',
     minHeight: 48,
     justifyContent: 'center',
   },
   modalDoneText: {
-    color: '#fff',
+    color: '#E8EDF2',
     fontSize: 16,
     fontWeight: 'bold',
   },
