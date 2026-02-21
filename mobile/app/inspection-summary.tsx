@@ -81,17 +81,10 @@ export default function InspectionSummaryScreen() {
   }, [router, nextPriority]);
 
   const handleViewPdf = useCallback(() => {
-    // Derive dashboard URL from the API base URL (same host, port 5173)
+    // Open the PDF report endpoint directly in the browser
     const apiBase = apiClient.getBaseURL();
-    try {
-      const url = new URL(apiBase);
-      url.port = '5173';
-      url.pathname = `/ticket/${ticketId}`;
-      Linking.openURL(url.toString());
-    } catch {
-      // Fallback if URL parsing fails
-      Linking.openURL(`http://localhost:5173/ticket/${ticketId}`);
-    }
+    const pdfUrl = `${apiBase}/dashboard/tickets/${ticketId}/report`;
+    Linking.openURL(pdfUrl);
   }, [ticketId]);
 
   if (isLoading) {

@@ -901,7 +901,7 @@ async def get_ticket_audit_log(
     return AuditLogResponse(entries=entries)
 
 
-@router.post("/tickets/{ticket_id}/report")
+@router.api_route("/tickets/{ticket_id}/report", methods=["GET", "POST"])
 async def generate_ticket_report(
     ticket_id: UUID,
     current_user: PMUser,
