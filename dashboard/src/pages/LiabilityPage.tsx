@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePlatform } from '@/contexts/PlatformContext';
 import { LiabilityShieldView } from '@/components/LiabilityShield';
 import { ErrorFallback } from '@/components/ErrorFallback';
 import { RingSkeleton, TableSkeleton } from '@/components/Skeleton';
@@ -29,10 +30,11 @@ export function LiabilityPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const vendorId = searchParams.get('vendor_id') || undefined;
   const buildingId = searchParams.get('building_id') || undefined;
+  const { scopeOrgId } = usePlatform();
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['liability-shield', vendorId, buildingId],
-    queryFn: () => api.getLiabilityShield(vendorId, buildingId),
+    queryKey: ['liability-shield', vendorId, buildingId, scopeOrgId],
+    queryFn: () => api.getLiabilityShield(vendorId, buildingId, scopeOrgId),
   });
 
   function clearVendorFilter() {

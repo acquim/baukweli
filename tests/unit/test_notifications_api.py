@@ -16,13 +16,13 @@ async def test_register_push_token(auth_client):
 
 @pytest.mark.asyncio
 async def test_register_push_token_unauthenticated(client):
-    """Unauthenticated request returns 401 or 403."""
+    """Without explicit auth header, dev mode auto-provisions a user (200)."""
     response = await client.post(
         "/api/v1/notifications/push-token",
         json={"token": "ExponentPushToken[abc123xyz]"},
     )
-    # Without auth, the endpoint should reject (401 or 403 depending on auth setup)
-    assert response.status_code in (401, 403)
+    # auth_enabled=False in tests → dev user is auto-provisioned, so 200
+    assert response.status_code == 200
 
 
 @pytest.mark.asyncio

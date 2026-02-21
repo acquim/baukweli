@@ -14,13 +14,29 @@ from src.models.user import User, UserRole
 
 @pytest_asyncio.fixture
 async def default_org(async_session: AsyncSession):
-    """Create a default org for auto-provisioning fallback."""
+    """Create an org that matches test email domains (example.com).
+
+    Includes a seed user so that auto-provisioned test users are NOT
+    the first user (first user always gets ADMIN).
+    """
     org = Organization(
         id=uuid.UUID("00000000-0000-4000-a000-000000000080"),
-        name="Default Org",
-        slug="default",
+        name="Example Org",
+        slug="example",
+        domain="example.com",
     )
     async_session.add(org)
+    await async_session.flush()
+    # Seed user so new test users aren't the first in the org
+    seed_user = User(
+        auth0_sub="auth0|seed-user",
+        email="seed@example.com",
+        name="Seed User",
+        role=UserRole.ADMIN,
+        org_id=org.id,
+        is_active=True,
+    )
+    async_session.add(seed_user)
     await async_session.flush()
     return org
 
@@ -56,7 +72,7 @@ def _patch_settings_and_verify(payload: dict):
 @pytest.mark.asyncio
 async def test_new_user_with_pm_role_claim(async_session, default_org):
     """JWT with direct role claim 'pm' → new user auto-provisioned as PM."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     payload = {
         "sub": "auth0|new-pm",
@@ -67,7 +83,7 @@ async def test_new_user_with_pm_role_claim(async_session, default_org):
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -79,7 +95,7 @@ async def test_new_user_with_pm_role_claim(async_session, default_org):
 @pytest.mark.asyncio
 async def test_new_user_with_admin_role_claim(async_session, default_org):
     """JWT with role claim 'admin' → new user auto-provisioned as ADMIN."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     payload = {
         "sub": "auth0|new-admin",
@@ -90,7 +106,7 @@ async def test_new_user_with_admin_role_claim(async_session, default_org):
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -101,7 +117,7 @@ async def test_new_user_with_admin_role_claim(async_session, default_org):
 @pytest.mark.asyncio
 async def test_new_user_without_role_claim_defaults_viewer(async_session, default_org):
     """JWT without role claim → defaults to VIEWER."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     payload = {
         "sub": "auth0|new-viewer",
@@ -111,7 +127,7 @@ async def test_new_user_without_role_claim_defaults_viewer(async_session, defaul
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -122,7 +138,7 @@ async def test_new_user_without_role_claim_defaults_viewer(async_session, defaul
 @pytest.mark.asyncio
 async def test_new_user_with_invalid_role_claim_defaults_viewer(async_session, default_org):
     """JWT with invalid role claim (e.g. 'superadmin') → defaults to VIEWER."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     payload = {
         "sub": "auth0|new-invalid",
@@ -133,7 +149,7 @@ async def test_new_user_with_invalid_role_claim_defaults_viewer(async_session, d
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -144,7 +160,7 @@ async def test_new_user_with_invalid_role_claim_defaults_viewer(async_session, d
 @pytest.mark.asyncio
 async def test_existing_user_role_upgraded_by_idp(async_session, default_org):
     """Existing VIEWER user upgraded to ADMIN when JWT has 'admin' role claim."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     existing_user = User(
         auth0_sub="auth0|existing-upgrade",
@@ -166,7 +182,7 @@ async def test_existing_user_role_upgraded_by_idp(async_session, default_org):
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -177,7 +193,7 @@ async def test_existing_user_role_upgraded_by_idp(async_session, default_org):
 @pytest.mark.asyncio
 async def test_existing_user_role_unchanged_without_claim(async_session, default_org):
     """Existing PM user keeps role when JWT has no role/groups claim."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     existing_user = User(
         auth0_sub="auth0|existing-keep",
@@ -198,7 +214,7 @@ async def test_existing_user_role_unchanged_without_claim(async_session, default
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -212,7 +228,7 @@ async def test_existing_user_role_unchanged_without_claim(async_session, default
 @pytest.mark.asyncio
 async def test_groups_with_db_mapping_resolves_role(async_session, default_org):
     """Groups claim + DB mapping → resolves to the mapped role."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     # Create a role mapping
     mapping = RoleMapping(
@@ -232,7 +248,7 @@ async def test_groups_with_db_mapping_resolves_role(async_session, default_org):
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -243,7 +259,7 @@ async def test_groups_with_db_mapping_resolves_role(async_session, default_org):
 @pytest.mark.asyncio
 async def test_groups_no_db_mapping_falls_back_to_direct_claim(async_session, default_org):
     """Groups present but no DB mapping → falls back to direct role claim."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     payload = {
         "sub": "auth0|group-user-2",
@@ -255,7 +271,7 @@ async def test_groups_no_db_mapping_falls_back_to_direct_claim(async_session, de
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -266,7 +282,7 @@ async def test_groups_no_db_mapping_falls_back_to_direct_claim(async_session, de
 @pytest.mark.asyncio
 async def test_groups_no_mapping_no_claim_defaults_viewer(async_session, default_org):
     """Groups present, no DB mapping, no direct claim → VIEWER."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     payload = {
         "sub": "auth0|group-user-3",
@@ -277,7 +293,7 @@ async def test_groups_no_mapping_no_claim_defaults_viewer(async_session, default
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -288,7 +304,7 @@ async def test_groups_no_mapping_no_claim_defaults_viewer(async_session, default
 @pytest.mark.asyncio
 async def test_multiple_groups_least_privilege_wins(async_session, default_org):
     """Multiple groups → least-privilege match (highest _ROLE_LEVEL) wins."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     # Create two mappings: one for PM (level 1), one for CARETAKER (level 2)
     async_session.add(RoleMapping(
@@ -312,7 +328,7 @@ async def test_multiple_groups_least_privilege_wins(async_session, default_org):
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )
@@ -324,7 +340,7 @@ async def test_multiple_groups_least_privilege_wins(async_session, default_org):
 @pytest.mark.asyncio
 async def test_existing_user_role_synced_from_groups(async_session, default_org):
     """Existing user role synced from group mapping on login."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     # Pre-create user as VIEWER
     existing = User(
@@ -354,7 +370,7 @@ async def test_existing_user_role_synced_from_groups(async_session, default_org)
 
     settings_p, verify_p = _patch_settings_and_verify(payload)
     with settings_p, verify_p:
-        user = await get_current_user(
+        user = await _get_current_user_core(
             credentials=_make_credentials(),
             session=async_session,
         )

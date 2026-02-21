@@ -23,10 +23,29 @@ import type {
   RoleMappingCreateRequest,
   RoleMappingUpdateRequest,
   RoleMapping,
+  SsoWizardStatus,
+  DomainCheckRequest,
+  DomainCheckResponse,
+  DomainClaimRequest,
+  DomainClaimResponse,
+  ConnectionConfigRequest,
+  ConnectionConfigResponse,
+  TestConnectionResponse,
+  SsoActivateResponse,
+  SsoResetResponse,
+  OrgListResponse,
+  OrgCreateRequest,
+  OrgListItem,
 } from '@/types/api';
 
 const BASE_URL = '/api/v1';
 const DASH = `${BASE_URL}/dashboard`;
+
+function withScope(url: string, scopeOrgId?: string | null): string {
+  if (!scopeOrgId) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}scope_org_id=${scopeOrgId}`;
+}
 
 let tokenGetter: (() => Promise<string>) | null = null;
 
@@ -61,25 +80,28 @@ async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getMe: () => fetchJSON<MeResponse>(`${BASE_URL}/auth/me`),
-  getSummary: () => fetchJSON<DashboardSummary>(`${DASH}/summary`),
-  getMap: () => fetchJSON<DashboardMapResponse>(`${DASH}/map`),
-  getLiabilityShield: (vendorId?: string, buildingId?: string) => {
+  getSummary: (scopeOrgId?: string | null) =>
+    fetchJSON<DashboardSummary>(withScope(`${DASH}/summary`, scopeOrgId)),
+  getMap: (scopeOrgId?: string | null) =>
+    fetchJSON<DashboardMapResponse>(withScope(`${DASH}/map`, scopeOrgId)),
+  getLiabilityShield: (vendorId?: string, buildingId?: string, scopeOrgId?: string | null) => {
     const params = new URLSearchParams();
     if (vendorId) params.set('vendor_id', vendorId);
     if (buildingId) params.set('building_id', buildingId);
     const qs = params.toString();
-    return fetchJSON<LiabilityShieldResponse>(
-      qs ? `${DASH}/liability-shield?${qs}` : `${DASH}/liability-shield`,
-    );
+    const url = qs ? `${DASH}/liability-shield?${qs}` : `${DASH}/liability-shield`;
+    return fetchJSON<LiabilityShieldResponse>(withScope(url, scopeOrgId));
   },
-  getVendorAccountability: () => fetchJSON<VendorAccountabilityResponse>(`${DASH}/vendor-accountability`),
-  getVendorDeepDive: (vendorId: string) =>
-    fetchJSON<VendorDeepDiveResponse>(`${DASH}/vendors/${vendorId}/deep-dive`),
-  getRiskTrend: () => fetchJSON<RiskTrendResponse>(`${DASH}/risk-trend`),
-  getTicketEvidence: (ticketId: string) =>
-    fetchJSON<TicketEvidenceResponse>(`${DASH}/tickets/${ticketId}/evidence`),
-  getBuildingHeatmap: (buildingId: string) =>
-    fetchJSON<BuildingHeatmapResponse>(`${BASE_URL}/buildings/${buildingId}/heatmap`),
+  getVendorAccountability: (scopeOrgId?: string | null) =>
+    fetchJSON<VendorAccountabilityResponse>(withScope(`${DASH}/vendor-accountability`, scopeOrgId)),
+  getVendorDeepDive: (vendorId: string, scopeOrgId?: string | null) =>
+    fetchJSON<VendorDeepDiveResponse>(withScope(`${DASH}/vendors/${vendorId}/deep-dive`, scopeOrgId)),
+  getRiskTrend: (scopeOrgId?: string | null) =>
+    fetchJSON<RiskTrendResponse>(withScope(`${DASH}/risk-trend`, scopeOrgId)),
+  getTicketEvidence: (ticketId: string, scopeOrgId?: string | null) =>
+    fetchJSON<TicketEvidenceResponse>(withScope(`${DASH}/tickets/${ticketId}/evidence`, scopeOrgId)),
+  getBuildingHeatmap: (buildingId: string, scopeOrgId?: string | null) =>
+    fetchJSON<BuildingHeatmapResponse>(withScope(`${BASE_URL}/buildings/${buildingId}/heatmap`, scopeOrgId)),
   updateTicketStatus: async (ticketId: string, status: string) => {
     const authHeaders = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/tickets/${ticketId}/status`, {
@@ -90,11 +112,11 @@ export const api = {
     if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
     return res.json();
   },
-  getTicketAuditLog: (ticketId: string) =>
-    fetchJSON<{ entries: Array<{ id: string; action: string; user_email: string; details: Record<string, unknown> | null; created_at: string }> }>(`${DASH}/tickets/${ticketId}/audit-log`),
-  generateTicketReport: async (ticketId: string): Promise<Blob> => {
+  getTicketAuditLog: (ticketId: string, scopeOrgId?: string | null) =>
+    fetchJSON<{ entries: Array<{ id: string; action: string; user_email: string; details: Record<string, unknown> | null; created_at: string }> }>(withScope(`${DASH}/tickets/${ticketId}/audit-log`, scopeOrgId)),
+  generateTicketReport: async (ticketId: string, scopeOrgId?: string | null): Promise<Blob> => {
     const authHeaders = await getAuthHeaders();
-    const res = await fetch(`${DASH}/tickets/${ticketId}/report`, {
+    const res = await fetch(withScope(`${DASH}/tickets/${ticketId}/report`, scopeOrgId), {
       method: 'POST',
       headers: { ...authHeaders },
     });
@@ -108,17 +130,21 @@ export const api = {
     status?: string;
     page?: number;
     page_size?: number;
+    scopeOrgId?: string | null;
   }) => {
+    const { scopeOrgId: scope, ...rest } = params;
     const urlParams = new URLSearchParams();
-    for (const [key, val] of Object.entries(params)) {
+    for (const [key, val] of Object.entries(rest)) {
       if (val !== undefined) urlParams.set(key, String(val));
     }
-    return fetchJSON<TicketListResponse>(`${BASE_URL}/tickets?${urlParams.toString()}`);
+    return fetchJSON<TicketListResponse>(withScope(`${BASE_URL}/tickets?${urlParams.toString()}`, scope));
   },
-  getBuildings: () => fetchJSON<BuildingListResponse>(`${BASE_URL}/buildings`),
-  getCaretakers: () => fetchJSON<CaretakerListResponse>(`${BASE_URL}/dispatch/caretakers`),
-  getBuildingCaretakers: (buildingId: string) =>
-    fetchJSON<CaretakerListResponse>(`${BASE_URL}/dispatch/buildings/${buildingId}/caretakers`),
+  getBuildings: (scopeOrgId?: string | null) =>
+    fetchJSON<BuildingListResponse>(withScope(`${BASE_URL}/buildings`, scopeOrgId)),
+  getCaretakers: (scopeOrgId?: string | null) =>
+    fetchJSON<CaretakerListResponse>(withScope(`${BASE_URL}/dispatch/caretakers`, scopeOrgId)),
+  getBuildingCaretakers: (buildingId: string, scopeOrgId?: string | null) =>
+    fetchJSON<CaretakerListResponse>(withScope(`${BASE_URL}/dispatch/buildings/${buildingId}/caretakers`, scopeOrgId)),
   setBuildingCaretakers: async (buildingId: string, userIds: string[]): Promise<void> => {
     const authHeaders = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/dispatch/buildings/${buildingId}/caretakers`, {
@@ -144,7 +170,8 @@ export const api = {
   },
 
   // Organization settings
-  getOrganization: () => fetchJSON<OrganizationInfo>(`${BASE_URL}/organization`),
+  getOrganization: (scopeOrgId?: string | null) =>
+    fetchJSON<OrganizationInfo>(withScope(`${BASE_URL}/organization`, scopeOrgId)),
   updateOrganization: async (data: OrganizationUpdateRequest): Promise<OrganizationInfo> => {
     const authHeaders = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/organization`, {
@@ -157,7 +184,8 @@ export const api = {
   },
 
   // SCIM token management
-  getScimTokens: () => fetchJSON<ScimTokenListResponse>(`${BASE_URL}/scim-admin/tokens`),
+  getScimTokens: (scopeOrgId?: string | null) =>
+    fetchJSON<ScimTokenListResponse>(withScope(`${BASE_URL}/scim-admin/tokens`, scopeOrgId)),
   createScimToken: async (data: ScimTokenCreateRequest): Promise<ScimTokenCreateResponse> => {
     const authHeaders = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/scim-admin/tokens`, {
@@ -178,7 +206,8 @@ export const api = {
   },
 
   // Role mappings
-  getRoleMappings: () => fetchJSON<RoleMappingListResponse>(`${BASE_URL}/role-mappings`),
+  getRoleMappings: (scopeOrgId?: string | null) =>
+    fetchJSON<RoleMappingListResponse>(withScope(`${BASE_URL}/role-mappings`, scopeOrgId)),
   createRoleMapping: async (data: RoleMappingCreateRequest): Promise<RoleMapping> => {
     const authHeaders = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/role-mappings`, {
@@ -212,5 +241,129 @@ export const api = {
       headers: { ...authHeaders },
     });
     if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+  },
+
+  // SSO Wizard
+  getSsoStatus: () => fetchJSON<SsoWizardStatus>(`${BASE_URL}/organization/sso/status`),
+  checkDomain: async (data: DomainCheckRequest): Promise<DomainCheckResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/sso/check-domain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<DomainCheckResponse>;
+  },
+  claimDomain: async (data: DomainClaimRequest): Promise<DomainClaimResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/sso/claim-domain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<DomainClaimResponse>;
+  },
+  configureConnection: async (data: ConnectionConfigRequest): Promise<ConnectionConfigResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/sso/connection`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<ConnectionConfigResponse>;
+  },
+  testSsoConnection: async (): Promise<TestConnectionResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/sso/test`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<TestConnectionResponse>;
+  },
+  activateSso: async (): Promise<SsoActivateResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/sso/activate`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<SsoActivateResponse>;
+  },
+  resetSso: async (): Promise<SsoResetResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/sso`, {
+      method: 'DELETE',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<SsoResetResponse>;
+  },
+
+  // Platform admin
+  listOrganizations: (search?: string, status?: string) => {
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (status) params.set('tenant_status', status);
+    const qs = params.toString();
+    return fetchJSON<OrgListResponse>(qs ? `${BASE_URL}/admin/organizations?${qs}` : `${BASE_URL}/admin/organizations`);
+  },
+  createOrganization: async (data: OrgCreateRequest): Promise<OrgListItem> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/admin/organizations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<OrgListItem>;
+  },
+  suspendOrganization: async (orgId: string): Promise<OrgListItem> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/admin/organizations/${orgId}/suspend`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<OrgListItem>;
+  },
+  activateOrganization: async (orgId: string): Promise<OrgListItem> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/admin/organizations/${orgId}/activate`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<OrgListItem>;
   },
 };

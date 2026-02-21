@@ -2,6 +2,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, AlertTriangle, Clock } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePlatform } from '@/contexts/PlatformContext';
 import { formatCategory, formatTimeAgo, parseUTC, COMPLIANCE_TAGS, STATUS_COLORS } from '@/lib/utils';
 import { EvidenceVault } from '@/components/ticket-detail/EvidenceVault';
 import { GhostTimeline } from '@/components/ticket-detail/GhostTimeline';
@@ -119,6 +120,7 @@ export function TicketDetailPage() {
   const { ticketId } = useParams<{ ticketId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const { scopeOrgId, isPlatformUser } = usePlatform();
   const fromLabel = (location.state as { fromLabel?: string } | null)?.fromLabel ?? 'Overview';
 
   const goBack = () => {
@@ -130,14 +132,14 @@ export function TicketDetailPage() {
   };
 
   const { data: evidence, isLoading, error } = useQuery({
-    queryKey: ['ticket-evidence', ticketId],
-    queryFn: () => api.getTicketEvidence(ticketId!),
+    queryKey: ['ticket-evidence', ticketId, scopeOrgId],
+    queryFn: () => api.getTicketEvidence(ticketId!, scopeOrgId),
     enabled: !!ticketId,
   });
 
   const { data: heatmap } = useQuery({
-    queryKey: ['building-heatmap', evidence?.building_id],
-    queryFn: () => api.getBuildingHeatmap(evidence!.building_id),
+    queryKey: ['building-heatmap', evidence?.building_id, scopeOrgId],
+    queryFn: () => api.getBuildingHeatmap(evidence!.building_id, scopeOrgId),
     enabled: !!evidence?.building_id,
   });
 
@@ -240,6 +242,7 @@ export function TicketDetailPage() {
             }}
             buildingLatitude={evidence.building_latitude}
             buildingLongitude={evidence.building_longitude}
+            readOnly={isPlatformUser}
           />
           <DecisionLog inspections={evidence.inspections} />
           <GhostTimeline timeline={evidence.ghost_timeline} currentTicketId={evidence.ticket_id} />
@@ -251,6 +254,7 @@ export function TicketDetailPage() {
               unitsPerFloor={heatmap.units_per_floor}
               highlightUnitId={evidence.unit_id}
               onUnitSwitch={(newTicketId) => navigate(`/ticket/${newTicketId}`, { state: { fromLabel: 'Ticket Detail' } })}
+              scopeOrgId={scopeOrgId}
             />
           )}
         </div>
@@ -268,6 +272,7 @@ export function TicketDetailPage() {
               unitId: evidence.unit_id,
               isGhost: evidence.is_ghost,
             }}
+            readOnly={isPlatformUser}
           />
           <ActionSidebar
             ticketId={evidence.ticket_id}
@@ -275,8 +280,10 @@ export function TicketDetailPage() {
             vendor={evidence.vendor}
             category={evidence.category}
             evidenceReadiness={evidence.evidence_readiness}
+            readOnly={isPlatformUser}
+            scopeOrgId={scopeOrgId}
           />
-          <ChainOfCustody ticketId={evidence.ticket_id} />
+          <ChainOfCustody ticketId={evidence.ticket_id} scopeOrgId={scopeOrgId} />
         </div>
       </div>
     </div>

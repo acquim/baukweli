@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, Line, CartesianGrid } from 'recharts';
 import { api } from '@/lib/api';
+import { usePlatform } from '@/contexts/PlatformContext';
 import { ErrorFallback } from '@/components/ErrorFallback';
 import { ChartSkeleton } from '@/components/Skeleton';
 
@@ -10,9 +11,10 @@ interface RiskTrendOverlayProps {
 }
 
 export function RiskTrendOverlay({ onClose }: RiskTrendOverlayProps) {
+  const { scopeOrgId } = usePlatform();
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['risk-trend'],
-    queryFn: api.getRiskTrend,
+    queryKey: ['risk-trend', scopeOrgId],
+    queryFn: () => api.getRiskTrend(scopeOrgId),
   });
 
   return (

@@ -12,7 +12,7 @@ from src.api.v1.schemas.ticket import (
     TicketResponse,
     TicketStatusEnum,
 )
-from src.core.auth import CaretakerUser, CurrentUser
+from src.core.auth import CaretakerUser, ScopedOrg, require_tenant_user
 from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.inspection import Inspection
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/tickets", tags=["tickets"])
 @router.get("", response_model=TicketListResponse)
 async def list_tickets(
     session: DbSession,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     building_id: UUID | None = Query(None, description="Filter by building ID"),
     category: str | None = Query(None, description="Filter by normalized category"),
     is_ghost: bool | None = Query(None, description="Filter ghost tickets"),
@@ -41,7 +41,7 @@ async def list_tickets(
     Supports pagination and filtering by building, category, ghost status, etc.
     """
     # Build query scoped to org
-    query = select(Ticket).where(Ticket.org_id == current_user.org_id)
+    query = select(Ticket).where(*scope.filter_for(Ticket))
 
     if building_id:
         query = query.where(Ticket.building_id == building_id)
@@ -85,14 +85,14 @@ async def list_tickets(
 @router.get("/{ticket_id}", response_model=TicketDetailResponse)
 async def get_ticket(
     session: DbSession,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     ticket_id: UUID,
 ) -> TicketDetailResponse:
     """Get a single ticket by ID with building details."""
     query = (
         select(Ticket)
         .options(selectinload(Ticket.building))
-        .where(Ticket.id == ticket_id, Ticket.org_id == current_user.org_id)
+        .where(Ticket.id == ticket_id, *scope.filter_for(Ticket))
     )
 
     result = await session.execute(query)
@@ -132,7 +132,7 @@ async def get_ticket(
 @router.get("/building/{building_id}", response_model=TicketListResponse)
 async def get_tickets_by_building(
     session: DbSession,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     building_id: UUID,
     is_ghost: bool | None = Query(None, description="Filter ghost tickets"),
     page: int = Query(1, ge=1),
@@ -141,7 +141,7 @@ async def get_tickets_by_building(
     """Get all tickets for a specific building."""
     # Verify building exists and belongs to org
     building_query = select(Building).where(
-        Building.id == building_id, Building.org_id == current_user.org_id
+        Building.id == building_id, *scope.filter_for(Building)
     )
     building_result = await session.execute(building_query)
     building = building_result.scalar_one_or_none()
@@ -151,7 +151,7 @@ async def get_tickets_by_building(
 
     # Build ticket query
     query = select(Ticket).where(
-        Ticket.building_id == building_id, Ticket.org_id == current_user.org_id
+        Ticket.building_id == building_id, *scope.filter_for(Ticket)
     )
 
     if is_ghost is not None:
@@ -188,6 +188,7 @@ async def update_ticket_status(
     status: TicketStatusEnum,
 ) -> TicketResponse:
     """Update a ticket's status."""
+    require_tenant_user(current_user)
     query = select(Ticket).where(
         Ticket.id == ticket_id, Ticket.org_id == current_user.org_id
     )

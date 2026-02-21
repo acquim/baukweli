@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -12,15 +12,14 @@ from src.api.v1.schemas.role_mapping import (
     RoleMappingResponse,
     RoleMappingUpdateRequest,
 )
-from src.core.auth import AdminUser
+from src.core.auth import AdminUser, is_platform_user
 from src.core.dependencies import DbSession
 from src.models.role_mapping import RoleMapping
 from src.models.user import UserRole
 
 router = APIRouter(prefix="/role-mappings", tags=["role-mappings"])
 
-# Valid role names for group mapping (admin excluded — assigned directly only)
-_VALID_ROLES = {"pm", "caretaker", "auditor", "viewer"}
+_VALID_ROLES = {"admin", "pm", "caretaker", "auditor", "viewer"}
 
 
 def _validate_role(role_str: str) -> UserRole:
@@ -37,11 +36,16 @@ def _validate_role(role_str: str) -> UserRole:
 async def list_role_mappings(
     session: DbSession,
     current_user: AdminUser,
+    scope_org_id: UUID | None = Query(None, description="View another org (platform users only)"),
 ) -> RoleMappingListResponse:
     """List all group → role mappings for the current organization."""
+    org_id = current_user.org_id
+    if scope_org_id and is_platform_user(current_user):
+        org_id = scope_org_id
+
     result = await session.execute(
         select(RoleMapping)
-        .where(RoleMapping.org_id == current_user.org_id)
+        .where(RoleMapping.org_id == org_id)
         .order_by(RoleMapping.external_group)
     )
     mappings = result.scalars().all()

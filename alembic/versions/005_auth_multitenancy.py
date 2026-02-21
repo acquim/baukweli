@@ -64,8 +64,8 @@ def upgrade() -> None:
 
     # 4. Insert default organization
     op.execute(f"""
-        INSERT INTO organizations (id, name, slug)
-        VALUES ('{DEFAULT_ORG_ID}', 'Default Organization', 'default')
+        INSERT INTO organizations (id, name, slug, domain)
+        VALUES ('{DEFAULT_ORG_ID}', 'Baukweli', 'baukweli', 'baukweli.com')
     """)
 
     # 5. Add org_id columns (nullable first) to all core tables

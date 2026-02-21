@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Pencil, Check, X } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePlatform } from '@/contexts/PlatformContext';
 import { ErrorFallback } from '@/components/ErrorFallback';
 import { EmptyState } from '@/components/EmptyState';
 import { TableSkeleton } from '@/components/Skeleton';
@@ -24,15 +25,16 @@ export function BuildingsPage() {
   const queryClient = useQueryClient();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const { scopeOrgId, isPlatformUser } = usePlatform();
 
   const buildingsQ = useQuery({
-    queryKey: ['buildings'],
-    queryFn: api.getBuildings,
+    queryKey: ['buildings', scopeOrgId],
+    queryFn: () => api.getBuildings(scopeOrgId),
   });
 
   const caretakersQ = useQuery({
-    queryKey: ['caretakers'],
-    queryFn: api.getCaretakers,
+    queryKey: ['caretakers', scopeOrgId],
+    queryFn: () => api.getCaretakers(scopeOrgId),
   });
 
   const saveMutation = useMutation({
@@ -125,7 +127,7 @@ export function BuildingsPage() {
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>ERP ID</th>
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Risk Score</th>
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Caretakers</th>
-              <th className="text-right px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Actions</th>
+              {!isPlatformUser && <th className="text-right px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Actions</th>}
             </tr>
           </thead>
           <tbody>
@@ -204,6 +206,7 @@ export function BuildingsPage() {
                     </div>
                   )}
                 </td>
+                {!isPlatformUser && (
                 <td className="px-4 py-3 text-right">
                   {editingId === b.id ? (
                     <div className="flex items-center justify-end gap-2">
@@ -246,6 +249,7 @@ export function BuildingsPage() {
                     </button>
                   )}
                 </td>
+                )}
               </tr>
             ))}
           </tbody>

@@ -141,14 +141,6 @@ export default function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   const [ssoOrgName, setSsoOrgName] = useState<string | null>(null);
 
-  if (isLoading) {
-    return (
-      <View style={styles.container}>
-        <ActivityIndicator size="large" color="#00F2FF" />
-      </View>
-    );
-  }
-
   // Dismiss keyboard before redirect so the screen container can safely
   // receive aria-hidden without trapping focus on the TextInput.
   useEffect(() => {
@@ -156,6 +148,14 @@ export default function LoginScreen() {
       Keyboard.dismiss();
     }
   }, [isAuthenticated]);
+
+  if (isLoading) {
+    return (
+      <View style={styles.container}>
+        <ActivityIndicator size="large" color="#00F2FF" />
+      </View>
+    );
+  }
 
   if (isAuthenticated) {
     return <Redirect href="/(tabs)/briefing" />;

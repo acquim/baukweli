@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
-import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings } from 'lucide-react';
+import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings, Globe, AlertTriangle, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api';
-import type { MeResponse } from '@/types/api';
+import { PlatformProvider, usePlatform } from '@/contexts/PlatformContext';
+import { OrgSelector } from '@/components/OrgSelector';
 
 function BaukweliCube({ size = 24 }: { size?: number }) {
   return (
@@ -28,13 +29,15 @@ function BaukweliCube({ size = 24 }: { size?: number }) {
   );
 }
 
-const navItems = [
+const baseNavItems = [
   { to: '/', icon: LayoutDashboard, label: 'Overview' },
   { to: '/buildings', icon: Building2, label: 'Buildings' },
   { to: '/liability', icon: Shield, label: 'Liability Shield' },
   { to: '/vendors', icon: Users, label: 'Vendors' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
+
+const platformNavItem = { to: '/organizations', icon: Globe, label: 'Organizations' };
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Admin',
@@ -56,9 +59,92 @@ const ROLE_COLORS: Record<string, string> = {
   inspector: '#00C853',
 };
 
-export function DashboardLayout() {
+function SuspensionOverlay({ status, onRefresh, onLogout }: {
+  status: string;
+  onRefresh: () => void;
+  onLogout: () => void;
+}) {
+  const [refreshing, setRefreshing] = useState(false);
+  const isSuspended = status === 'suspended';
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center"
+      style={{ backgroundColor: 'var(--bg-primary)' }}
+    >
+      <div className="flex flex-col items-center text-center max-w-md px-6">
+        <BaukweliCube size={64} />
+        <div className="mt-6 mb-2">
+          <span className="text-lg font-semibold" style={{ color: 'var(--text-light)' }}>BAU</span>
+          <span className="text-lg font-semibold" style={{ color: 'var(--accent)' }}>KWELI</span>
+        </div>
+
+        <div
+          className="flex items-center gap-2 mt-6 mb-3 px-4 py-2 rounded-lg"
+          style={{
+            backgroundColor: isSuspended ? 'rgba(255, 59, 48, 0.1)' : 'rgba(245, 166, 35, 0.1)',
+            border: `1px solid ${isSuspended ? 'rgba(255, 59, 48, 0.3)' : 'rgba(245, 166, 35, 0.3)'}`,
+          }}
+        >
+          <AlertTriangle size={20} style={{ color: isSuspended ? '#FF3B30' : '#F5A623' }} />
+          <span
+            className="text-base font-bold"
+            style={{ color: isSuspended ? '#FF3B30' : '#F5A623' }}
+          >
+            {isSuspended ? 'Organization Suspended' : 'Setup in Progress'}
+          </span>
+        </div>
+
+        <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>
+          {isSuspended
+            ? 'Your organization has been suspended. All access to the dashboard is blocked. Please contact your administrator or Baukweli support to resolve this issue.'
+            : 'Your organization is still being set up. You will be able to access the dashboard once setup is complete.'}
+        </p>
+
+        <div className="flex gap-3 mt-8">
+          <button
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium cursor-pointer transition-opacity"
+            style={{
+              backgroundColor: 'var(--accent)',
+              color: '#fff',
+              opacity: refreshing ? 0.7 : 1,
+            }}
+          >
+            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
+            {refreshing ? 'Checking...' : 'Refresh Status'}
+          </button>
+          <button
+            onClick={onLogout}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium cursor-pointer"
+            style={{
+              backgroundColor: 'transparent',
+              color: 'var(--text-secondary)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            <LogOut size={16} />
+            Log Out
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DashboardLayoutInner() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [profile, setProfile] = useState<MeResponse | null>(null);
+  const { profile, setProfile, isPlatformUser, scopeOrgId, scopeOrgName, scopeOrgStatus } = usePlatform();
   const { user, logout, isAuthenticated } = useAuth0();
   const location = useLocation();
 
@@ -67,7 +153,28 @@ export function DashboardLayout() {
     if (isAuthenticated) {
       api.getMe().then(setProfile).catch(() => {});
     }
-  }, [isAuthenticated, location.pathname]);
+  }, [isAuthenticated, location.pathname, setProfile]);
+
+  // Full-page suspension overlay for non-platform users in non-active orgs
+  const tenantStatus = profile?.tenant_status;
+  const showSuspensionOverlay = profile && !isPlatformUser && tenantStatus && tenantStatus !== 'active';
+
+  if (showSuspensionOverlay) {
+    return (
+      <SuspensionOverlay
+        status={tenantStatus}
+        onRefresh={async () => {
+          const updated = await api.getMe();
+          setProfile(updated);
+        }}
+        onLogout={() => logout({ logoutParams: { returnTo: window.location.origin } })}
+      />
+    );
+  }
+
+  const navItems = isPlatformUser
+    ? [platformNavItem, ...baseNavItems]
+    : baseNavItems;
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -155,16 +262,35 @@ export function DashboardLayout() {
               <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
                 {user?.email || profile?.email}
               </p>
-              {profile?.role && (
-                <span
-                  className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
-                  style={{
-                    color: ROLE_COLORS[profile.role] || '#5A7A94',
-                    backgroundColor: `${ROLE_COLORS[profile.role] || '#5A7A94'}20`,
-                  }}
-                >
-                  {ROLE_LABELS[profile.role] || profile.role}
-                </span>
+              <div className="flex items-center gap-1 mt-0.5 flex-wrap">
+                {profile?.role && (
+                  <span
+                    className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
+                    style={{
+                      color: ROLE_COLORS[profile.role] || '#5A7A94',
+                      backgroundColor: `${ROLE_COLORS[profile.role] || '#5A7A94'}20`,
+                    }}
+                  >
+                    {ROLE_LABELS[profile.role] || profile.role}
+                  </span>
+                )}
+                {isPlatformUser && (
+                  <span
+                    className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
+                    style={{
+                      color: '#FF9500',
+                      backgroundColor: 'rgba(255, 149, 0, 0.15)',
+                      border: '1px solid rgba(255, 149, 0, 0.3)',
+                    }}
+                  >
+                    Super Admin
+                  </span>
+                )}
+              </div>
+              {profile?.org_name && (
+                <p className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                  {profile.org_name}
+                </p>
               )}
             </div>
             <button
@@ -202,6 +328,7 @@ export function DashboardLayout() {
               <span style={{ color: 'var(--text-light)' }}>BAU</span><span style={{ color: 'var(--accent)' }}>KWELI</span>
             </span>
           </div>
+          {isPlatformUser && <OrgSelector />}
           <button
             onClick={() => logout({ logoutParams: { returnTo: window.location.origin } })}
             className="p-1.5 rounded-lg cursor-pointer"
@@ -212,11 +339,53 @@ export function DashboardLayout() {
           </button>
         </header>
 
+        {/* Desktop org selector bar */}
+        {isPlatformUser && (
+          <div
+            className="hidden md:flex items-center justify-between px-6 py-2 border-b"
+            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
+          >
+            <div className="flex items-center gap-3">
+              <OrgSelector />
+              {scopeOrgId && scopeOrgName && (() => {
+                const bannerColor = scopeOrgStatus === 'suspended' ? '#FF3B30'
+                  : scopeOrgStatus === 'pending' ? '#F5A623'
+                  : 'var(--accent)';
+                const bannerBg = scopeOrgStatus === 'suspended' ? 'rgba(255, 59, 48, 0.1)'
+                  : scopeOrgStatus === 'pending' ? 'rgba(245, 166, 35, 0.1)'
+                  : 'var(--accent-muted)';
+                const bannerLabel = scopeOrgStatus === 'suspended'
+                  ? `Viewing suspended organization: ${scopeOrgName}`
+                  : scopeOrgStatus === 'pending'
+                  ? `Viewing pending organization: ${scopeOrgName}`
+                  : `Viewing: ${scopeOrgName} (read-only)`;
+                return (
+                  <span
+                    className="text-xs px-2 py-1 rounded flex items-center gap-1.5"
+                    style={{ color: bannerColor, backgroundColor: bannerBg }}
+                  >
+                    {scopeOrgStatus === 'suspended' && <AlertTriangle size={12} />}
+                    {bannerLabel}
+                  </span>
+                );
+              })()}
+            </div>
+          </div>
+        )}
+
         {/* Page content */}
         <main className="flex-1 overflow-y-auto p-4 md:p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
           <Outlet />
         </main>
       </div>
     </div>
+  );
+}
+
+export function DashboardLayout() {
+  return (
+    <PlatformProvider>
+      <DashboardLayoutInner />
+    </PlatformProvider>
   );
 }

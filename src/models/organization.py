@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import String
+from sqlalchemy import Boolean, String
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -38,6 +38,9 @@ class Organization(Base):
     settings: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     tenant_status: Mapped[str] = mapped_column(
         String(20), default="active", server_default="active"
+    )
+    is_platform: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
     )
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(

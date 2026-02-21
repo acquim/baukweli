@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.v1.schemas.auth import DiscoverRequest, DiscoverResponse, MeResponse
-from src.core.auth import CurrentUser
+from src.core.auth import CurrentUserAnyStatus
 from src.core.database import get_async_session
 from src.models.inspector import Inspector
 from src.models.organization import Organization
@@ -46,7 +46,7 @@ async def discover_tenant(
 
 @router.get("/me", response_model=MeResponse)
 async def get_me(
-    current_user: CurrentUser,
+    current_user: CurrentUserAnyStatus,
     session: AsyncSession = Depends(get_async_session),
 ) -> MeResponse:
     """Return the current authenticated user's profile.
@@ -74,4 +74,5 @@ async def get_me(
         org_name=org.name,
         inspector_id=inspector_id,
         tenant_status=org.tenant_status,
+        is_platform_user=getattr(org, "is_platform", False),
     )

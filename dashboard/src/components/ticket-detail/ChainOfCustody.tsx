@@ -14,6 +14,7 @@ interface AuditLogEntry {
 
 interface ChainOfCustodyProps {
   ticketId: string;
+  scopeOrgId?: string | null;
 }
 
 const ACTION_CONFIG: Record<string, { Icon: typeof Eye; color: string; label: string }> = {
@@ -23,12 +24,12 @@ const ACTION_CONFIG: Record<string, { Icon: typeof Eye; color: string; label: st
   flagged: { Icon: Flag, color: 'var(--danger)', label: 'Flagged' },
 };
 
-export function ChainOfCustody({ ticketId }: ChainOfCustodyProps) {
+export function ChainOfCustody({ ticketId, scopeOrgId }: ChainOfCustodyProps) {
   const [expanded, setExpanded] = useState(false);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['ticket-audit-log', ticketId],
-    queryFn: () => api.getTicketAuditLog(ticketId),
+    queryKey: ['ticket-audit-log', ticketId, scopeOrgId],
+    queryFn: () => api.getTicketAuditLog(ticketId, scopeOrgId),
     enabled: !!ticketId,
   });
 

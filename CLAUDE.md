@@ -111,11 +111,12 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │   │   │   ├── role_mappings.py # Per-tenant IdP group → role mapping CRUD
 │   │   │   ├── field_mapping.py # Fuzzy CSV column matching + custom mapping CRUD
 │   │   │   ├── scim_admin.py   # SCIM token management
-│   │   │   └── scim.py         # SCIM 2.0 user provisioning + RFC 7643 discovery
+│   │   │   ├── scim.py         # SCIM 2.0 user provisioning + RFC 7643 discovery
+│   │   │   └── platform_admin.py # Platform super-admin org CRUD (list, create, update, suspend, activate)
 │   │   └── schemas/            # Pydantic models
 │   ├── core/
 │   │   ├── database.py         # SQLAlchemy async engine
-│   │   ├── auth.py             # Auth0 JWT + RBAC role dependencies
+│   │   ├── auth.py             # Auth0 JWT + RBAC role dependencies + suspended org enforcement
 │   │   └── dependencies.py     # FastAPI DI
 │   ├── models/                 # SQLAlchemy ORM models
 │   │   ├── building.py         # Building with lat/lng
@@ -123,7 +124,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │   │   ├── inspection.py       # Inspection with GPS geotag fields
 │   │   ├── raw_ticket.py       # Immutable original data
 │   │   ├── vendor.py           # Vendor entity
-│   │   ├── organization.py     # Organization with tenant_status
+│   │   ├── organization.py     # Organization with tenant_status, is_platform flag
 │   │   ├── user.py             # User with expanded RBAC roles + expo_push_token
 │   │   ├── scim_token.py       # SCIM provisioning tokens
 │   │   ├── dispatch_task.py    # Dispatch tasks (PM → caretaker)
@@ -140,6 +141,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │   │   ├── audit_vault/        # Fact sheet builder + storage backend
 │   │   ├── file_upload/        # Photo upload handling
 │   │   ├── ingestion/          # Pipeline orchestration
+│   │   ├── sso/                # SSO configuration service
 │   │   ├── ws_manager.py       # WebSocket connection manager (per-user, multi-device)
 │   │   └── push_notification.py # Expo push notification sender
 │   └── utils/
@@ -147,7 +149,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 ├── dashboard/                  # Management Dashboard (Vite + React + TypeScript)
 │   └── src/
 │       ├── components/
-│       │   ├── DashboardLayout.tsx  # Sidebar nav + header + alerts feed
+│       │   ├── DashboardLayout.tsx  # Sidebar nav + header + alerts feed + suspension overlay
 │       │   ├── KpiCard.tsx          # KPI metric card
 │       │   ├── PortfolioMap.tsx     # Leaflet map with risk-colored markers
 │       │   ├── LiabilityShield.tsx  # Evidence completion ring + case table
@@ -159,6 +161,8 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │       │   ├── EmptyState.tsx       # Reusable empty state
 │       │   ├── ErrorFallback.tsx    # React error boundary fallback
 │       │   ├── Skeleton.tsx         # Loading skeleton components
+│       │   ├── OrgSelector.tsx      # Platform admin org selector dropdown
+│       │   ├── SsoWizard.tsx        # SSO configuration wizard
 │       │   └── ticket-detail/       # Ticket detail sub-components
 │       │       ├── EvidenceVault.tsx       # Full evidence dossier
 │       │       ├── EvidenceReadyMeter.tsx  # Evidence completeness ring
@@ -176,10 +180,13 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │       │   ├── SettingsPage.tsx     # Org settings, SSO status, SCIM tokens
 │       │   ├── BuildingsPage.tsx    # Building list with caretaker assignment
 │       │   ├── TicketDetailPage.tsx # Full ticket detail (evidence, ghost, audit)
+│       │   ├── OrganizationsPage.tsx # Platform admin org management
 │       │   └── LoginPage.tsx        # Identifier-first Auth0 login
 │       ├── lib/
 │       │   ├── api.ts              # API client (fetch wrapper)
 │       │   └── utils.ts            # Risk colors, formatting helpers
+│       ├── contexts/
+│       │   └── PlatformContext.tsx  # Platform user state (scopeOrgId, scopeOrgStatus, isPlatformUser)
 │       └── types/api.ts            # TypeScript API response types
 │
 ├── mobile/                     # Mobile App (React Native/Expo)
@@ -222,9 +229,9 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │       ├── utils/inspection.ts # computeShieldState() pure function
 │       └── types/
 │
-├── alembic/                    # Database migrations (001–016)
+├── alembic/                    # Database migrations (001–017)
 ├── scripts/seed_data.py        # Seed script with buildings, vendors, tickets, inspections
-└── tests/                      # Backend tests (381 tests across 30 unit + 1 integration files)
+└── tests/                      # Backend tests (413 tests across 31 unit + 1 integration files)
     ├── conftest.py             # SQLite test DB with PG type adapters
     ├── unit/
     │   ├── test_normalizer.py
@@ -256,7 +263,8 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
     │   ├── test_ws_manager.py
     │   ├── test_push_notification.py
     │   ├── test_audit_vault.py
-    │   └── test_fact_sheet.py
+    │   ├── test_fact_sheet.py
+    │   └── test_platform_admin.py
     └── integration/
         └── test_csv_ingestion.py
 ```
@@ -304,7 +312,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 
 17. **Organization Settings**: Admin-only Settings page with three sections: SSO & Domain (view/edit org name + domain, computed `sso_enabled` badge from `auth0_org_id`), SCIM Tokens (generate, one-time display, copy, revoke with confirmation), and Audit Logs (placeholder).
 
-18. **Auth & RBAC**: Auth0 JWT authentication with dev-mode bypass (`auth_enabled=False`). Role hierarchy: ADMIN > PM > CARETAKER > AUDITOR > VIEWER. Type aliases `AdminUser`, `PMUser`, `CaretakerUser`, `AuditorUser` enforce minimum role via `require_role()` dependency. Legacy aliases: `ManagerUser = PMUser`, `InspectorUser = CaretakerUser`. Identifier-first login flow (email → tenant discovery → Auth0 org redirect). Auto-provisioning on first login.
+18. **Auth & RBAC**: Auth0 JWT authentication with dev-mode bypass (`auth_enabled=False`). Three-tier auth dependency chain: `_get_current_user_core` (JWT decode, user lookup/provision, role sync) → `get_current_user` (adds tenant status enforcement — 403 for suspended/pending non-platform users) → `get_current_user_any_status` (no tenant check, used only by `/auth/me`). Type aliases: `CurrentUser`, `CurrentUserAnyStatus`, `AdminUser`, `PMUser`, `CaretakerUser`, `AuditorUser`. Role hierarchy: ADMIN > PM > CARETAKER > AUDITOR > VIEWER. Legacy aliases: `ManagerUser = PMUser`, `InspectorUser = CaretakerUser`. Identifier-first login flow (email → tenant discovery → Auth0 org redirect). Auto-provisioning on first login.
 
 19. **SCIM 2.0 Provisioning**: RFC 7643/7644-compliant user provisioning at `/scim/v2/Users`. Bearer token auth (hashed, max 2 active per org). Supports Create, Read, List (with filter), Patch (replace active), Delete (deactivate). Includes RFC 7643 discovery endpoints (`/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`).
 
@@ -322,11 +330,13 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 
 26. **PDF Evidence Dossier**: `GET/POST /api/v1/dashboard/tickets/{ticket_id}/report` generates branded PDF ("BAUKWELI LIABILITY SHIELD") using `fpdf2`. Includes inspection data, moisture readings, photo inventory, ghost cluster timeline, chain-of-custody log.
 
-27. **Tenant Status Gating**: `TenantStatus` enum (`pending/active/suspended`) on organizations. Mobile shows `onboarding-pending.tsx` gatekeeper screen for non-active tenants.
+27. **Tenant Status Gating**: `TenantStatus` enum (`pending/active/suspended`) on organizations. Enforcement at three layers: (1) Backend — `get_current_user` returns HTTP 403 for non-active non-platform users on all endpoints except `/auth/me`; (2) Dashboard — `SuspensionOverlay` in `DashboardLayout` replaces all content with a full-page block (refresh status / log out); (3) Mobile — `onboarding-pending.tsx` gatekeeper screen. Chain-of-custody audit log filters out platform org users.
 
 28. **Role Mappings**: Per-tenant IdP group → Baukweli role mapping (with versioning). CRUD API at `/api/v1/role-mappings`.
 
 29. **Aareon Wodis XML Ingestion**: `POST /api/v1/ingest/xml` parses Aareon Wodis XML (`<Meldung>` elements) via `aareon_parser.py` and feeds into the standard ingestion pipeline.
+
+30. **Platform Tenancy**: One org is designated as the platform org (`Organization.is_platform=True`). Platform users (`is_platform_user()`) can read data across all orgs via `scope_org_id` query param but cannot mutate tenant data (dispatch, ingest, vendor create → 403 via `require_tenant_user`). `OrgScope` dataclass + `resolve_org_scope` dependency resolves effective org filter; platform users default to own org when no `scope_org_id` is provided. Dashboard enforces read-only via `readOnly={isPlatformUser}` prop pattern on mutating components (reminders, dispatch, status changes). `PlatformContext` provides `scopeOrgId`, `scopeOrgName`, `scopeOrgStatus`, `isPlatformUser`. `OrgSelector` dropdown allows platform admins to scope into any tenant. `OrganizationsPage` provides CRUD for managing tenant orgs (create, rename, suspend, activate). Status-aware banners in `DashboardLayout` (red for suspended, amber for pending, teal for active read-only).
 
 ### Database Schema
 
@@ -335,7 +345,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 - **raw_tickets**: Immutable original data for audit trail
 - **inspections**: Follow-up data with inspector_id, metadata (JSONB), photo_urls, notes, latitude, longitude, geotag_accuracy
 - **vendors**: Service providers with name, contact_email, phone, specializations
-- **organizations**: Multi-tenant orgs with slug, auth0_org_id, domain, settings (JSONB), tenant_status
+- **organizations**: Multi-tenant orgs with slug, auth0_org_id, domain, settings (JSONB), tenant_status, is_platform
 - **users**: Auth0-backed users with role (ADMIN/PM/CARETAKER/AUDITOR/VIEWER), org_id FK, expo_push_token
 - **scim_tokens**: SCIM bearer tokens with hash, is_active, optional expires_at, last_used_at
 - **dispatch_tasks**: Tasks from PM to caretakers with status (pending/acknowledged/in_progress/completed/cancelled), priority (urgent/normal), ticket_ids (ARRAY), acknowledged_at, completed_at
@@ -363,6 +373,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 - `014_custom_column_mappings.py` — custom_column_mappings table
 - `015_audit_log.py` — audit_log table
 - `016_inspection_geotag.py` — latitude, longitude, geotag_accuracy on inspections
+- `017_platform_org.py` — is_platform flag on organizations, platform org seed
 
 ### API Endpoints
 
@@ -452,6 +463,13 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 - `GET /scim/v2/ResourceTypes` - RFC 7643 discovery
 - `GET /scim/v2/Schemas` - RFC 7643 discovery
 
+**Platform Admin:**
+- `GET /api/v1/admin/organizations` - List all organizations (platform admin only)
+- `POST /api/v1/admin/organizations` - Create a new tenant organization
+- `PATCH /api/v1/admin/organizations/{org_id}` - Update org name/domain
+- `POST /api/v1/admin/organizations/{org_id}/suspend` - Suspend a tenant org
+- `POST /api/v1/admin/organizations/{org_id}/activate` - Activate a tenant org
+
 **Health:**
 - `GET /api/v1/health` - Health check
 
@@ -473,4 +491,6 @@ Custom field type additions:
 - Backend tests use **SQLite in-memory** via `tests/conftest.py`
 - PostgreSQL-specific types (JSONB, ARRAY) are compiled to SQLite equivalents via `@compiles` adapters in conftest
 - ARRAY columns cannot bind Python lists at runtime in SQLite — use `None` for ARRAY fields in test fixtures
+- Test fixtures override `_get_current_user_core` (not `get_current_user`) so both `get_current_user` (with tenant status check) and `get_current_user_any_status` (without) resolve correctly through the dependency chain
+- `make_auth_client` fixture creates an `AsyncClient` with auth override for any user; `platform_admin` and `platform_org` fixtures provide platform tenancy test context
 - Dashboard frontend tests use **Vitest** + **@testing-library/react** (run with `cd dashboard && npm test`)

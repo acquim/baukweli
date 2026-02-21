@@ -14,7 +14,7 @@ from src.api.v1.schemas.building import (
     BuildingResponse,
     UnitRiskData,
 )
-from src.core.auth import CurrentUser
+from src.core.auth import ScopedOrg
 from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.building_assignment import BuildingAssignment
@@ -130,7 +130,7 @@ def parse_unit_position(unit_id: str, floor_count: int, units_per_floor: int) ->
 @router.get("", response_model=BuildingListResponse)
 async def list_buildings(
     session: DbSession,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(50, ge=1, le=100, description="Items per page"),
 ) -> BuildingListResponse:
@@ -139,18 +139,18 @@ async def list_buildings(
 
     Caretakers only see buildings they are assigned to.
     PMs, admins, and other roles see all buildings in the org.
+    Platform users see all buildings across orgs (or scoped by org).
     """
-    org_id = current_user.org_id
-    is_scoped = current_user.role in _ASSIGNMENT_SCOPED_ROLES
+    is_scoped = scope.user.role in _ASSIGNMENT_SCOPED_ROLES and not scope.is_cross_org
 
     # Base filter: org scope
-    base_filter = [Building.org_id == org_id]
+    base_filter = list(scope.filter_for(Building))
     if is_scoped:
         base_filter.append(
             Building.id.in_(
                 select(BuildingAssignment.building_id).where(
-                    BuildingAssignment.user_id == current_user.id,
-                    BuildingAssignment.org_id == org_id,
+                    BuildingAssignment.user_id == scope.user.id,
+                    BuildingAssignment.org_id == scope.user.org_id,
                 )
             )
         )
@@ -193,21 +193,20 @@ async def list_buildings(
 @router.get("/{building_id}", response_model=BuildingResponse)
 async def get_building(
     session: DbSession,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     building_id: UUID,
 ) -> BuildingResponse:
     """Get a single building by ID.
 
     Caretakers can only access buildings they are assigned to.
     """
-    org_id = current_user.org_id
-    filters = [Building.id == building_id, Building.org_id == org_id]
-    if current_user.role in _ASSIGNMENT_SCOPED_ROLES:
+    filters = [Building.id == building_id, *scope.filter_for(Building)]
+    if scope.user.role in _ASSIGNMENT_SCOPED_ROLES and not scope.is_cross_org:
         filters.append(
             Building.id.in_(
                 select(BuildingAssignment.building_id).where(
-                    BuildingAssignment.user_id == current_user.id,
-                    BuildingAssignment.org_id == org_id,
+                    BuildingAssignment.user_id == scope.user.id,
+                    BuildingAssignment.org_id == scope.user.org_id,
                 )
             )
         )
@@ -232,7 +231,7 @@ async def get_building(
 @router.get("/{building_id}/heatmap", response_model=BuildingHeatmapResponse)
 async def get_building_heatmap(
     session: DbSession,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     building_id: UUID,
 ) -> BuildingHeatmapResponse:
     """
@@ -242,14 +241,13 @@ async def get_building_heatmap(
     category priority, and ghost status.
     """
     # Get building scoped to org (and assignment for caretakers)
-    org_id = current_user.org_id
-    building_filters = [Building.id == building_id, Building.org_id == org_id]
-    if current_user.role in _ASSIGNMENT_SCOPED_ROLES:
+    building_filters = [Building.id == building_id, *scope.filter_for(Building)]
+    if scope.user.role in _ASSIGNMENT_SCOPED_ROLES and not scope.is_cross_org:
         building_filters.append(
             Building.id.in_(
                 select(BuildingAssignment.building_id).where(
-                    BuildingAssignment.user_id == current_user.id,
-                    BuildingAssignment.org_id == org_id,
+                    BuildingAssignment.user_id == scope.user.id,
+                    BuildingAssignment.org_id == scope.user.org_id,
                 )
             )
         )
@@ -263,7 +261,7 @@ async def get_building_heatmap(
 
     # Get all tickets for this building (scoped to org)
     tickets_query = select(Ticket).where(
-        Ticket.building_id == building_id, Ticket.org_id == org_id
+        Ticket.building_id == building_id, *scope.filter_for(Ticket)
     )
     tickets_result = await session.execute(tickets_query)
     tickets = tickets_result.scalars().all()

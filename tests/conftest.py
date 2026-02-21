@@ -148,16 +148,16 @@ async def auth_client(
     async_session: AsyncSession, test_user
 ) -> AsyncGenerator[AsyncClient, None]:
     """HTTP client with auth dependency overridden."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
         yield async_session
 
-    async def override_get_current_user():
+    async def override_get_current_user_core():
         return test_user
 
     app.dependency_overrides[get_async_session] = override_get_session
-    app.dependency_overrides[get_current_user] = override_get_current_user
+    app.dependency_overrides[_get_current_user_core] = override_get_current_user_core
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -165,7 +165,7 @@ async def auth_client(
     ) as ac:
         yield ac
 
-    app.dependency_overrides.pop(get_current_user, None)
+    app.dependency_overrides.pop(_get_current_user_core, None)
     app.dependency_overrides.pop(get_async_session, None)
 
 
@@ -252,7 +252,7 @@ async def auditor_user(async_session: AsyncSession, test_org):
 @pytest_asyncio.fixture
 async def make_auth_client(async_session: AsyncSession):
     """Factory fixture: creates an AsyncClient with auth overridden for a given user."""
-    from src.core.auth import get_current_user
+    from src.core.auth import _get_current_user_core
 
     clients: list[AsyncClient] = []
 
@@ -260,11 +260,11 @@ async def make_auth_client(async_session: AsyncSession):
         async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
             yield async_session
 
-        async def override_get_current_user():
+        async def override_get_current_user_core():
             return user
 
         app.dependency_overrides[get_async_session] = override_get_session
-        app.dependency_overrides[get_current_user] = override_get_current_user
+        app.dependency_overrides[_get_current_user_core] = override_get_current_user_core
 
         ac = AsyncClient(
             transport=ASGITransport(app=app),
@@ -278,7 +278,7 @@ async def make_auth_client(async_session: AsyncSession):
     # Cleanup: close all clients and remove overrides
     for ac in clients:
         await ac.aclose()
-    app.dependency_overrides.pop(get_current_user, None)
+    app.dependency_overrides.pop(_get_current_user_core, None)
     app.dependency_overrides.pop(get_async_session, None)
 
 
@@ -322,6 +322,62 @@ async def scim_client(
         yield ac
 
     app.dependency_overrides.pop(get_async_session, None)
+
+
+@pytest_asyncio.fixture
+async def platform_org(async_session: AsyncSession):
+    """Create a platform (super) organization."""
+    from src.models.organization import Organization
+
+    org = Organization(
+        id=uuid.UUID("00000000-0000-4000-a000-000000000080"),
+        name="Baukweli Platform",
+        slug="baukweli",
+        is_platform=True,
+    )
+    async_session.add(org)
+    await async_session.flush()
+    return org
+
+
+@pytest_asyncio.fixture
+async def platform_admin(async_session: AsyncSession, platform_org):
+    """Create a platform admin user."""
+    from src.models.user import User, UserRole
+
+    user = User(
+        id=uuid.UUID("00000000-0000-4000-a000-000000000081"),
+        auth0_sub="test|platform-admin",
+        email="admin@baukweli.com",
+        name="Platform Admin",
+        role=UserRole.ADMIN,
+        org_id=platform_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    user.organization = platform_org
+    return user
+
+
+@pytest_asyncio.fixture
+async def platform_viewer(async_session: AsyncSession, platform_org):
+    """Create a platform viewer user (non-admin)."""
+    from src.models.user import User, UserRole
+
+    user = User(
+        id=uuid.UUID("00000000-0000-4000-a000-000000000082"),
+        auth0_sub="test|platform-viewer",
+        email="viewer@baukweli.com",
+        name="Platform Viewer",
+        role=UserRole.VIEWER,
+        org_id=platform_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    user.organization = platform_org
+    return user
 
 
 @pytest.fixture

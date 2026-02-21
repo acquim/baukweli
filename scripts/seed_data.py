@@ -1,4 +1,11 @@
-"""Seed the database with realistic test data for development."""
+"""Seed the database with mock property data assigned to the Akilitech org.
+
+The Baukweli platform org is created by migration 005 and marked as
+is_platform=True by migration 017.  This script:
+  1. Wipes all tenant data and users (keeps platform org)
+  2. Creates the Akilitech tenant org
+  3. Seeds buildings, vendors, tickets, and inspections under Akilitech
+"""
 
 import asyncio
 import json
@@ -11,23 +18,20 @@ from src.core.database import AsyncSessionLocal
 from src.models.building import Building
 from src.models.inspection import Inspection
 from src.models.organization import Organization
-from src.models.ticket import Ticket, TicketStatus
-from src.models.user import User, UserRole
 from src.models.vendor import Vendor
 
-# Default org ID (matches migration 005)
-DEFAULT_ORG_ID = uuid.UUID("00000000-0000-4000-a000-000000000001")
-DEFAULT_USER_ID = uuid.UUID("00000000-0000-4000-a000-000000000002")
-
-# Fixed UUIDs for reproducibility
-INSPECTOR_1 = uuid.UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
-INSPECTOR_2 = uuid.UUID("b2c3d4e5-f6a7-8901-bcde-f12345678901")
+# Akilitech org
+AKILITECH_ORG_ID = uuid.UUID("00000000-0000-4000-a000-000000000090")
 
 # Fixed vendor UUIDs
 VENDOR_ROHRFREI = uuid.UUID("c3d4e5f6-a7b8-9012-cdef-123456789012")
 VENDOR_ELEKTRO = uuid.UUID("d4e5f6a7-b8c9-0123-def0-234567890123")
 VENDOR_BAUWERKE = uuid.UUID("e5f6a7b8-c9d0-1234-ef01-345678901234")
 VENDOR_SCHIMMELEX = uuid.UUID("f6a7b8c9-d0e1-2345-f012-456789012345")
+
+# Inspector placeholders
+INSPECTOR_1 = uuid.UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
+INSPECTOR_2 = uuid.UUID("b2c3d4e5-f6a7-8901-bcde-f12345678901")
 
 NOW = datetime.utcnow()
 
@@ -115,7 +119,10 @@ VENDORS = [
     },
 ]
 
-# Tickets per building index: (raw_text, description_clean, category_raw, category, unit_id, status, is_ghost, ghost_related_ids, human_flagged, days_ago, vendor_id)
+# Tickets per building index:
+# (raw_text, description_clean, category_raw, category, unit_id, status, is_ghost, ghost_related_ids, human_flagged, days_ago, vendor_id)
+from src.models.ticket import TicketStatus
+
 TICKETS = {
     0: [  # Schillerstraße - high risk building
         (
@@ -200,9 +207,9 @@ TICKETS = {
     ],
     3: [  # Bachstraße - low risk
         (
-            "Klingelanlage im EG funktioniert nicht. Besucher können nicht klingeln.",
-            "Klingelanlage im EG funktioniert nicht.",
-            "Elektro", "MEP_ELECTRIC", "EG-01", TicketStatus.RESOLVED, False, None, False, 40, VENDOR_ELEKTRO,
+            "Klingelanlage am Haupteingang defekt. Kein Summer.",
+            "Klingelanlage am Haupteingang defekt.",
+            "Elektro", "MEP_ELECTRIC", None, TicketStatus.RESOLVED, False, None, False, 40, VENDOR_ELEKTRO,
         ),
     ],
     4: [  # Kantstraße - medium risk
@@ -229,87 +236,96 @@ INSPECTIONS = [
     (0, 0, INSPECTOR_1,
      "Schimmelbefall bestätigt. Feuchtigkeitsmessung durchgeführt. Wand muss getrocknet und saniert werden.",
      {"severity": "high", "moisture_level": "critical", "area_sqm": 1.5, "mold_type": "black_mold"}, 3),
-    (0, 2, INSPECTOR_1, "Heizkörperventil undicht. Parkett auf ca. 1qm beschädigt. Ventiltausch und Parkettausbesserung nötig.",
+    (0, 2, INSPECTOR_1,
+     "Heizkörperventil undicht. Parkett auf ca. 1qm beschädigt. Ventiltausch und Parkettausbesserung nötig.",
      {"severity": "medium", "moisture_level": "high", "estimated_cost": 850}, 10),
-    (0, 5, INSPECTOR_2, "Spülkasten-Dichtung erneuert. Problem behoben.",
+    (0, 5, INSPECTOR_2,
+     "Spülkasten-Dichtung erneuert. Problem behoben.",
      {"severity": "low", "repair_completed": True}, 25),
-    (2, 3, INSPECTOR_1, "Batterie im Brandmelder gewechselt. Alle Melder im Treppenhaus geprüft.",
+    (2, 3, INSPECTOR_1,
+     "Batterie im Brandmelder gewechselt. Alle Melder im Treppenhaus geprüft.",
      {"severity": "low", "repair_completed": True, "devices_checked": 6}, 13),
-    (4, 2, INSPECTOR_2, "Decke geöffnet. Ursache: undichte Silikonfuge in Bad darüber. Silikon erneuert, Decke muss neu verputzt werden.",
+    (4, 2, INSPECTOR_2,
+     "Decke geöffnet. Ursache: undichte Silikonfuge in Bad darüber. Silikon erneuert, Decke muss neu verputzt werden.",
      {"severity": "medium", "moisture_level": "moderate", "follow_up_needed": True}, 14),
 ]
 
 
 async def seed():
     async with AsyncSessionLocal() as session:
-        # Check if data already exists
-        result = await session.execute(text("SELECT count(*) FROM buildings"))
-        count = result.scalar()
-        if count > 0:
-            print(f"Database already has {count} buildings. Clearing existing data...")
-            await session.execute(text("DELETE FROM inspections"))
-            await session.execute(text("DELETE FROM tickets"))
-            await session.execute(text("DELETE FROM raw_tickets"))
-            await session.execute(text("DELETE FROM vendors"))
-            await session.execute(text("DELETE FROM buildings"))
-            await session.execute(text("DELETE FROM users"))
-            await session.commit()
-
-        # Ensure default organization exists
-        result = await session.execute(
-            text("SELECT id FROM organizations WHERE id = :id"),
-            {"id": str(DEFAULT_ORG_ID)},
+        # ------------------------------------------------------------------
+        # 1. Wipe all tenant data (keep platform org)
+        # ------------------------------------------------------------------
+        print("Clearing all data...")
+        await session.execute(text("DELETE FROM audit_log"))
+        await session.execute(text("DELETE FROM dispatch_tasks"))
+        await session.execute(text("DELETE FROM building_assignments"))
+        await session.execute(text("DELETE FROM inspections"))
+        await session.execute(text("DELETE FROM tickets"))
+        await session.execute(text("DELETE FROM raw_tickets"))
+        await session.execute(text("DELETE FROM vendors"))
+        await session.execute(text("DELETE FROM buildings"))
+        await session.execute(text("DELETE FROM role_mappings"))
+        await session.execute(text("DELETE FROM scim_tokens"))
+        await session.execute(text("DELETE FROM custom_column_mappings"))
+        await session.execute(text("DELETE FROM users"))
+        await session.execute(
+            text("DELETE FROM organizations WHERE is_platform = false")
         )
-        if result.scalar_one_or_none() is None:
-            org = Organization(
-                id=DEFAULT_ORG_ID,
-                name="Default Organization",
-                slug="default",
-            )
-            session.add(org)
-            await session.flush()
-            print("Created default organization")
+        await session.commit()
 
-        # Ensure default dev user exists
+        # Verify platform org
         result = await session.execute(
-            text("SELECT id FROM users WHERE id = :id"),
-            {"id": str(DEFAULT_USER_ID)},
+            text("SELECT name, slug, is_platform FROM organizations WHERE slug = 'baukweli'")
         )
-        if result.scalar_one_or_none() is None:
-            user = User(
-                id=DEFAULT_USER_ID,
-                auth0_sub="dev|local",
-                email="dev@localhost",
-                name="Dev User",
-                role=UserRole.ADMIN,
-                org_id=DEFAULT_ORG_ID,
-                is_active=True,
-            )
-            session.add(user)
-            await session.flush()
-            print("Created default dev user")
+        row = result.first()
+        if row:
+            print(f"Platform org: {row[0]} (slug={row[1]}, is_platform={row[2]})")
+        else:
+            print("WARNING: No platform org found. Run migrations first (alembic upgrade head).")
+            return
 
-        # Create vendors
+        # ------------------------------------------------------------------
+        # 2. Create the Akilitech tenant org
+        # ------------------------------------------------------------------
+        org = Organization(
+            id=AKILITECH_ORG_ID,
+            name="Akilitech",
+            slug="akilitech",
+            domain="akilitech.com",
+            tenant_status="active",
+        )
+        session.add(org)
+        await session.flush()
+        print(f"Created tenant org: {org.name} (slug={org.slug}, domain={org.domain})")
+
+        org_id = AKILITECH_ORG_ID
+
+        # ------------------------------------------------------------------
+        # 3. Create vendors
+        # ------------------------------------------------------------------
         vendor_objs = []
         for v in VENDORS:
-            vendor = Vendor(**v, org_id=DEFAULT_ORG_ID)
+            vendor = Vendor(**v, org_id=org_id)
             session.add(vendor)
             vendor_objs.append(vendor)
-
         await session.flush()
         print(f"Created {len(vendor_objs)} vendors")
 
-        # Create buildings
+        # ------------------------------------------------------------------
+        # 4. Create buildings
+        # ------------------------------------------------------------------
         building_objs = []
         for b in BUILDINGS:
-            building = Building(**b, org_id=DEFAULT_ORG_ID)
+            building = Building(**b, org_id=org_id)
             session.add(building)
             building_objs.append(building)
-
-        await session.flush()  # Get IDs assigned
+        await session.flush()
         print(f"Created {len(building_objs)} buildings")
 
-        # Create tickets using raw SQL to avoid enum name/value mismatch
+        # ------------------------------------------------------------------
+        # 5. Create tickets (raw SQL for enum casting)
+        # ------------------------------------------------------------------
         ticket_objs = {}  # (building_idx, ticket_idx) -> ticket_id
         total_tickets = 0
         for building_idx, tickets in TICKETS.items():
@@ -351,7 +367,7 @@ async def seed():
                         "ghost_related": json.dumps(ghost_related) if ghost_related else None,
                         "human_flagged": human_flagged,
                         "vendor_id": vendor_id,
-                        "org_id": DEFAULT_ORG_ID,
+                        "org_id": org_id,
                         "ticket_created_at": days_ago(age),
                         "created_at": NOW,
                         "updated_at": NOW,
@@ -362,7 +378,9 @@ async def seed():
 
         print(f"Created {total_tickets} tickets")
 
-        # Create inspections
+        # ------------------------------------------------------------------
+        # 6. Create inspections
+        # ------------------------------------------------------------------
         total_inspections = 0
         for (b_idx, t_idx, inspector, notes, metadata, age) in INSPECTIONS:
             ticket_id = ticket_objs[(b_idx, t_idx)]
@@ -372,34 +390,37 @@ async def seed():
                 notes=notes,
                 metadata_=metadata,
                 created_at=days_ago(age),
-                org_id=DEFAULT_ORG_ID,
+                org_id=org_id,
             )
             session.add(inspection)
             total_inspections += 1
 
         await session.commit()
         print(f"Created {total_inspections} inspections")
-        print("\nSeed complete!")
 
+        # ------------------------------------------------------------------
         # Summary
-        print("\n--- Summary ---")
+        # ------------------------------------------------------------------
+        print("\nNo users created — they will be auto-provisioned on first login.")
+        print("\n--- Buildings (Akilitech) ---")
         for i, b in enumerate(building_objs):
             ticket_count = len(TICKETS.get(i, []))
-            ghost_count = sum(1 for t in TICKETS.get(i, []) if t[6])  # is_ghost index
+            ghost_count = sum(1 for t in TICKETS.get(i, []) if t[6])
             print(f"  {b.erp_id} | {b.address} | {ticket_count} tickets ({ghost_count} ghost) | risk: {b.risk_score}")
 
-        print("\n--- Vendors ---")
+        print("\n--- Vendors (Akilitech) ---")
         for v in VENDORS:
-            # Count tickets assigned to this vendor
             vendor_ticket_count = sum(
                 1 for tickets in TICKETS.values()
-                for t in tickets if t[10] == v["id"]  # vendor_id index
+                for t in tickets if t[10] == v["id"]
             )
             ghost_count = sum(
                 1 for tickets in TICKETS.values()
-                for t in tickets if t[10] == v["id"] and t[6]  # vendor_id and is_ghost
+                for t in tickets if t[10] == v["id"] and t[6]
             )
             print(f"  {v['name']} | {vendor_ticket_count} tickets ({ghost_count} ghost)")
+
+        print("\nSeed complete!")
 
 
 if __name__ == "__main__":

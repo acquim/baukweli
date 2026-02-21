@@ -8,7 +8,7 @@ from src.api.v1.schemas.ingest import (
     CSVIngestResponse,
     XMLIngestResponse,
 )
-from src.core.auth import AdminUser, CurrentUser, PMUser
+from src.core.auth import AdminUser, PMUser, require_tenant_user
 from src.core.dependencies import DbSession
 from src.services.csv_handler.column_maps import ERPSystem
 from src.services.ingestion.pipeline import ingest_single_ticket, run_ingestion_pipeline
@@ -34,6 +34,8 @@ async def ingest_csv(
 
     Returns processing statistics including ghost ticket detection.
     """
+    require_tenant_user(current_user)
+
     # Validate file type
     if file.content_type and "csv" not in file.content_type.lower():
         # Also accept text/plain as some systems send that
@@ -98,6 +100,8 @@ async def ingest_xml(
 
     Parses <Meldung> elements and routes them through the ingestion pipeline.
     """
+    require_tenant_user(current_user)
+
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Empty file")
@@ -159,6 +163,7 @@ async def ingest_api(
 
     For real-time integration with ERP systems.
     """
+    require_tenant_user(current_user)
     try:
         ticket, is_duplicate = await ingest_single_ticket(
             session=session,

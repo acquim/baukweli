@@ -11,7 +11,7 @@ from src.api.v1.schemas.briefing import (
     NextPriorityResponse,
     PriorityTicket,
 )
-from src.core.auth import CurrentUser, PMUser
+from src.core.auth import PMUser, ScopedOrg, require_tenant_user
 from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.inspection import Inspection
@@ -64,7 +64,7 @@ def calculate_priority_score(
 @router.get("/{building_id}/priorities", response_model=BriefingResponse)
 async def get_building_priorities(
     session: DbSession,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     building_id: UUID,
     limit: int = Query(3, ge=1, le=20, description="Number of top priorities to return"),
 ) -> BriefingResponse:
@@ -77,7 +77,7 @@ async def get_building_priorities(
     """
     # Get building scoped to org
     building_query = select(Building).where(
-        Building.id == building_id, Building.org_id == current_user.org_id
+        Building.id == building_id, *scope.filter_for(Building)
     )
     building_result = await session.execute(building_query)
     building = building_result.scalar_one_or_none()
@@ -89,7 +89,7 @@ async def get_building_priorities(
     tickets_query = (
         select(Ticket)
         .where(Ticket.building_id == building_id)
-        .where(Ticket.org_id == current_user.org_id)
+        .where(*scope.filter_for(Ticket))
         .where(Ticket.status.in_([TicketStatus.DETECTED, TicketStatus.ASSIGNED]))
     )
     tickets_result = await session.execute(tickets_query)
@@ -103,7 +103,7 @@ async def get_building_priorities(
     inspected_query = (
         select(Ticket)
         .where(Ticket.building_id == building_id)
-        .where(Ticket.org_id == current_user.org_id)
+        .where(*scope.filter_for(Ticket))
         .where(Ticket.status == TicketStatus.INSPECTED)
         .where(Ticket.updated_at >= today_start)
     )
@@ -175,8 +175,8 @@ async def get_building_priorities(
 
     # Count inspections completed by the current user today (across all buildings)
     inspector_today_query = select(func.count(Inspection.id)).where(
-        Inspection.org_id == current_user.org_id,
-        Inspection.inspector_id == current_user.id,
+        *scope.filter_for(Inspection),
+        Inspection.inspector_id == scope.user.id,
         Inspection.created_at >= today_start,
     )
     inspector_today_result = await session.execute(inspector_today_query)
@@ -205,6 +205,7 @@ async def toggle_human_flag(
     flagged: bool = Query(..., description="Set human flag value"),
 ) -> dict:
     """Toggle the human_flagged status on a ticket."""
+    require_tenant_user(current_user)
     # Verify building exists and belongs to org
     building_query = select(Building).where(
         Building.id == building_id, Building.org_id == current_user.org_id
@@ -241,7 +242,7 @@ async def toggle_human_flag(
 @router.get("/{building_id}/next-priority", response_model=NextPriorityResponse)
 async def get_next_priority(
     session: DbSession,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     building_id: UUID,
     exclude_ticket_id: UUID | None = Query(
         None, description="Ticket ID to exclude (e.g., the one just inspected)"
@@ -250,7 +251,7 @@ async def get_next_priority(
     """Get the next highest-priority actionable ticket for a building."""
     # Verify building exists and belongs to org
     building_query = select(Building).where(
-        Building.id == building_id, Building.org_id == current_user.org_id
+        Building.id == building_id, *scope.filter_for(Building)
     )
     building_result = await session.execute(building_query)
     building = building_result.scalar_one_or_none()
@@ -262,7 +263,7 @@ async def get_next_priority(
     tickets_query = (
         select(Ticket)
         .where(Ticket.building_id == building_id)
-        .where(Ticket.org_id == current_user.org_id)
+        .where(*scope.filter_for(Ticket))
         .where(Ticket.status.in_([TicketStatus.DETECTED, TicketStatus.ASSIGNED]))
     )
 

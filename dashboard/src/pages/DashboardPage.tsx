@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Building2, Ticket, Ghost, AlertTriangle, Shield } from 'lucide-react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { api } from '@/lib/api';
+import { usePlatform } from '@/contexts/PlatformContext';
 import { KpiCard } from '@/components/KpiCard';
 import { PortfolioMap, type ActiveFilter } from '@/components/PortfolioMap';
 import { ErrorFallback } from '@/components/ErrorFallback';
@@ -57,6 +58,8 @@ export function DashboardPage() {
   const mapRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
+  const { scopeOrgId, isPlatformUser } = usePlatform();
+
   const handleAlertClick = useCallback((alert: Alert) => {
     // Always open the Quick Task modal for dispatch
     setQuickTaskBuilding({ id: alert.buildingId, address: alert.buildingAddress, alertType: alert.type, alertMessage: alert.message });
@@ -78,13 +81,13 @@ export function DashboardPage() {
   }, []);
 
   const { data: summary, isLoading: summaryLoading, isError: summaryError, refetch: refetchSummary } = useQuery({
-    queryKey: ['dashboard-summary'],
-    queryFn: api.getSummary,
+    queryKey: ['dashboard-summary', scopeOrgId],
+    queryFn: () => api.getSummary(scopeOrgId),
   });
 
   const { data: mapData, isLoading: mapLoading, isError: mapError, refetch: refetchMap } = useQuery({
-    queryKey: ['dashboard-map'],
-    queryFn: api.getMap,
+    queryKey: ['dashboard-map', scopeOrgId],
+    queryFn: () => api.getMap(scopeOrgId),
   });
 
   const handleFilterClick = (filter: ActiveFilter) => {
@@ -305,8 +308,8 @@ export function DashboardPage() {
         <RiskTrendOverlay onClose={() => setActiveFilter(null)} />
       )}
 
-      {/* Quick Task Modal */}
-      {quickTaskBuilding && (
+      {/* Quick Task Modal — hidden for platform read-only users */}
+      {quickTaskBuilding && !isPlatformUser && (
         <QuickTaskModal
           buildingId={quickTaskBuilding.id}
           buildingAddress={quickTaskBuilding.address}

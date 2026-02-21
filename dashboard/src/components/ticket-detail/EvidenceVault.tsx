@@ -13,6 +13,7 @@ interface EvidenceVaultProps {
   ticketContext?: TicketContext;
   buildingLatitude?: number | null;
   buildingLongitude?: number | null;
+  readOnly?: boolean;
 }
 
 function formatUTCTimestamp(iso: string): string {
@@ -114,11 +115,13 @@ function PhotoCarousel({
   buildingId,
   buildingAddress,
   ticketContext,
+  readOnly,
 }: {
   inspections: InspectionEvidence[];
   buildingId: string;
   buildingAddress: string;
   ticketContext?: TicketContext;
+  readOnly?: boolean;
 }) {
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
   const [showTaskModal, setShowTaskModal] = useState(false);
@@ -143,26 +146,28 @@ function PhotoCarousel({
               Awaiting Caretaker Upload
             </span>
           </div>
-          <button
-            onClick={() => setShowTaskModal(true)}
-            className="self-start flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer transition-colors"
-            style={{
-              backgroundColor: 'rgba(255,171,0,0.15)',
-              color: 'var(--warning)',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'rgba(255,171,0,0.25)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'rgba(255,171,0,0.15)';
-            }}
-          >
-            <Bell size={14} />
-            Send Reminder
-          </button>
+          {!readOnly && (
+            <button
+              onClick={() => setShowTaskModal(true)}
+              className="self-start flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'rgba(255,171,0,0.15)',
+                color: 'var(--warning)',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(255,171,0,0.25)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(255,171,0,0.15)';
+              }}
+            >
+              <Bell size={14} />
+              Send Reminder
+            </button>
+          )}
         </div>
 
-        {showTaskModal && (
+        {!readOnly && showTaskModal && (
           <QuickTaskModal
             buildingId={buildingId}
             buildingAddress={buildingAddress}
@@ -342,7 +347,7 @@ function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
   );
 }
 
-export function EvidenceVault({ inspections, buildingId, buildingAddress, ticketContext, buildingLatitude, buildingLongitude }: EvidenceVaultProps) {
+export function EvidenceVault({ inspections, buildingId, buildingAddress, ticketContext, buildingLatitude, buildingLongitude, readOnly }: EvidenceVaultProps) {
   return (
     <div
       className="rounded-xl border p-5 space-y-6"
@@ -371,6 +376,7 @@ export function EvidenceVault({ inspections, buildingId, buildingAddress, ticket
           buildingId={buildingId}
           buildingAddress={buildingAddress}
           ticketContext={ticketContext}
+          readOnly={readOnly}
         />
       </div>
 

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from 'recharts';
 import { Users } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePlatform } from '@/contexts/PlatformContext';
 import { VendorTable } from '@/components/VendorTable';
 import { VendorDeepDivePanel } from '@/components/VendorDeepDivePanel';
 import { ErrorFallback } from '@/components/ErrorFallback';
@@ -25,10 +26,11 @@ function VendorSkeleton() {
 
 export function VendorPage() {
   const [selectedVendorId, setSelectedVendorId] = useState<string | null>(null);
+  const { scopeOrgId } = usePlatform();
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['vendor-accountability'],
-    queryFn: api.getVendorAccountability,
+    queryKey: ['vendor-accountability', scopeOrgId],
+    queryFn: () => api.getVendorAccountability(scopeOrgId),
   });
 
   if (isLoading) {

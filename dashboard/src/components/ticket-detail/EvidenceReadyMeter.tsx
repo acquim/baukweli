@@ -9,6 +9,7 @@ interface EvidenceReadyMeterProps {
   buildingId?: string;
   buildingAddress?: string;
   ticketContext?: TicketContext;
+  readOnly?: boolean;
 }
 
 const SCROLL_TARGETS: Record<string, string | null> = {
@@ -58,7 +59,7 @@ const LEVEL_LABELS: Record<string, string> = {
   red: 'Insufficient',
 };
 
-export function EvidenceReadyMeter({ readiness, buildingId, buildingAddress, ticketContext }: EvidenceReadyMeterProps) {
+export function EvidenceReadyMeter({ readiness, buildingId, buildingAddress, ticketContext, readOnly }: EvidenceReadyMeterProps) {
   const [showTaskModal, setShowTaskModal] = useState(false);
   const { completion_pct, level } = readiness;
   const radius = 54;
@@ -116,7 +117,7 @@ export function EvidenceReadyMeter({ readiness, buildingId, buildingAddress, tic
         <EvidenceBadge met={readiness.has_tenant_statement} label="Tenant Statement" />
       </div>
 
-      {level !== 'green' && buildingId && buildingAddress && (
+      {level !== 'green' && buildingId && buildingAddress && !readOnly && (
         <>
           <button
             onClick={() => setShowTaskModal(true)}

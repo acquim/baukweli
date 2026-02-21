@@ -30,3 +30,4 @@ class MeResponse(BaseModel):
     org_name: str
     inspector_id: UUID | None = None
     tenant_status: str
+    is_platform_user: bool = False

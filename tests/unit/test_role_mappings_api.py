@@ -93,13 +93,13 @@ class TestCreateRoleMapping:
         assert response.status_code == 422
 
     @pytest.mark.asyncio
-    async def test_create_admin_role_returns_422(self, auth_client):
-        """Admin cannot be assigned via group mappings."""
+    async def test_create_admin_role_succeeds(self, auth_client):
+        """Admin can be assigned via group mappings (org admin != platform admin)."""
         response = await auth_client.post(
             "/api/v1/role-mappings",
             json={"external_group": "SomeGroup", "role": "admin"},
         )
-        assert response.status_code == 422
+        assert response.status_code == 201
 
 
 class TestUpdateRoleMapping:
@@ -148,14 +148,14 @@ class TestUpdateRoleMapping:
         assert response.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_update_to_admin_returns_422(self, auth_client, seed_mapping):
-        """Cannot update a mapping to admin role."""
+    async def test_update_to_admin_succeeds(self, auth_client, seed_mapping):
+        """Can update a mapping to admin role (org admin != platform admin)."""
         mapping_id = str(seed_mapping.id)
         response = await auth_client.put(
             f"/api/v1/role-mappings/{mapping_id}",
             json={"role": "admin", "version": 1},
         )
-        assert response.status_code == 422
+        assert response.status_code == 200
 
     @pytest.mark.asyncio
     async def test_update_invalid_role_returns_422(self, auth_client, seed_mapping):

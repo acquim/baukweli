@@ -11,6 +11,7 @@ interface HeatmapCorrelationProps {
   unitsPerFloor: number;
   highlightUnitId: string | null;
   onUnitSwitch?: (ticketId: string) => void;
+  scopeOrgId?: string | null;
 }
 
 const RISK_COLORS: Record<string, string> = {
@@ -43,6 +44,7 @@ export function HeatmapCorrelation({
   unitsPerFloor,
   highlightUnitId,
   onUnitSwitch,
+  scopeOrgId,
 }: HeatmapCorrelationProps) {
   const [hoveredUnit, setHoveredUnit] = useState<UnitRiskData | null>(null);
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
@@ -116,6 +118,7 @@ export function HeatmapCorrelation({
         building_id: buildingId,
         unit_id: unit.unit_id,
         page_size: 1,
+        scopeOrgId,
       });
       if (resp.items.length > 0) {
         onUnitSwitch(resp.items[0].id);

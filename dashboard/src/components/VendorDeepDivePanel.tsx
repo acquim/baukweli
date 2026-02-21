@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { X, CheckCircle, AlertTriangle } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePlatform } from '@/contexts/PlatformContext';
 import { getVendorRiskLevel, formatCurrency, formatCategory } from '@/lib/utils';
 
 interface VendorDeepDivePanelProps {
@@ -9,9 +10,10 @@ interface VendorDeepDivePanelProps {
 }
 
 export function VendorDeepDivePanel({ vendorId, onClose }: VendorDeepDivePanelProps) {
+  const { scopeOrgId } = usePlatform();
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['vendor-deep-dive', vendorId],
-    queryFn: () => api.getVendorDeepDive(vendorId),
+    queryKey: ['vendor-deep-dive', vendorId, scopeOrgId],
+    queryFn: () => api.getVendorDeepDive(vendorId, scopeOrgId),
   });
 
   return (

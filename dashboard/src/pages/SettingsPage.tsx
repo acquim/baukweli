@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Shield, Users, Info, Trash2, Link } from 'lucide-react';
+import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Info, Trash2, Link, RotateCcw } from 'lucide-react';
 import { api } from '@/lib/api';
+import { usePlatform } from '@/contexts/PlatformContext';
 import { formatRelativeTime, parseUTC } from '@/lib/utils';
+import { SsoWizard } from '@/components/SsoWizard';
 import type { OrganizationInfo, ScimTokenInfo, RoleMapping } from '@/types/api';
 
 /* ------------------------------------------------------------------ */
@@ -49,122 +51,10 @@ function TenantStatusBanner({ status }: { status: string }) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Connection Wizard (shown when SSO is NOT configured)               */
-/* ------------------------------------------------------------------ */
-
-function ConnectionWizard({ org }: { org: OrganizationInfo }) {
-  const [selected, setSelected] = useState<'sso' | 'manual' | null>(null);
-
-  return (
-    <div
-      className="rounded-xl border"
-      style={{
-        backgroundColor: 'var(--bg-card)',
-        borderColor: 'var(--border)',
-        animation: 'fadeIn 0.5s ease-out 0.1s both',
-      }}
-    >
-      {/* Header */}
-      <div className="flex items-center gap-3 px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-        <Shield size={18} style={{ color: 'var(--accent)' }} />
-        <div>
-          <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Connection Setup</h2>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Choose how to connect your identity provider</p>
-        </div>
-      </div>
-
-      <div className="px-6 py-5 space-y-4">
-        {/* Two cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* SSO Card */}
-          <button
-            onClick={() => setSelected('sso')}
-            className="text-left rounded-lg p-4 cursor-pointer transition-all"
-            style={{
-              backgroundColor: selected === 'sso' ? 'rgba(0, 242, 255, 0.08)' : 'var(--bg-primary)',
-              border: `2px solid ${selected === 'sso' ? 'var(--accent)' : 'var(--border)'}`,
-            }}
-          >
-            <div className="flex items-center gap-2 mb-2">
-              <Globe size={16} style={{ color: 'var(--accent)' }} />
-              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>SSO (Enterprise)</span>
-            </div>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Single sign-on with your corporate identity provider via Auth0.
-            </p>
-          </button>
-
-          {/* Manual SCIM Card */}
-          <button
-            onClick={() => setSelected('manual')}
-            className="text-left rounded-lg p-4 cursor-pointer transition-all"
-            style={{
-              backgroundColor: selected === 'manual' ? 'rgba(0, 242, 255, 0.08)' : 'var(--bg-primary)',
-              border: `2px solid ${selected === 'manual' ? 'var(--accent)' : 'var(--border)'}`,
-            }}
-          >
-            <div className="flex items-center gap-2 mb-2">
-              <Users size={16} style={{ color: 'var(--accent)' }} />
-              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Manual SCIM</span>
-            </div>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Push users from your IdP via SCIM provisioning without full SSO.
-            </p>
-          </button>
-        </div>
-
-        {/* Steps for selected option */}
-        {selected === 'sso' && (
-          <div
-            className="rounded-lg p-4 space-y-3"
-            style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)' }}
-          >
-            <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Setup Steps</p>
-            <ol className="space-y-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <li className="flex gap-2">
-                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>1.</span>
-                Configure your IdP connection in the Auth0 Dashboard
-              </li>
-              <li className="flex gap-2">
-                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>2.</span>
-                Set your organization domain below (Organization Identity section)
-              </li>
-              <li className="flex gap-2">
-                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>3.</span>
-                Create a SCIM token for user provisioning sync
-              </li>
-            </ol>
-          </div>
-        )}
-
-        {selected === 'manual' && (
-          <div
-            className="rounded-lg p-4 space-y-3"
-            style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)' }}
-          >
-            <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Setup Steps</p>
-            <ol className="space-y-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <li className="flex gap-2">
-                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>1.</span>
-                Create a SCIM token below
-              </li>
-              <li className="flex gap-2">
-                <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>2.</span>
-                Configure your IdP to push users via SCIM to Baukweli
-              </li>
-            </ol>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /*  SSO & Domain Section (shown when SSO IS configured)                */
 /* ------------------------------------------------------------------ */
 
-function SsoSection({ org }: { org: OrganizationInfo }) {
+function SsoSection({ org, onReconfigure, readOnly }: { org: OrganizationInfo; onReconfigure?: () => void; readOnly?: boolean }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(org.name);
@@ -213,15 +103,29 @@ function SsoSection({ org }: { org: OrganizationInfo }) {
             </p>
           </div>
         </div>
-        {!editing && (
-          <button
-            onClick={() => setEditing(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
-            style={{ color: 'var(--accent)', border: '1px solid var(--border)' }}
-          >
-            <Pencil size={12} />
-            Edit
-          </button>
+        {!readOnly && (
+          <div className="flex items-center gap-2">
+            {org.sso_enabled && onReconfigure && (
+              <button
+                onClick={onReconfigure}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                style={{ color: 'var(--text-muted)', border: '1px solid var(--border)' }}
+              >
+                <RotateCcw size={12} />
+                Reconfigure SSO
+              </button>
+            )}
+            {!editing && (
+              <button
+                onClick={() => setEditing(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                style={{ color: 'var(--accent)', border: '1px solid var(--border)' }}
+              >
+                <Pencil size={12} />
+                Edit
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -325,9 +229,9 @@ function SsoSection({ org }: { org: OrganizationInfo }) {
 /*  Role Mappings Section                                             */
 /* ------------------------------------------------------------------ */
 
-const ROLE_OPTIONS = ['pm', 'caretaker', 'auditor', 'viewer'];
+const ROLE_OPTIONS = ['admin', 'pm', 'caretaker', 'auditor', 'viewer'];
 
-function RoleMappingsSection() {
+function RoleMappingsSection({ scopeOrgId, readOnly }: { scopeOrgId?: string | null; readOnly?: boolean }) {
   const queryClient = useQueryClient();
   const [showAdd, setShowAdd] = useState(false);
   const [newGroup, setNewGroup] = useState('');
@@ -338,8 +242,8 @@ function RoleMappingsSection() {
   const [conflictError, setConflictError] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['role-mappings'],
-    queryFn: api.getRoleMappings,
+    queryKey: ['role-mappings', scopeOrgId],
+    queryFn: () => api.getRoleMappings(scopeOrgId),
   });
 
   const createMutation = useMutation({
@@ -413,14 +317,16 @@ function RoleMappingsSection() {
             <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Map IdP groups to Baukweli roles</p>
           </div>
         </div>
-        <button
-          onClick={() => { setShowAdd(true); setConflictError(null); }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
-          style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
-        >
-          <Plus size={12} />
-          Add Mapping
-        </button>
+        {!readOnly && (
+          <button
+            onClick={() => { setShowAdd(true); setConflictError(null); }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+            style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+          >
+            <Plus size={12} />
+            Add Mapping
+          </button>
+        )}
       </div>
 
       <div className="px-6 py-5 space-y-4">
@@ -569,7 +475,7 @@ function RoleMappingsSection() {
                       )}
                     </td>
                     <td className="py-3 text-right">
-                      {editingId !== mapping.id && (
+                      {!readOnly && editingId !== mapping.id && (
                         <span className="inline-flex items-center gap-2">
                           <button
                             onClick={() => startEdit(mapping)}
@@ -630,7 +536,7 @@ function RoleMappingsSection() {
 /*  SCIM Tokens Section                                               */
 /* ------------------------------------------------------------------ */
 
-function ScimTokensSection() {
+function ScimTokensSection({ scopeOrgId, readOnly }: { scopeOrgId?: string | null; readOnly?: boolean }) {
   const queryClient = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [description, setDescription] = useState('');
@@ -640,8 +546,8 @@ function ScimTokensSection() {
   const [revokeConfirm, setRevokeConfirm] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['scim-tokens'],
-    queryFn: api.getScimTokens,
+    queryKey: ['scim-tokens', scopeOrgId],
+    queryFn: () => api.getScimTokens(scopeOrgId),
   });
 
   const createMutation = useMutation({
@@ -696,14 +602,16 @@ function ScimTokensSection() {
             <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Manage provisioning tokens for identity provider sync</p>
           </div>
         </div>
-        <button
-          onClick={() => { setShowCreate(true); setNewToken(null); }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
-          style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
-        >
-          <Plus size={12} />
-          Generate Token
-        </button>
+        {!readOnly && (
+          <button
+            onClick={() => { setShowCreate(true); setNewToken(null); }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+            style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+          >
+            <Plus size={12} />
+            Generate Token
+          </button>
+        )}
       </div>
 
       <div className="px-6 py-5 space-y-4">
@@ -852,7 +760,7 @@ function ScimTokensSection() {
                       {token.expires_at ? parseUTC(token.expires_at).toLocaleDateString() : 'Never'}
                     </td>
                     <td className="py-3 text-right">
-                      {token.is_active && (
+                      {!readOnly && token.is_active && (
                         revokeConfirm === token.id ? (
                           <span className="inline-flex items-center gap-2">
                             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Are you sure?</span>
@@ -953,9 +861,13 @@ function SettingsSkeleton() {
 }
 
 export function SettingsPage() {
+  const [showReconfigure, setShowReconfigure] = useState(false);
+  const { isPlatformUser, scopeOrgId } = usePlatform();
+  const isViewingOtherOrg = isPlatformUser && !!scopeOrgId;
+
   const { data: org, isLoading, isError, refetch } = useQuery({
-    queryKey: ['organization'],
-    queryFn: api.getOrganization,
+    queryKey: ['organization', scopeOrgId],
+    queryFn: () => api.getOrganization(scopeOrgId),
   });
 
   if (isLoading) {
@@ -988,6 +900,8 @@ export function SettingsPage() {
     );
   }
 
+  const showWizard = !org.sso_enabled || showReconfigure;
+
   return (
     <div className="space-y-6" style={{ animation: 'fadeIn 0.3s ease-out both' }}>
       <div>
@@ -1002,11 +916,10 @@ export function SettingsPage() {
 
       <TenantStatusBanner status={org.tenant_status} />
 
-      {/* Show connection wizard when SSO is not configured, otherwise show SSO section */}
-      {!org.sso_enabled && <ConnectionWizard org={org} />}
-      <SsoSection org={org} />
-      <RoleMappingsSection />
-      <ScimTokensSection />
+      {showWizard && !isViewingOtherOrg && <SsoWizard org={org} resetMode={showReconfigure} />}
+      <SsoSection org={org} onReconfigure={() => setShowReconfigure(true)} readOnly={isViewingOtherOrg} />
+      <RoleMappingsSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
+      <ScimTokensSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <AuditLogsSection />
     </div>
   );

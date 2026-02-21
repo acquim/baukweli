@@ -38,11 +38,12 @@ from src.api.v1.schemas.dashboard import (
     VendorListResponse,
     VendorResponse,
 )
-from src.core.auth import AdminUser, CurrentUser, PMUser
+from src.core.auth import AdminUser, CurrentUser, PMUser, ScopedOrg, is_platform_user, require_tenant_user
 from src.core.database import get_async_session
 from src.models.audit_log import AuditLog
 from src.models.building import Building
 from src.models.inspection import Inspection
+from src.models.organization import Organization
 from src.models.ticket import Ticket, TicketStatus
 from src.models.user import User
 from src.models.vendor import Vendor
@@ -52,28 +53,27 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 @router.get("/summary", response_model=DashboardSummaryResponse)
 async def get_dashboard_summary(
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Portfolio KPIs: total buildings, tickets by status/category, avg risk score."""
-    org_id = current_user.org_id
 
     # Total buildings
     result = await session.execute(
-        select(func.count(Building.id)).where(Building.org_id == org_id)
+        select(func.count(Building.id)).where(*scope.filter_for(Building))
     )
     total_buildings = result.scalar() or 0
 
     # Total tickets
     result = await session.execute(
-        select(func.count(Ticket.id)).where(Ticket.org_id == org_id)
+        select(func.count(Ticket.id)).where(*scope.filter_for(Ticket))
     )
     total_tickets = result.scalar() or 0
 
     # Open tickets (not resolved)
     result = await session.execute(
         select(func.count(Ticket.id)).where(
-            Ticket.org_id == org_id, Ticket.status != TicketStatus.RESOLVED
+            *scope.filter_for(Ticket), Ticket.status != TicketStatus.RESOLVED
         )
     )
     open_tickets = result.scalar() or 0
@@ -81,7 +81,7 @@ async def get_dashboard_summary(
     # Ghost tickets
     result = await session.execute(
         select(func.count(Ticket.id)).where(
-            Ticket.org_id == org_id, Ticket.is_ghost.is_(True)
+            *scope.filter_for(Ticket), Ticket.is_ghost.is_(True)
         )
     )
     ghost_tickets = result.scalar() or 0
@@ -89,7 +89,7 @@ async def get_dashboard_summary(
     # Tickets by status
     result = await session.execute(
         select(Ticket.status, func.count(Ticket.id))
-        .where(Ticket.org_id == org_id)
+        .where(*scope.filter_for(Ticket))
         .group_by(Ticket.status)
     )
     status_counts = {row[0].value: row[1] for row in result.all()}
@@ -107,7 +107,7 @@ async def get_dashboard_summary(
             func.count(Ticket.id),
             func.count(case((Ticket.is_ghost.is_(True), Ticket.id))),
         )
-        .where(Ticket.org_id == org_id)
+        .where(*scope.filter_for(Ticket))
         .group_by(Ticket.category)
         .order_by(func.count(Ticket.id).desc())
     )
@@ -118,14 +118,14 @@ async def get_dashboard_summary(
 
     # Average risk score
     result = await session.execute(
-        select(func.avg(Building.risk_score)).where(Building.org_id == org_id)
+        select(func.avg(Building.risk_score)).where(*scope.filter_for(Building))
     )
     avg_risk_score = round(result.scalar() or 0.0, 1)
 
     # High risk buildings (risk_score > 60)
     result = await session.execute(
         select(func.count(Building.id)).where(
-            Building.org_id == org_id, Building.risk_score > 60
+            *scope.filter_for(Building), Building.risk_score > 60
         )
     )
     high_risk_building_count = result.scalar() or 0
@@ -144,11 +144,10 @@ async def get_dashboard_summary(
 
 @router.get("/map", response_model=DashboardMapResponse)
 async def get_dashboard_map(
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Buildings with coordinates and risk data for Leaflet map."""
-    org_id = current_user.org_id
 
     # Get buildings with aggregated ticket stats scoped to org
     result = await session.execute(
@@ -167,7 +166,7 @@ async def get_dashboard_map(
             ).label("ghost_ticket_count"),
         )
         .outerjoin(Ticket, Building.id == Ticket.building_id)
-        .where(Building.org_id == org_id)
+        .where(*scope.filter_for(Building))
         .group_by(Building.id)
     )
     rows = result.all()
@@ -215,17 +214,16 @@ async def get_dashboard_map(
 
 @router.get("/risk-trend", response_model=RiskTrendResponse)
 async def get_risk_trend(
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Monthly risk trend over last 6 months."""
-    org_id = current_user.org_id
     six_months_ago = datetime.utcnow() - timedelta(days=180)
 
     result = await session.execute(
         select(Ticket.ticket_created_at, Ticket.is_ghost, Building.risk_score)
         .join(Building, Ticket.building_id == Building.id)
-        .where(Ticket.org_id == org_id, Ticket.ticket_created_at >= six_months_ago)
+        .where(*scope.filter_for(Ticket), Ticket.ticket_created_at >= six_months_ago)
         .order_by(Ticket.ticket_created_at)
     )
     rows = result.all()
@@ -260,18 +258,17 @@ async def get_risk_trend(
 
 @router.get("/liability-shield", response_model=LiabilityShieldResponse)
 async def get_liability_shield(
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     vendor_id: UUID | None = None,
     building_id: UUID | None = None,
     session: AsyncSession = Depends(get_async_session),
 ):
     """LEGAL_MOLD cases with evidence completeness tracking. Optional vendor_id/building_id filter."""
-    org_id = current_user.org_id
 
     # Get LEGAL_MOLD tickets with building info scoped to org
     stmt = (
         select(Ticket)
-        .where(Ticket.category == "LEGAL_MOLD", Ticket.org_id == org_id)
+        .where(Ticket.category == "LEGAL_MOLD", *scope.filter_for(Ticket))
         .options(selectinload(Ticket.building), selectinload(Ticket.inspections))
         .order_by(Ticket.ticket_created_at.desc())
     )
@@ -333,16 +330,15 @@ async def get_liability_shield(
 
 @router.get("/vendor-accountability", response_model=VendorAccountabilityResponse)
 async def get_vendor_accountability(
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Vendor ghost rate analysis for accountability tracking."""
-    org_id = current_user.org_id
 
     # Get all vendors with their tickets and inspections scoped to org
     result = await session.execute(
         select(Vendor)
-        .where(Vendor.org_id == org_id)
+        .where(*scope.filter_for(Vendor))
         .options(
             selectinload(Vendor.tickets).selectinload(Ticket.inspections)
         )
@@ -409,12 +405,12 @@ async def get_vendor_accountability(
 
 @router.get("/vendors", response_model=VendorListResponse)
 async def list_vendors(
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """List all vendors."""
     result = await session.execute(
-        select(Vendor).where(Vendor.org_id == current_user.org_id).order_by(Vendor.name)
+        select(Vendor).where(*scope.filter_for(Vendor)).order_by(Vendor.name)
     )
     vendors = result.scalars().all()
     return VendorListResponse(
@@ -429,6 +425,7 @@ async def create_vendor(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Create a new vendor."""
+    require_tenant_user(current_user)
     org_id = current_user.org_id
 
     # Check for duplicate name within org
@@ -473,15 +470,14 @@ def _compute_ghost_cost(tickets: list) -> float | None:
 @router.get("/vendors/{vendor_id}/deep-dive", response_model=VendorDeepDiveResponse)
 async def get_vendor_deep_dive(
     vendor_id: UUID,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Vendor deep-dive: recurrence gap, ghost cost, alternative vendors."""
-    org_id = current_user.org_id
 
     result = await session.execute(
         select(Vendor)
-        .where(Vendor.id == vendor_id, Vendor.org_id == org_id)
+        .where(Vendor.id == vendor_id, *scope.filter_for(Vendor))
         .options(
             selectinload(Vendor.tickets).selectinload(Ticket.inspections)
         )
@@ -546,7 +542,7 @@ async def get_vendor_deep_dive(
     vendor_cats = set(t.category for t in vendor.tickets)
     result = await session.execute(
         select(Vendor)
-        .where(Vendor.id != vendor_id, Vendor.org_id == org_id)
+        .where(Vendor.id != vendor_id, *scope.filter_for(Vendor))
         .options(selectinload(Vendor.tickets))
     )
     other_vendors = result.scalars().all()
@@ -847,13 +843,13 @@ async def _build_ticket_evidence(
 @router.get("/tickets/{ticket_id}/evidence", response_model=TicketEvidenceResponse)
 async def get_ticket_evidence(
     ticket_id: UUID,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Full evidence view for a single ticket."""
     result = await session.execute(
         select(Ticket)
-        .where(Ticket.id == ticket_id, Ticket.org_id == current_user.org_id)
+        .where(Ticket.id == ticket_id, *scope.filter_for(Ticket))
         .options(
             selectinload(Ticket.building),
             selectinload(Ticket.inspections),
@@ -866,7 +862,7 @@ async def get_ticket_evidence(
 
     # Log view action (fire-and-forget, don't block response)
     try:
-        await _log_ticket_action(session, ticket_id, current_user.id, "viewed")
+        await _log_ticket_action(session, ticket_id, scope.user.id, "viewed")
     except Exception:
         pass  # Non-critical — don't fail the read
 
@@ -876,14 +872,18 @@ async def get_ticket_evidence(
 @router.get("/tickets/{ticket_id}/audit-log", response_model=AuditLogResponse)
 async def get_ticket_audit_log(
     ticket_id: UUID,
-    current_user: PMUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Get chain of custody audit log for a ticket. Requires MANAGER+ role."""
     result = await session.execute(
         select(AuditLog, User.email)
         .join(User, AuditLog.user_id == User.id)
-        .where(AuditLog.ticket_id == ticket_id)
+        .join(Organization, User.org_id == Organization.id)
+        .where(
+            AuditLog.ticket_id == ticket_id,
+            Organization.is_platform == False,  # noqa: E712
+        )
         .order_by(AuditLog.created_at.desc())
         .limit(100)
     )
@@ -904,7 +904,7 @@ async def get_ticket_audit_log(
 @router.api_route("/tickets/{ticket_id}/report", methods=["GET", "POST"])
 async def generate_ticket_report(
     ticket_id: UUID,
-    current_user: PMUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Generate a branded Liability Shield evidence dossier PDF."""
@@ -912,7 +912,7 @@ async def generate_ticket_report(
 
     result = await session.execute(
         select(Ticket)
-        .where(Ticket.id == ticket_id, Ticket.org_id == current_user.org_id)
+        .where(Ticket.id == ticket_id, *scope.filter_for(Ticket))
         .options(
             selectinload(Ticket.building),
             selectinload(Ticket.inspections),
@@ -927,7 +927,7 @@ async def generate_ticket_report(
 
     # Log report generation
     try:
-        await _log_ticket_action(session, ticket_id, current_user.id, "report_generated")
+        await _log_ticket_action(session, ticket_id, scope.user.id, "report_generated")
     except Exception:
         pass
 
@@ -1134,7 +1134,7 @@ async def generate_ticket_report(
         heatmap_tickets = await session.execute(
             select(Ticket).where(
                 Ticket.building_id == evidence.building_id,
-                Ticket.org_id == current_user.org_id,
+                *scope.filter_for(Ticket),
             )
         )
         hm_tickets = heatmap_tickets.scalars().all()
@@ -1249,7 +1249,7 @@ async def generate_ticket_report(
     pdf.label_value("Software Version:", "BAUKWELI v1.0")
     pdf.label_value("Document ID:", doc_id)
     pdf.label_value("Generated:", now.strftime("%Y-%m-%d %H:%M:%S UTC"))
-    pdf.label_value("Generated By:", current_user.email or str(current_user.id)[:8])
+    pdf.label_value("Generated By:", scope.user.email or str(scope.user.id)[:8])
     pdf.ln(8)
 
     pdf.set_font("Helvetica", "", 9)

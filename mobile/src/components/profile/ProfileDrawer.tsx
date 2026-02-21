@@ -165,11 +165,21 @@ export function ProfileDrawer({ visible, onClose }: ProfileDrawerProps) {
             <DrawerAvatar picture={user?.picture} />
             <Text style={styles.userName}>{user?.name || 'Inspector'}</Text>
             <Text style={styles.userEmail}>{user?.email || ''}</Text>
-            {user?.role && (
-              <View style={styles.roleBadge}>
-                <Text style={styles.roleBadgeText}>{formatRole(user.role)}</Text>
-              </View>
+            {user?.org_name && (
+              <Text style={styles.orgName}>{user.org_name}</Text>
             )}
+            <View style={styles.badgeRow}>
+              {user?.role && (
+                <View style={styles.roleBadge}>
+                  <Text style={styles.roleBadgeText}>{formatRole(user.role)}</Text>
+                </View>
+              )}
+              {user?.is_platform_user && (
+                <View style={styles.superAdminBadge}>
+                  <Text style={styles.superAdminBadgeText}>Super Admin</Text>
+                </View>
+              )}
+            </View>
           </View>
 
           {/* Portfolio summary */}
@@ -284,7 +294,17 @@ const styles = StyleSheet.create({
   userEmail: {
     color: '#5A7A94',
     fontSize: 13,
+    marginBottom: 4,
+  },
+  orgName: {
+    color: '#3A5268',
+    fontSize: 12,
     marginBottom: 10,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   roleBadge: {
     backgroundColor: '#00F2FF',
@@ -294,6 +314,19 @@ const styles = StyleSheet.create({
   },
   roleBadgeText: {
     color: '#E8EDF2',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  superAdminBadge: {
+    backgroundColor: 'rgba(255, 149, 0, 0.15)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 149, 0, 0.3)',
+  },
+  superAdminBadgeText: {
+    color: '#FF9500',
     fontSize: 12,
     fontWeight: '600',
   },

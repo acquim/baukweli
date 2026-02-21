@@ -10,9 +10,11 @@ interface ActionSidebarProps {
   vendor: VendorInfo | null;
   category: string;
   evidenceReadiness: EvidenceReadiness;
+  readOnly?: boolean;
+  scopeOrgId?: string | null;
 }
 
-export function ActionSidebar({ ticketId, status, vendor, category, evidenceReadiness }: ActionSidebarProps) {
+export function ActionSidebar({ ticketId, status, vendor, category, evidenceReadiness, readOnly, scopeOrgId }: ActionSidebarProps) {
   const queryClient = useQueryClient();
   const [reportLoading, setReportLoading] = useState(false);
 
@@ -26,7 +28,7 @@ export function ActionSidebar({ ticketId, status, vendor, category, evidenceRead
   const handleGenerateReport = async () => {
     setReportLoading(true);
     try {
-      const blob = await api.generateTicketReport(ticketId);
+      const blob = await api.generateTicketReport(ticketId, scopeOrgId);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -54,21 +56,25 @@ export function ActionSidebar({ ticketId, status, vendor, category, evidenceRead
         Actions
       </h3>
 
-      {/* Approve Specialist Repair */}
-      <button
-        onClick={() => statusMutation.mutate()}
-        disabled={!canApprove || statusMutation.isPending}
-        className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-        style={{
-          backgroundColor: canApprove ? 'rgba(0, 242, 255, 0.15)' : 'rgba(0, 242, 255, 0.05)',
-          color: 'var(--accent)',
-        }}
-      >
-        {statusMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Wrench size={16} />}
-        Approve Specialist Repair
-      </button>
-      {statusMutation.isSuccess && (
-        <p className="text-xs" style={{ color: 'var(--success)' }}>Status updated to assigned</p>
+      {/* Approve Specialist Repair — hidden for platform read-only users */}
+      {!readOnly && (
+        <>
+          <button
+            onClick={() => statusMutation.mutate()}
+            disabled={!canApprove || statusMutation.isPending}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            style={{
+              backgroundColor: canApprove ? 'rgba(0, 242, 255, 0.15)' : 'rgba(0, 242, 255, 0.05)',
+              color: 'var(--accent)',
+            }}
+          >
+            {statusMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Wrench size={16} />}
+            Approve Specialist Repair
+          </button>
+          {statusMutation.isSuccess && (
+            <p className="text-xs" style={{ color: 'var(--success)' }}>Status updated to assigned</p>
+          )}
+        </>
       )}
 
       {/* Generate Truth PDF */}

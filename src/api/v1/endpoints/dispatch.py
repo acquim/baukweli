@@ -20,7 +20,7 @@ from src.api.v1.schemas.dispatch import (
     InspectorListResponse,
     InspectorResponse,
 )
-from src.core.auth import CaretakerUser, CurrentUser, PMUser
+from src.core.auth import CaretakerUser, PMUser, ScopedOrg, require_tenant_user
 from src.core.database import get_async_session
 from src.models.building import Building
 from src.models.building_assignment import BuildingAssignment
@@ -40,7 +40,7 @@ router = APIRouter(prefix="/dispatch", tags=["dispatch"])
 
 @router.get("/inspectors", response_model=InspectorListResponse)
 async def list_inspectors(
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     building_id: UUID | None = None,
     session: AsyncSession = Depends(get_async_session),
 ):
@@ -49,11 +49,9 @@ async def list_inspectors(
     The building_id parameter is accepted for backward compatibility
     but building assignments now use caretaker users (see /dispatch/caretakers).
     """
-    org_id = current_user.org_id
-
     result = await session.execute(
         select(Inspector)
-        .where(Inspector.org_id == org_id)
+        .where(*scope.filter_for(Inspector))
         .order_by(Inspector.name)
     )
     inspectors = result.scalars().all()
@@ -69,6 +67,7 @@ async def create_inspector(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Create a new inspector."""
+    require_tenant_user(current_user)
     inspector = Inspector(
         name=request.name,
         phone=request.phone,
@@ -85,14 +84,14 @@ async def create_inspector(
 
 @router.get("/caretakers", response_model=CaretakerListResponse)
 async def list_caretakers(
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """List users with caretaker role in the current org."""
     result = await session.execute(
         select(User)
         .where(
-            User.org_id == current_user.org_id,
+            *scope.filter_for(User),
             User.role.in_([UserRole.CARETAKER, UserRole.INSPECTOR]),
             User.is_active == True,  # noqa: E712
         )
@@ -113,18 +112,16 @@ async def list_caretakers(
 @router.get("/buildings/{building_id}/caretakers", response_model=CaretakerListResponse)
 async def get_building_caretakers(
     building_id: UUID,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Get caretaker users assigned to a building."""
-    org_id = current_user.org_id
-
     result = await session.execute(
         select(User)
         .join(BuildingAssignment, BuildingAssignment.user_id == User.id)
         .where(
             BuildingAssignment.building_id == building_id,
-            BuildingAssignment.org_id == org_id,
+            *scope.filter_for(BuildingAssignment),
         )
         .order_by(User.name)
     )
@@ -146,6 +143,7 @@ async def set_building_caretakers(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Set assigned caretakers for a building (replaces existing assignments)."""
+    require_tenant_user(current_user)
     org_id = current_user.org_id
 
     # Validate building exists and belongs to org
@@ -243,6 +241,7 @@ async def create_dispatch_task(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Create a dispatch task (PM sends from Quick Task modal)."""
+    require_tenant_user(current_user)
     org_id = current_user.org_id
 
     # Validate building exists and belongs to org
@@ -329,7 +328,7 @@ async def create_dispatch_task(
 
 @router.get("/tasks", response_model=DispatchTaskListResponse)
 async def list_dispatch_tasks(
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     building_id: UUID | None = None,
     assigned_to: UUID | None = None,
     status: list[str] | None = Query(None),
@@ -338,7 +337,7 @@ async def list_dispatch_tasks(
     """List dispatch tasks with optional filters."""
     stmt = (
         select(DispatchTask)
-        .where(DispatchTask.org_id == current_user.org_id)
+        .where(*scope.filter_for(DispatchTask))
         .options(
             selectinload(DispatchTask.building),
             selectinload(DispatchTask.assigned_user),
@@ -374,13 +373,13 @@ async def list_dispatch_tasks(
 @router.get("/tasks/{task_id}", response_model=DispatchTaskResponse)
 async def get_dispatch_task(
     task_id: UUID,
-    current_user: CurrentUser,
+    scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Get a single dispatch task."""
     result = await session.execute(
         select(DispatchTask)
-        .where(DispatchTask.id == task_id, DispatchTask.org_id == current_user.org_id)
+        .where(DispatchTask.id == task_id, *scope.filter_for(DispatchTask))
         .options(
             selectinload(DispatchTask.building),
             selectinload(DispatchTask.assigned_user),
@@ -400,6 +399,7 @@ async def acknowledge_task(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Inspector acknowledges a dispatched task."""
+    require_tenant_user(current_user)
     result = await session.execute(
         select(DispatchTask)
         .where(DispatchTask.id == task_id, DispatchTask.org_id == current_user.org_id)
@@ -445,6 +445,7 @@ async def update_task_status(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Update task status (in_progress, completed, cancelled)."""
+    require_tenant_user(current_user)
     result = await session.execute(
         select(DispatchTask)
         .where(DispatchTask.id == task_id, DispatchTask.org_id == current_user.org_id)

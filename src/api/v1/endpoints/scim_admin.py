@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +14,7 @@ from src.api.v1.schemas.scim import (
     ScimTokenInfo,
     ScimTokenListResponse,
 )
-from src.core.auth import AdminUser
+from src.core.auth import AdminUser, is_platform_user
 from src.core.database import get_async_session
 from src.core.scim_auth import generate_token, hash_token
 from src.models.scim_token import ScimToken
@@ -77,11 +77,16 @@ async def create_scim_token(
 async def list_scim_tokens(
     current_user: AdminUser,
     session: AsyncSession = Depends(get_async_session),
+    scope_org_id: UUID | None = Query(None, description="View another org (platform users only)"),
 ) -> ScimTokenListResponse:
     """List all SCIM tokens for the admin's organization."""
+    org_id = current_user.org_id
+    if scope_org_id and is_platform_user(current_user):
+        org_id = scope_org_id
+
     result = await session.execute(
         select(ScimToken)
-        .where(ScimToken.org_id == current_user.org_id)
+        .where(ScimToken.org_id == org_id)
         .order_by(ScimToken.created_at.desc())
     )
     tokens = result.scalars().all()

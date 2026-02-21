@@ -386,6 +386,7 @@ export interface MeResponse {
   org_name: string;
   inspector_id: string | null;
   tenant_status: string;
+  is_platform_user: boolean;
 }
 
 // --- Role Mappings ---
@@ -412,4 +413,109 @@ export interface RoleMappingCreateRequest {
 export interface RoleMappingUpdateRequest {
   role: string;
   version: number;
+}
+
+// --- SSO Wizard ---
+
+export type IdpType = 'okta' | 'google_workspace' | 'azure_ad' | 'saml_generic';
+
+export interface DomainCheckRequest {
+  domain: string;
+}
+
+export interface DomainCheckResponse {
+  available: boolean;
+  current_org_domain: string | null;
+  message: string;
+}
+
+export interface DomainClaimRequest {
+  domain: string;
+}
+
+export interface DomainClaimResponse {
+  available: boolean;
+  auth0_org_id: string | null;
+  wizard_step: string | null;
+  message: string;
+}
+
+export interface ConnectionConfigRequest {
+  idp_type: IdpType;
+  okta_domain?: string;
+  client_id?: string;
+  client_secret?: string;
+  google_hd?: string;
+  metadata_url?: string;
+  sign_in_url?: string;
+  signing_cert?: string;
+}
+
+export interface ConnectionConfigResponse {
+  connection_id: string;
+  idp_type: string;
+  status: string;
+  wizard_step: string;
+}
+
+export interface TestConnectionResponse {
+  status: 'success' | 'failed' | 'not_available';
+  message: string;
+  tested_at: string | null;
+}
+
+export interface SsoWizardStatus {
+  wizard_step: string | null;
+  idp_type: string | null;
+  connection_id: string | null;
+  domain_verified: boolean;
+  configured_at: string | null;
+  tested_at: string | null;
+  test_result: string | null;
+  domain: string | null;
+  auth0_org_id: string | null;
+  sso_enabled: boolean;
+}
+
+export interface SsoActivateResponse {
+  wizard_step: string;
+  message: string;
+}
+
+export interface SsoResetResponse {
+  message: string;
+  wizard_step: string | null;
+}
+
+// --- Platform Admin ---
+
+export interface OrgListItem {
+  id: string;
+  name: string;
+  slug: string;
+  domain: string | null;
+  tenant_status: string;
+  is_platform: boolean;
+  sso_enabled: boolean;
+  user_count: number;
+  building_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OrgListResponse {
+  items: OrgListItem[];
+  total: number;
+}
+
+export interface OrgCreateRequest {
+  name: string;
+  slug: string;
+  domain?: string;
+}
+
+export interface OrgUpdateRequest {
+  name?: string;
+  domain?: string;
+  tenant_status?: string;
 }

@@ -54,6 +54,7 @@ interface AuthUser {
   role?: string;
   org_name?: string;
   tenant_status?: string;
+  is_platform_user?: boolean;
 }
 
 export interface LoginOptions {
@@ -130,7 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (me.inspector_id) {
               setInspectorId(me.inspector_id);
             }
-            setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name, tenant_status: me.tenant_status } : prev);
+            setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name, tenant_status: me.tenant_status, is_platform_user: me.is_platform_user } : prev);
             // Register for push notifications (fire-and-forget)
             registerForPushNotifications().catch(() => {});
           } catch {
@@ -191,7 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               if (me.inspector_id) {
                 setInspectorId(me.inspector_id);
               }
-              setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name, tenant_status: me.tenant_status } : prev);
+              setUser(prev => prev ? { ...prev, role: me.role, org_name: me.org_name, tenant_status: me.tenant_status, is_platform_user: me.is_platform_user } : prev);
               // Register for push notifications (fire-and-forget)
               registerForPushNotifications().catch(() => {});
             } catch {

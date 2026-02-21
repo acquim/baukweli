@@ -2,12 +2,13 @@
 
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated
 
 _log = logging.getLogger("uvicorn.error")
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -158,30 +159,21 @@ async def resolve_role(
 _resolve_role = resolve_role
 
 
-async def get_current_user(
+async def _get_current_user_core(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     session: AsyncSession = Depends(get_async_session),
 ) -> User:
-    """Resolve the current authenticated user.
+    """Core user resolution logic (JWT decode, lookup/provision, role sync).
 
-    When auth_enabled=False (local dev), returns a dev user.
-    Otherwise, verifies the JWT and looks up / auto-provisions the user.
+    Returns the User without any tenant status check.
     """
     settings = get_settings()
 
-    # Dev mode bypass
-    if not settings.auth_enabled:
-        # If a Bearer token is provided, try to resolve the real user from it
-        # so dev mode respects actual Auth0 identities and roles.
-        if credentials is not None:
-            user = await _resolve_user_from_token_unverified(
-                credentials.credentials, session
-            )
-            if user is not None:
-                return user
+    # Dev mode bypass — no token at all → hardcoded dev user
+    if not settings.auth_enabled and credentials is None:
         return await _get_or_create_dev_user(session)
 
-    # Auth required
+    # Auth required (when auth is enabled)
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -189,16 +181,28 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    try:
-        from src.core.security import verify_token
+    # Decode JWT — skip signature verification when auth is disabled (dev mode)
+    if settings.auth_enabled:
+        try:
+            from src.core.security import verify_token
 
-        payload = verify_token(credentials.credentials)
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+            payload = verify_token(credentials.credentials)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+    else:
+        import json as _json
+        import base64 as _b64
+
+        try:
+            parts = credentials.credentials.split(".")
+            payload_b64 = parts[1] + "=" * (4 - len(parts[1]) % 4)
+            payload = _json.loads(_b64.urlsafe_b64decode(payload_b64))
+        except Exception:
+            return await _get_or_create_dev_user(session)
 
     auth0_sub: str = payload.get("sub", "")
     if not auth0_sub:
@@ -275,12 +279,30 @@ async def get_current_user(
             )
             org = result.scalar_one_or_none()
 
-        if org is None:
-            # Fall back to default org
+        org_just_created = False
+        if org is None and "@" in email:
+            # Auto-create org — derive name from email domain, link auth0 org_id
+            domain = email.split("@")[1].lower()
+            slug = domain.split(".")[0]  # e.g. "akilitech.com" → "akilitech"
+            org_name = slug.replace("-", " ").title()
+
+            # Ensure slug uniqueness
             result = await session.execute(
-                select(Organization).where(Organization.slug == "default")
+                select(Organization).where(Organization.slug == slug)
             )
-            org = result.scalar_one_or_none()
+            if result.scalar_one_or_none() is not None:
+                slug = f"{slug}-{uuid.uuid4().hex[:6]}"
+
+            org = Organization(
+                name=org_name,
+                slug=slug,
+                domain=domain,
+                auth0_org_id=auth0_org_id,
+            )
+            session.add(org)
+            await session.flush()
+            org_just_created = True
+            _log.info("[AUTH] Auto-created org: %s (slug=%s, domain=%s, auth0_org_id=%s)", org.name, org.slug, org.domain, auth0_org_id)
 
         if org is None:
             raise HTTPException(
@@ -288,9 +310,16 @@ async def get_current_user(
                 detail="No organization available for user provisioning",
             )
 
-        resolved_role = await resolve_role(
-            session, org.id, idp_groups, idp_direct_role_str
+        # First user in an org is ADMIN (org creator / initial setup)
+        user_count = await session.scalar(
+            select(func.count()).select_from(User).where(User.org_id == org.id)
         )
+        if user_count == 0:
+            resolved_role = UserRole.ADMIN
+        else:
+            resolved_role = await resolve_role(
+                session, org.id, idp_groups, idp_direct_role_str
+            )
 
         user = User(
             auth0_sub=auth0_sub,
@@ -331,6 +360,36 @@ async def get_current_user(
     return user
 
 
+async def get_current_user(
+    user: User = Depends(_get_current_user_core),
+) -> User:
+    """Resolve the current user and enforce tenant status.
+
+    Raises HTTP 403 for users in non-active orgs (suspended/pending),
+    unless they are platform users.
+    """
+    org = user.organization
+    if org and not is_platform_user(user):
+        tenant_status = getattr(org, "tenant_status", "active")
+        if tenant_status and tenant_status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Organization is {tenant_status}",
+            )
+    return user
+
+
+async def get_current_user_any_status(
+    user: User = Depends(_get_current_user_core),
+) -> User:
+    """Resolve the current user without tenant status enforcement.
+
+    Used only by endpoints that must remain accessible to suspended org
+    users (e.g. /auth/me so they can discover their org status).
+    """
+    return user
+
+
 async def get_current_org(
     user: User = Depends(get_current_user),
 ) -> Organization:
@@ -340,6 +399,7 @@ async def get_current_org(
 
 # Type aliases for dependency injection
 CurrentUser = Annotated[User, Depends(get_current_user)]
+CurrentUserAnyStatus = Annotated[User, Depends(get_current_user_any_status)]
 CurrentOrg = Annotated[Organization, Depends(get_current_org)]
 
 
@@ -377,3 +437,88 @@ AuditorUser = Annotated[User, Depends(require_role(UserRole.AUDITOR))]
 # Deprecated aliases
 ManagerUser = PMUser
 InspectorUser = CaretakerUser
+
+
+# --- Platform tenancy ---
+
+def is_platform_user(user: User) -> bool:
+    """Check if user belongs to the platform (super) organization."""
+    return getattr(user.organization, "is_platform", False)
+
+
+def require_tenant_user(user: User) -> None:
+    """Raise 403 if user is a platform user trying to write tenant data."""
+    if is_platform_user(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Platform users have read-only access to tenant data.",
+        )
+
+
+def _require_platform_admin(user: User = Depends(get_current_user)) -> User:
+    """Dependency: requires ADMIN role in the platform organization."""
+    if _ROLE_LEVEL[user.role] > _ROLE_LEVEL[UserRole.ADMIN]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient permissions. Required role: admin or higher.",
+        )
+    if not is_platform_user(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Platform admin access required.",
+        )
+    return user
+
+
+PlatformAdminUser = Annotated[User, Depends(_require_platform_admin)]
+
+
+@dataclass
+class OrgScope:
+    """Resolved org scope for data queries.
+
+    For regular users: org_id is always their own, is_cross_org is False.
+    For platform users: org_id is the requested scope (None = all orgs).
+    """
+
+    org_id: uuid.UUID | None
+    is_cross_org: bool
+    user: User
+
+    def filter_for(self, model_class):
+        """Return a list of SQLAlchemy WHERE clauses for org scoping.
+
+        Usage: ``query.where(*scope.filter_for(Building))``
+        Returns an empty list when platform user views all orgs (no filter).
+        """
+        if self.org_id is not None:
+            return [model_class.org_id == self.org_id]
+        if self.is_cross_org:
+            return []  # Platform user — all orgs
+        return [model_class.org_id == self.user.org_id]
+
+
+async def resolve_org_scope(
+    current_user: User = Depends(get_current_user),
+    scope_org_id: uuid.UUID | None = Query(
+        None, description="Filter by org (platform users only)"
+    ),
+) -> OrgScope:
+    """Dependency: resolve the effective org scope for data queries.
+
+    Platform users can pass ``scope_org_id`` to view a specific org's data.
+    When omitted, scopes to the platform user's own org (not all orgs).
+    Regular users always see their own org only.
+    """
+    if is_platform_user(current_user):
+        return OrgScope(
+            org_id=scope_org_id or current_user.org_id,
+            is_cross_org=True,
+            user=current_user,
+        )
+    return OrgScope(
+        org_id=current_user.org_id, is_cross_org=False, user=current_user
+    )
+
+
+ScopedOrg = Annotated[OrgScope, Depends(resolve_org_scope)]
