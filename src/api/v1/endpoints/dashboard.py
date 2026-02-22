@@ -374,8 +374,13 @@ async def get_vendor_accountability(
         now = datetime.utcnow()
         cutoff_recent = now - timedelta(days=90)
         cutoff_older = now - timedelta(days=180)
-        recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and t.ticket_created_at >= cutoff_recent]
-        older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= t.ticket_created_at < cutoff_recent]
+
+        def _naive(dt: datetime) -> datetime:
+            """Strip timezone info for comparison with utcnow()."""
+            return dt.replace(tzinfo=None) if dt.tzinfo else dt
+
+        recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and _naive(t.ticket_created_at) >= cutoff_recent]
+        older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= _naive(t.ticket_created_at) < cutoff_recent]
 
         ghost_rate_trend: str | None = None
         if len(recent_tickets) >= 3 and len(older_tickets) >= 3:
@@ -1367,8 +1372,12 @@ async def generate_vendor_report(
     now = datetime.utcnow()
     cutoff_recent = now - timedelta(days=90)
     cutoff_older = now - timedelta(days=180)
-    recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and t.ticket_created_at >= cutoff_recent]
-    older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= t.ticket_created_at < cutoff_recent]
+
+    def _naive_dt(dt: datetime) -> datetime:
+        return dt.replace(tzinfo=None) if dt.tzinfo else dt
+
+    recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and _naive_dt(t.ticket_created_at) >= cutoff_recent]
+    older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= _naive_dt(t.ticket_created_at) < cutoff_recent]
     trend_label = None
     if len(recent_tickets) >= 3 and len(older_tickets) >= 3:
         r_rate = sum(1 for t in recent_tickets if t.is_ghost) / len(recent_tickets)
