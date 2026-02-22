@@ -176,6 +176,7 @@ export function SurveyEngine({
             key={field.id}
             field={field}
             onPhotoAdded={onPhotoAdded}
+            onDataChange={onDataChange}
           />
         );
 

@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { Triangle, Layers, AlertTriangle as AlertTriangleIcon } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatCategory } from '@/lib/utils';
 import type { UnitRiskData } from '@/types/api';
@@ -182,31 +181,17 @@ export function HeatmapCorrelation({
           viewBox={`0 0 ${svgW} ${svgH}`}
         >
           {/* Roof icon + label */}
-          <g transform={`translate(${svgW / 2}, 0)`}>
-            <g transform="translate(-9, 2)">
-              <Triangle size={18} />
-            </g>
-            <text
-              y={18}
-              textAnchor="middle"
-              style={{ fill: 'var(--text-muted)', fontSize: 9 }}
-            >
-              Roof
-            </text>
-          </g>
-          {/* Lucide icons don't render in SVG — use inline path */}
           <path
-            d={`M${svgW / 2 - 8} ${roofH - 10} l8 -12 l8 12z`}
+            d={`M${svgW / 2 - 7} ${roofH - 8} l7 -11 l7 11z`}
             fill="none"
             stroke="var(--text-muted)"
-            strokeWidth="1.5"
-            opacity={0.6}
+            strokeWidth="1.2"
           />
           <text
             x={svgW / 2}
-            y={roofH - 14}
+            y={roofH + 2}
             textAnchor="middle"
-            style={{ fill: 'var(--text-muted)', fontSize: 9 }}
+            style={{ fill: 'var(--text-muted)', fontSize: 9, fontWeight: 500, letterSpacing: '0.03em' }}
           >
             Roof
           </text>

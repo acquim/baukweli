@@ -8,23 +8,68 @@ import { OrgSelector } from '@/components/OrgSelector';
 
 function BaukweliCube({ size = 24 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <polygon points="60,15 100,38 60,61 20,38" fill="#2A3F52" opacity="0.95"/>
-      <polygon points="20,38 60,61 60,107 20,84" fill="#142230" opacity="0.95"/>
-      <polygon points="60,61 100,38 100,84 60,107" fill="#1E3344" opacity="0.95"/>
-      <g stroke="#00F2FF" strokeOpacity="0.35" strokeWidth="1" fill="none">
-        <line x1="60" y1="15" x2="100" y2="38"/>
-        <line x1="100" y1="38" x2="60" y2="61"/>
-        <line x1="60" y1="61" x2="20" y2="38"/>
-        <line x1="20" y1="38" x2="60" y2="15"/>
-        <line x1="20" y1="38" x2="20" y2="84"/>
-        <line x1="20" y1="84" x2="60" y2="107"/>
-        <line x1="60" y1="61" x2="60" y2="107"/>
-        <line x1="100" y1="38" x2="100" y2="84"/>
-        <line x1="100" y1="84" x2="60" y2="107"/>
+    <svg width={size} height={size} viewBox="240 110 320 330" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="bc-top" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#2A3F52" /><stop offset="100%" stopColor="#1A2B3C" />
+        </linearGradient>
+        <linearGradient id="bc-left" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#142230" /><stop offset="100%" stopColor="#0E1A26" />
+        </linearGradient>
+        <linearGradient id="bc-right" x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#1E3344" /><stop offset="100%" stopColor="#152636" />
+        </linearGradient>
+        <clipPath id="bc-clipTop"><polygon points="400,125 540,205 400,285 260,205" /></clipPath>
+        <clipPath id="bc-clipLeft"><polygon points="260,205 400,285 400,425 260,345" /></clipPath>
+        <clipPath id="bc-clipRight"><polygon points="400,285 540,205 540,345 400,425" /></clipPath>
+      </defs>
+      {/* Cube faces */}
+      <polygon points="400,125 540,205 400,285 260,205" fill="url(#bc-top)" opacity="0.95" />
+      <polygon points="260,205 400,285 400,425 260,345" fill="url(#bc-left)" opacity="0.95" />
+      <polygon points="400,285 540,205 540,345 400,425" fill="url(#bc-right)" opacity="0.95" />
+      {/* Edge lines */}
+      <g stroke="#00F2FF" strokeOpacity="0.3" strokeWidth="1.2" fill="none">
+        <line x1="400" y1="125" x2="540" y2="205" /><line x1="540" y1="205" x2="400" y2="285" />
+        <line x1="400" y1="285" x2="260" y2="205" /><line x1="260" y1="205" x2="400" y2="125" />
+        <line x1="260" y1="205" x2="260" y2="345" /><line x1="260" y1="345" x2="400" y2="425" />
+        <line x1="400" y1="285" x2="400" y2="425" /><line x1="540" y1="205" x2="540" y2="345" />
+        <line x1="540" y1="345" x2="400" y2="425" />
       </g>
-      <circle cx="100" cy="38" r="4" fill="#00F2FF" opacity="0.9"/>
-      <circle cx="100" cy="38" r="2.5" fill="#FFFFFF" opacity="0.85"/>
+      {/* Circuit traces — top */}
+      <g clipPath="url(#bc-clipTop)">
+        <line x1="295" y1="185" x2="435" y2="265" stroke="#00F2FF" strokeWidth="0.6" strokeOpacity="0.25" />
+        <line x1="330" y1="165" x2="470" y2="245" stroke="#00F2FF" strokeWidth="0.6" strokeOpacity="0.25" />
+        <line x1="365" y1="145" x2="505" y2="225" stroke="#00F2FF" strokeWidth="0.6" strokeOpacity="0.25" />
+        <line x1="330" y1="225" x2="470" y2="145" stroke="#00F2FF" strokeWidth="0.6" strokeOpacity="0.25" />
+        <line x1="365" y1="245" x2="505" y2="165" stroke="#00F2FF" strokeWidth="0.6" strokeOpacity="0.25" />
+        <polyline points="310,210 350,190 350,170 400,195" stroke="#00F2FF" strokeWidth="1" strokeOpacity="0.5" fill="none" />
+        <polyline points="400,195 450,220 490,200" stroke="#00F2FF" strokeWidth="1" strokeOpacity="0.5" fill="none" />
+        <circle cx="350" cy="190" r="2" fill="#00F2FF" opacity="0.6" />
+        <circle cx="400" cy="195" r="2" fill="#00F2FF" opacity="0.6" />
+        <circle cx="450" cy="220" r="2" fill="#00F2FF" opacity="0.6" />
+      </g>
+      {/* Circuit traces — left */}
+      <g clipPath="url(#bc-clipLeft)">
+        <line x1="300" y1="230" x2="300" y2="330" stroke="#00F2FF" strokeWidth="0.5" strokeOpacity="0.2" />
+        <line x1="330" y1="245" x2="330" y2="355" stroke="#00F2FF" strokeWidth="0.5" strokeOpacity="0.2" />
+        <line x1="360" y1="260" x2="360" y2="380" stroke="#00F2FF" strokeWidth="0.5" strokeOpacity="0.2" />
+        <polyline points="285,250 285,280 310,295 310,330 340,345" stroke="#00F2FF" strokeWidth="0.8" strokeOpacity="0.45" fill="none" />
+        <circle cx="285" cy="280" r="1.5" fill="#00F2FF" opacity="0.5" />
+        <circle cx="310" cy="295" r="1.5" fill="#00F2FF" opacity="0.5" />
+      </g>
+      {/* Circuit traces — right */}
+      <g clipPath="url(#bc-clipRight)">
+        <line x1="440" y1="260" x2="440" y2="380" stroke="#00F2FF" strokeWidth="0.5" strokeOpacity="0.2" />
+        <line x1="470" y1="245" x2="470" y2="355" stroke="#00F2FF" strokeWidth="0.5" strokeOpacity="0.2" />
+        <line x1="500" y1="230" x2="500" y2="330" stroke="#00F2FF" strokeWidth="0.5" strokeOpacity="0.2" />
+        <polyline points="415,350 445,335 445,290 475,275" stroke="#00F2FF" strokeWidth="0.8" strokeOpacity="0.45" fill="none" />
+        <circle cx="445" cy="335" r="1.5" fill="#00F2FF" opacity="0.5" />
+        <circle cx="445" cy="290" r="1.5" fill="#00F2FF" opacity="0.4" />
+      </g>
+      {/* Intelligence node */}
+      <circle cx="540" cy="205" r="7" fill="#00F2FF" opacity="0.9" />
+      <circle cx="540" cy="205" r="4" fill="#FFFFFF" opacity="0.85" />
+      <circle cx="540" cy="205" r="12" fill="none" stroke="#00F2FF" strokeWidth="1" opacity="0.35" />
     </svg>
   );
 }

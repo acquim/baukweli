@@ -255,7 +255,7 @@ class APIClient {
     data: FormData
   ): Promise<{ inspection: Inspection; uploaded_photos: number; message: string }> {
     const response = await this.client.post('/inspections', data, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+      headers: { 'Content-Type': undefined },
     });
     return response.data;
   }
@@ -278,7 +278,7 @@ class APIClient {
     photos: FormData
   ): Promise<Inspection> {
     const response = await this.client.post(`/inspections/${inspectionId}/photos`, photos, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+      headers: { 'Content-Type': undefined },
     });
     return response.data;
   }

@@ -228,19 +228,40 @@ function PhotoCarousel({
   );
 }
 
-function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] }) {
-  const rows = inspections
-    .filter((insp) => insp.metadata_)
-    .map((insp) => ({
-      timestamp: formatUTCTimestamp(insp.created_at),
-      severity: (insp.metadata_?.severity as string) ?? '\u2014',
-      moisture: (insp.metadata_?.moisture_level as string) ?? '\u2014',
-      area: insp.metadata_?.area_sqm != null ? `${insp.metadata_.area_sqm} m\u00B2` : '\u2014',
-      type: (insp.metadata_?.mold_type as string) ?? '\u2014',
-      cost: insp.metadata_?.estimated_cost != null ? `\u20AC${insp.metadata_.estimated_cost}` : '\u2014',
-    }));
+const ZONE_LABELS: Record<string, string> = {
+  p1: 'Window area',
+  p2: 'Ceiling corner',
+  p3: 'Floor/baseboard',
+};
 
-  if (rows.length === 0) {
+function moistureColor(pct: number): string {
+  if (pct >= 80) return 'var(--danger)';
+  if (pct >= 60) return '#FF8C00';
+  if (pct >= 40) return 'var(--warning)';
+  return 'var(--success)';
+}
+
+function moistureBg(pct: number): string {
+  if (pct >= 80) return 'rgba(248,113,113,0.15)';
+  if (pct >= 60) return 'rgba(255,140,0,0.15)';
+  if (pct >= 40) return 'rgba(255,171,0,0.15)';
+  return 'rgba(0,200,83,0.15)';
+}
+
+function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] }) {
+  // Extract moisture readings from survey metadata
+  const moistureInspections = inspections.filter((insp) => {
+    if (!insp.metadata_) return false;
+    const r = insp.metadata_.readings ?? insp.metadata_.moisture_scan ?? insp.metadata_.moisture_reading;
+    return r && typeof r === 'object';
+  });
+
+  // Also extract mold visual data
+  const visualInspections = inspections.filter((insp) =>
+    insp.metadata_?.mold_extent || insp.metadata_?.mold_color || insp.metadata_?.window_seal_condition
+  );
+
+  if (moistureInspections.length === 0 && visualInspections.length === 0) {
     return (
       <div
         className="flex items-center gap-3 px-4 py-6 rounded-lg"
@@ -255,69 +276,141 @@ function SensorLogsTable({ inspections }: { inspections: InspectionEvidence[] })
   }
 
   return (
-    <div className="rounded-lg border overflow-x-auto" style={{ borderColor: 'var(--border)' }}>
-      <table className="w-full text-sm min-w-[600px]">
-        <thead>
-          <tr style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
-            {['Timestamp (UTC)', 'Severity', 'Moisture', 'Area', 'Type', 'Cost'].map((h) => (
-              <th
-                key={h}
-                className="text-left px-3 py-2 font-medium"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i} className="border-t" style={{ borderColor: 'var(--border)' }}>
-              <td className="px-3 py-2" style={{ color: 'var(--text-primary)', fontFamily: "'JetBrains Mono', monospace", fontSize: 11 }}>
-                {row.timestamp}
-              </td>
-              <td className="px-3 py-2">
-                <span
-                  className="px-2 py-0.5 rounded text-xs font-medium capitalize"
-                  style={{
-                    backgroundColor:
-                      row.severity === 'high' || row.severity === 'critical'
-                        ? 'rgba(248,113,113,0.15)'
-                        : 'rgba(255,171,0,0.15)',
-                    color:
-                      row.severity === 'high' || row.severity === 'critical'
-                        ? 'var(--danger)'
-                        : 'var(--warning)',
-                  }}
-                >
-                  {row.severity}
-                </span>
-              </td>
-              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>
-                {row.moisture}
-              </td>
-              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>
-                {row.area}
-              </td>
-              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>
-                {row.type}
-              </td>
-              <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>
-                {row.cost}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-3">
+      {/* Moisture Readings */}
+      {moistureInspections.map((insp, idx) => {
+        const readings = (insp.metadata_!.readings ?? insp.metadata_!.moisture_scan ?? insp.metadata_!.moisture_reading) as Record<string, number>;
+        return (
+          <div key={`m-${idx}`} className="rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+            <div className="px-3 py-2 flex items-center justify-between" style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
+              <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Moisture Readings</span>
+              <span className="text-xs" style={{ color: 'var(--text-muted)', fontFamily: "'JetBrains Mono', monospace" }}>
+                {formatUTCTimestamp(insp.created_at)}
+              </span>
+            </div>
+            <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
+              {Object.entries(readings).map(([zone, value]) => {
+                const pct = typeof value === 'number' ? value : parseFloat(String(value));
+                if (isNaN(pct)) return null;
+                const label = ZONE_LABELS[zone] || zone;
+                return (
+                  <div key={zone} className="flex items-center justify-between px-3 py-2">
+                    <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>{label}</span>
+                    <div className="flex items-center gap-2">
+                      <div className="w-24 h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border)' }}>
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{ width: `${Math.min(pct, 100)}%`, backgroundColor: moistureColor(pct) }}
+                        />
+                      </div>
+                      <span
+                        className="text-sm font-medium px-2 py-0.5 rounded"
+                        style={{
+                          backgroundColor: moistureBg(pct),
+                          color: moistureColor(pct),
+                          fontFamily: "'JetBrains Mono', monospace",
+                          minWidth: 48,
+                          textAlign: 'right',
+                        }}
+                      >
+                        {pct}%
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Visual Inspection Summary */}
+      {visualInspections.map((insp, idx) => {
+        const extent = insp.metadata_?.mold_extent as string | undefined;
+        const color = insp.metadata_?.mold_color as string | undefined;
+        const sealCondition = insp.metadata_?.window_seal_condition as string | undefined;
+        const ventilation = insp.metadata_?.ventilation_present;
+
+        return (
+          <div key={`v-${idx}`} className="rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+            <div className="px-3 py-2 flex items-center justify-between" style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
+              <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Visual Assessment</span>
+              <span className="text-xs" style={{ color: 'var(--text-muted)', fontFamily: "'JetBrains Mono', monospace" }}>
+                {formatUTCTimestamp(insp.created_at)}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 px-3 py-2.5 text-sm">
+              {extent && (
+                <>
+                  <span style={{ color: 'var(--text-muted)' }}>Mold Extent</span>
+                  <span className="capitalize font-medium" style={{ color: 'var(--text-primary)' }}>{extent.replace('_', ' ')}</span>
+                </>
+              )}
+              {color && (
+                <>
+                  <span style={{ color: 'var(--text-muted)' }}>Mold Color</span>
+                  <span className="capitalize font-medium" style={{ color: 'var(--text-primary)' }}>{color}</span>
+                </>
+              )}
+              {sealCondition && (
+                <>
+                  <span style={{ color: 'var(--text-muted)' }}>Window Seal</span>
+                  <span className="capitalize font-medium" style={{
+                    color: sealCondition === 'good' ? 'var(--success)' :
+                           sealCondition === 'worn' ? 'var(--warning)' : 'var(--danger)',
+                  }}>{sealCondition.replace('_', ' ')}</span>
+                </>
+              )}
+              {ventilation !== undefined && (
+                <>
+                  <span style={{ color: 'var(--text-muted)' }}>Ventilation</span>
+                  <span style={{ color: ventilation ? 'var(--success)' : 'var(--danger)' }}>
+                    {ventilation ? 'Present' : 'Not present'}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
-  const tenantKeywords = /mieter|bewohner|tenant|mieterin|interview|befragung|aussage|angabe/i;
-  const tenantNotes = inspections.filter((insp) => insp.notes && tenantKeywords.test(insp.notes));
+const TENANT_METADATA_KEYS = ['tenant_statement', 'tenant_interview', 'tenant_notes'];
 
-  if (tenantNotes.length === 0) {
+function getTenantEntries(inspections: InspectionEvidence[]): { timestamp: string; text: string }[] {
+  const tenantKeywords = /mieter|bewohner|tenant|mieterin|interview|befragung|aussage|angabe/i;
+  const entries: { timestamp: string; text: string }[] = [];
+
+  for (const insp of inspections) {
+    // Check notes for tenant keywords (legacy)
+    if (insp.notes && tenantKeywords.test(insp.notes)) {
+      entries.push({ timestamp: insp.created_at, text: insp.notes });
+      continue; // Don't double-add from same inspection
+    }
+    // Check metadata for survey tenant fields
+    if (insp.metadata_) {
+      for (const key of TENANT_METADATA_KEYS) {
+        const val = insp.metadata_[key];
+        if (val && typeof val === 'string' && val.trim().length > 0) {
+          entries.push({ timestamp: insp.created_at, text: val });
+          break; // One entry per inspection
+        }
+      }
+      // If tenant was marked as present but no statement text, show that
+      if (insp.metadata_.tenant_present && !entries.some((e) => e.timestamp === insp.created_at)) {
+        entries.push({ timestamp: insp.created_at, text: 'Tenant was present during inspection.' });
+      }
+    }
+  }
+  return entries;
+}
+
+function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
+  const entries = getTenantEntries(inspections);
+
+  if (entries.length === 0) {
     return (
       <div
         className="flex items-center gap-3 px-4 py-6 rounded-lg"
@@ -333,13 +426,13 @@ function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
 
   return (
     <div className="space-y-3">
-      {tenantNotes.map((insp, i) => (
+      {entries.map((entry, i) => (
         <div key={i} className="px-4 py-3 rounded-lg" style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
           <div className="text-xs mb-1" style={{ color: 'var(--text-muted)', fontFamily: "'JetBrains Mono', monospace" }}>
-            {formatUTCTimestamp(insp.created_at)}
+            {formatUTCTimestamp(entry.timestamp)}
           </div>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-            {insp.notes}
+            {entry.text}
           </p>
         </div>
       ))}
@@ -350,6 +443,7 @@ function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
 export function EvidenceVault({ inspections, buildingId, buildingAddress, ticketContext, buildingLatitude, buildingLongitude, readOnly }: EvidenceVaultProps) {
   return (
     <div
+      id="evidence-vault"
       className="rounded-xl border p-5 space-y-6"
       style={{
         backgroundColor: 'var(--bg-card)',

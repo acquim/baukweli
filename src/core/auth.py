@@ -79,8 +79,12 @@ async def _get_or_create_dev_user(session: AsyncSession) -> User:
         await session.flush()
 
     # Ensure dev user exists
+    from sqlalchemy.orm import selectinload
+
     result = await session.execute(
-        select(User).where(User.id == _DEV_USER_ID)
+        select(User)
+        .options(selectinload(User.organization))
+        .where(User.id == _DEV_USER_ID)
     )
     user = result.scalar_one_or_none()
     if user is None:

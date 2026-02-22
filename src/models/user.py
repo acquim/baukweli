@@ -68,6 +68,7 @@ class User(Base):
     organization: Mapped["Organization"] = relationship(  # noqa: F821
         "Organization",
         back_populates="users",
+        lazy="selectin",
     )
 
     def __repr__(self) -> str:

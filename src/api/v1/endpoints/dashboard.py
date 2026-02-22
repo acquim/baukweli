@@ -284,15 +284,8 @@ async def get_liability_shield(
 
     for ticket in tickets:
         has_inspection = len(ticket.inspections) > 0
-
-        # Check for moisture reading in inspection metadata
-        has_moisture_reading = False
-        has_photos = False
-        for insp in ticket.inspections:
-            if insp.metadata_ and "moisture_level" in insp.metadata_:
-                has_moisture_reading = True
-            if insp.photo_urls and len(insp.photo_urls) > 0:
-                has_photos = True
+        has_moisture_reading = any(_check_moisture(insp) for insp in ticket.inspections)
+        has_photos = any(_check_photos(insp) for insp in ticket.inspections)
 
         # Calculate evidence completion: 3 criteria equally weighted
         evidence_items = [has_inspection, has_moisture_reading, has_photos]
@@ -616,6 +609,53 @@ def _check_tenant_statement(notes: str | None) -> bool:
     return bool(_TENANT_KEYWORDS.search(notes))
 
 
+# Survey-field IDs that indicate moisture data (multipoint_scan or explicit moisture)
+_MOISTURE_KEYS = {"moisture_level", "readings", "moisture_scan", "moisture_reading", "moisture"}
+# Survey-field IDs that indicate photo data
+_PHOTO_KEYS = {"mold_photos", "window_seal_photos", "photos", "photo", "damage_photos", "evidence_photos"}
+# Survey-field IDs that indicate tenant statement data
+_TENANT_KEYS = {"tenant_statement", "tenant_interview", "tenant_notes"}
+
+
+def _check_moisture(insp) -> bool:
+    """Check if inspection contains moisture reading data."""
+    if insp.metadata_:
+        if any(k in insp.metadata_ for k in _MOISTURE_KEYS):
+            return True
+    return False
+
+
+def _check_photos(insp) -> bool:
+    """Check if inspection contains photographic evidence."""
+    # Uploaded photo files (multipart endpoint)
+    if insp.photo_urls and len(insp.photo_urls) > 0:
+        return True
+    # Photos captured via survey fields (JSON endpoint stores URIs in metadata)
+    if insp.metadata_:
+        for key in _PHOTO_KEYS:
+            val = insp.metadata_.get(key)
+            if val and (isinstance(val, list) and len(val) > 0 or isinstance(val, str)):
+                return True
+    return False
+
+
+def _check_tenant(insp) -> bool:
+    """Check if inspection contains tenant statement."""
+    # Check notes for tenant keywords (legacy / manual notes)
+    if _check_tenant_statement(insp.notes):
+        return True
+    # Check metadata for tenant-related survey fields
+    if insp.metadata_:
+        for key in _TENANT_KEYS:
+            val = insp.metadata_.get(key)
+            if val and isinstance(val, str) and len(val.strip()) > 0:
+                return True
+        # Also check if tenant was marked as present
+        if insp.metadata_.get("tenant_present"):
+            return True
+    return False
+
+
 async def _log_ticket_action(
     session: AsyncSession,
     ticket_id: UUID,
@@ -664,15 +704,13 @@ async def _build_ticket_evidence(
     # Evidence readiness
     has_inspection = len(inspections) > 0
     has_moisture = any(
-        insp.metadata_ and "moisture_level" in insp.metadata_
-        for insp in inspections
+        _check_moisture(insp) for insp in inspections
     )
     has_photos = any(
-        insp.photo_urls and len(insp.photo_urls) > 0
-        for insp in inspections
+        _check_photos(insp) for insp in inspections
     )
     has_tenant_statement = any(
-        _check_tenant_statement(insp.notes) for insp in inspections
+        _check_tenant(insp) for insp in inspections
     )
 
     criteria = [has_inspection, has_moisture, has_photos, has_tenant_statement]

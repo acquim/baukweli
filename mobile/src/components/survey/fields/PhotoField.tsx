@@ -11,9 +11,10 @@ import { PhotoGuideModal } from './PhotoGuideModal';
 interface PhotoFieldProps {
   field: SurveyField;
   onPhotoAdded: (photo: { uri: string; filename: string; type: string }) => void;
+  onDataChange?: (fieldId: string, value: unknown) => void;
 }
 
-export function PhotoField({ field, onPhotoAdded }: PhotoFieldProps) {
+export function PhotoField({ field, onPhotoAdded, onDataChange }: PhotoFieldProps) {
   const [photos, setPhotos] = useState<string[]>([]);
   const [showGuide, setShowGuide] = useState(false);
 
@@ -46,7 +47,12 @@ export function PhotoField({ field, onPhotoAdded }: PhotoFieldProps) {
       const uri = asset.uri;
       const filename = `photo_${Date.now()}.jpg`;
 
-      setPhotos((prev) => [...prev, uri]);
+      setPhotos((prev) => {
+        const next = [...prev, uri];
+        // Store count (not blob URIs) so backend metadata check sees photos were taken
+        onDataChange?.(field.id, `${next.length} photo(s)`);
+        return next;
+      });
       onPhotoAdded({ uri, filename, type: asset.mimeType || 'image/jpeg' });
     }
   };
@@ -79,7 +85,11 @@ export function PhotoField({ field, onPhotoAdded }: PhotoFieldProps) {
       const uri = asset.uri;
       const filename = uri.split('/').pop() || `photo_${Date.now()}.jpg`;
 
-      setPhotos((prev) => [...prev, uri]);
+      setPhotos((prev) => {
+        const next = [...prev, uri];
+        onDataChange?.(field.id, `${next.length} photo(s)`);
+        return next;
+      });
       onPhotoAdded({ uri, filename, type: asset.mimeType || 'image/jpeg' });
     }
   };
@@ -113,7 +123,11 @@ export function PhotoField({ field, onPhotoAdded }: PhotoFieldProps) {
               <TouchableOpacity
                 style={styles.removeButton}
                 onPress={() => {
-                  setPhotos((prev) => prev.filter((_, i) => i !== index));
+                  setPhotos((prev) => {
+                    const next = prev.filter((_, i) => i !== index);
+                    onDataChange?.(field.id, next.length > 0 ? `${next.length} photo(s)` : undefined);
+                    return next;
+                  });
                 }}
               >
                 <Text style={styles.removeButtonText}>×</Text>

@@ -171,6 +171,27 @@ export default function InspectionScreen() {
           geotag_accuracy: geoLocation?.accuracy ?? undefined,
         });
 
+        // Upload photos if any were captured
+        if (photos.length > 0) {
+          const formData = new FormData();
+          for (const photo of photos) {
+            if (Platform.OS === 'web') {
+              // Web: fetch blob from URI and wrap as File
+              const resp = await fetch(photo.uri);
+              const blob = await resp.blob();
+              formData.append('photos', new File([blob], photo.filename, { type: photo.type }));
+            } else {
+              // Native: RN networking handles {uri, name, type}
+              formData.append('photos', {
+                uri: photo.uri,
+                name: photo.filename,
+                type: photo.type,
+              } as unknown as Blob);
+            }
+          }
+          await apiClient.addPhotosToInspection(result.id, formData);
+        }
+
         // Invalidate queries so related screens refresh
         queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
         queryClient.invalidateQueries({ queryKey: ['ticket-inspections', ticketId] });

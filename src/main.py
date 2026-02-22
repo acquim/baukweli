@@ -1,9 +1,11 @@
 """FastAPI application entry point."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from src.api.v1.endpoints.scim import router as scim_router
 from src.api.v1.router import router as api_router
@@ -55,6 +57,11 @@ app.add_middleware(
 app.include_router(api_router)
 # SCIM 2.0 endpoints (mounted at /scim/v2, not under /api/v1)
 app.include_router(scim_router)
+
+# Serve uploaded files (photos, etc.)
+_upload_dir = Path(get_settings().upload_dir)
+_upload_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(_upload_dir)), name="uploads")
 
 
 @app.get("/")

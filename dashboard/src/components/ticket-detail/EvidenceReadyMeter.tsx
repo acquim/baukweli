@@ -12,15 +12,15 @@ interface EvidenceReadyMeterProps {
   readOnly?: boolean;
 }
 
-const SCROLL_TARGETS: Record<string, string | null> = {
-  'Inspection': null,
+const SCROLL_TARGETS: Record<string, string> = {
+  'Inspection': '#evidence-vault',
   'Moisture Reading': '#sensor-logs',
   'Photos': '#photo-carousel',
-  'Tenant Statement': '#decision-log',
+  'Tenant Statement': '#tenant-statements',
 };
 
 function EvidenceBadge({ met, label }: { met: boolean; label: string }) {
-  const scrollTarget = !met ? SCROLL_TARGETS[label] : null;
+  const scrollTarget = SCROLL_TARGETS[label] ?? null;
 
   const handleClick = () => {
     if (!scrollTarget) return;
@@ -33,21 +33,21 @@ function EvidenceBadge({ met, label }: { met: boolean; label: string }) {
   return (
     <div
       className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-all"
-      role={!met && scrollTarget ? 'button' : undefined}
-      tabIndex={!met && scrollTarget ? 0 : undefined}
-      onClick={!met && scrollTarget ? handleClick : undefined}
-      onKeyDown={!met && scrollTarget ? (e) => { if (e.key === 'Enter') handleClick(); } : undefined}
-      title={!met && scrollTarget ? 'Click to view section' : undefined}
+      role={scrollTarget ? 'button' : undefined}
+      tabIndex={scrollTarget ? 0 : undefined}
+      onClick={scrollTarget ? handleClick : undefined}
+      onKeyDown={scrollTarget ? (e) => { if (e.key === 'Enter') handleClick(); } : undefined}
+      title={met ? 'Click to view evidence' : scrollTarget ? 'Click to view section' : undefined}
       style={{
         backgroundColor: met ? 'rgba(0, 200, 83, 0.1)' : 'rgba(255, 59, 48, 0.1)',
         color: met ? 'var(--success)' : 'var(--danger)',
-        cursor: !met && scrollTarget ? 'pointer' : 'default',
+        cursor: scrollTarget ? 'pointer' : 'default',
       }}
     >
       {met ? <CheckCircle size={16} /> : <XCircle size={16} />}
       <span className="flex-1">{label}</span>
-      {!met && scrollTarget && (
-        <span className="text-xs opacity-60">View</span>
+      {scrollTarget && (
+        <span className="text-xs opacity-60">{met ? 'View' : 'Go to'}</span>
       )}
     </div>
   );
