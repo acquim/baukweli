@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, CheckCircle, AlertTriangle } from 'lucide-react';
+import { X, CheckCircle, AlertTriangle, Download } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
 import { getVendorRiskLevel, formatCurrency, formatCategory } from '@/lib/utils';
@@ -11,6 +12,7 @@ interface VendorDeepDivePanelProps {
 
 export function VendorDeepDivePanel({ vendorId, onClose }: VendorDeepDivePanelProps) {
   const { scopeOrgId } = usePlatform();
+  const [downloading, setDownloading] = useState(false);
   const { data, isLoading, isError } = useQuery({
     queryKey: ['vendor-deep-dive', vendorId, scopeOrgId],
     queryFn: () => api.getVendorDeepDive(vendorId, scopeOrgId),
@@ -56,13 +58,39 @@ export function VendorDeepDivePanel({ vendorId, onClose }: VendorDeepDivePanelPr
               );
             })()}
           </div>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-lg"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <X size={20} />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={async () => {
+                setDownloading(true);
+                try {
+                  const blob = await api.generateVendorReport(vendorId, scopeOrgId);
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `vendor_${vendorId.slice(0, 8)}_report.pdf`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                } catch (err) {
+                  console.error('Failed to generate vendor report:', err);
+                } finally {
+                  setDownloading(false);
+                }
+              }}
+              disabled={downloading || !data}
+              className="p-1.5 rounded-lg transition-colors"
+              style={{ color: 'var(--accent)', opacity: downloading || !data ? 0.4 : 1 }}
+              title="Download vendor performance report"
+            >
+              <Download size={18} className={downloading ? 'animate-pulse' : ''} />
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1 rounded-lg"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <X size={20} />
+            </button>
+          </div>
         </div>
 
         <div className="p-5 space-y-6">

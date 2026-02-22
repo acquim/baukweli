@@ -370,6 +370,25 @@ async def get_vendor_accountability(
                         except (ValueError, TypeError):
                             pass
 
+        # Ghost rate trend: compare last 3 months vs previous 3 months
+        now = datetime.utcnow()
+        cutoff_recent = now - timedelta(days=90)
+        cutoff_older = now - timedelta(days=180)
+        recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and t.ticket_created_at >= cutoff_recent]
+        older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= t.ticket_created_at < cutoff_recent]
+
+        ghost_rate_trend: str | None = None
+        if len(recent_tickets) >= 3 and len(older_tickets) >= 3:
+            recent_ghost_rate = sum(1 for t in recent_tickets if t.is_ghost) / len(recent_tickets)
+            older_ghost_rate = sum(1 for t in older_tickets if t.is_ghost) / len(older_tickets)
+            diff = recent_ghost_rate - older_ghost_rate
+            if diff < -0.05:
+                ghost_rate_trend = "improving"
+            elif diff > 0.05:
+                ghost_rate_trend = "worsening"
+            else:
+                ghost_rate_trend = "stable"
+
         vendor_stats.append(
             VendorAccountability(
                 vendor_id=vendor.id,
@@ -378,6 +397,7 @@ async def get_vendor_accountability(
                 ghost_count=ghost_count,
                 ghost_rate_pct=ghost_rate,
                 estimated_ghost_cost=round(ghost_cost, 2) if has_cost_data else None,
+                ghost_rate_trend=ghost_rate_trend,
                 categories=categories,
             )
         )
@@ -1296,6 +1316,322 @@ async def generate_ticket_report(
 
     pdf_bytes = pdf.output()
     filename = f"bkw_{str(ticket_id)[:8]}_evidence_dossier.pdf"
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+# --- Vendor Performance Report PDF ---
+
+
+@router.api_route("/vendors/{vendor_id}/report", methods=["GET", "POST"])
+async def generate_vendor_report(
+    vendor_id: UUID,
+    scope: ScopedOrg,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Generate a branded Vendor Performance Report PDF."""
+    from fpdf import FPDF
+
+    # Fetch vendor with tickets + inspections
+    result = await session.execute(
+        select(Vendor)
+        .where(Vendor.id == vendor_id, *scope.filter_for(Vendor))
+        .options(
+            selectinload(Vendor.tickets).selectinload(Ticket.inspections),
+            selectinload(Vendor.tickets).selectinload(Ticket.building),
+        )
+    )
+    vendor = result.scalar_one_or_none()
+    if not vendor:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+
+    total = len(vendor.tickets)
+    ghost_count = sum(1 for t in vendor.tickets if t.is_ghost)
+    ghost_rate = round(ghost_count / total * 100, 1) if total > 0 else 0.0
+
+    # Category breakdown
+    cat_total: dict[str, int] = {}
+    cat_ghost: dict[str, int] = {}
+    for t in vendor.tickets:
+        cat_total[t.category] = cat_total.get(t.category, 0) + 1
+        if t.is_ghost:
+            cat_ghost[t.category] = cat_ghost.get(t.category, 0) + 1
+
+    # Ghost cost
+    estimated_ghost_cost = _compute_ghost_cost(vendor.tickets)
+
+    # Trend computation
+    now = datetime.utcnow()
+    cutoff_recent = now - timedelta(days=90)
+    cutoff_older = now - timedelta(days=180)
+    recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and t.ticket_created_at >= cutoff_recent]
+    older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= t.ticket_created_at < cutoff_recent]
+    trend_label = None
+    if len(recent_tickets) >= 3 and len(older_tickets) >= 3:
+        r_rate = sum(1 for t in recent_tickets if t.is_ghost) / len(recent_tickets)
+        o_rate = sum(1 for t in older_tickets if t.is_ghost) / len(older_tickets)
+        diff = r_rate - o_rate
+        if diff < -0.05:
+            trend_label = "IMPROVING"
+        elif diff > 0.05:
+            trend_label = "WORSENING"
+        else:
+            trend_label = "STABLE"
+
+    # Alternative vendors
+    vendor_cats = set(t.category for t in vendor.tickets)
+    result = await session.execute(
+        select(Vendor)
+        .where(Vendor.id != vendor_id, *scope.filter_for(Vendor))
+        .options(selectinload(Vendor.tickets))
+    )
+    other_vendors = result.scalars().all()
+
+    alternatives: list[dict] = []
+    for ov in other_vendors:
+        ov_cats = set()
+        ov_total = 0
+        ov_ghost = 0
+        for t in ov.tickets:
+            if t.category in vendor_cats:
+                ov_cats.add(t.category)
+                ov_total += 1
+                if t.is_ghost:
+                    ov_ghost += 1
+        if ov_cats and ov_total > 0:
+            ov_rate = round(ov_ghost / ov_total * 100, 1)
+            if ov_rate < ghost_rate:
+                alternatives.append({
+                    "name": ov.name,
+                    "ghost_rate": ov_rate,
+                    "shared_cats": sorted(ov_cats),
+                    "total": ov_total,
+                })
+    alternatives.sort(key=lambda a: a["ghost_rate"])
+
+    # Top ghost tickets (recent, for the detail section)
+    ghost_tickets = sorted(
+        [t for t in vendor.tickets if t.is_ghost],
+        key=lambda t: t.ticket_created_at or datetime.min,
+        reverse=True,
+    )[:10]
+
+    doc_id = f"BKW-V-{str(vendor_id)[:8].upper()}-{now.strftime('%Y%m%d')}"
+
+    def fmt_cat(c: str) -> str:
+        return c.replace("_", " ").title()
+
+    class VendorReportPDF(FPDF):
+        """Branded BAUKWELI Vendor Performance Report."""
+
+        def header(self):
+            self.set_draw_color(0, 242, 255)
+            self.set_line_width(0.8)
+            self.line(10, 10, 200, 10)
+            self.set_font("Courier", "", 7)
+            self.set_text_color(90, 122, 148)
+            self.set_xy(10, 12)
+            self.cell(0, 4, doc_id)
+            self.set_font("Helvetica", "B", 7)
+            self.set_xy(10, 12)
+            self.cell(0, 4, "BAUKWELI VENDOR PERFORMANCE REPORT", align="R")
+            self.ln(10)
+
+        def footer(self):
+            self.set_y(-15)
+            self.set_font("Helvetica", "", 7)
+            self.set_text_color(90, 122, 148)
+            self.cell(0, 5, f"Page {self.page_no()}/{{nb}}", align="C")
+
+        def section_title(self, title: str):
+            self.set_font("Helvetica", "B", 13)
+            self.set_text_color(0, 242, 255)
+            self.cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
+            self.set_draw_color(26, 43, 60)
+            self.line(10, self.get_y(), 200, self.get_y())
+            self.ln(3)
+
+        def label_value(self, label: str, value: str):
+            self.set_font("Helvetica", "B", 9)
+            self.set_text_color(90, 122, 148)
+            self.cell(55, 6, label)
+            self.set_font("Courier", "", 9)
+            self.set_text_color(40, 40, 40)
+            self.cell(0, 6, value, new_x="LMARGIN", new_y="NEXT")
+
+    pdf = VendorReportPDF()
+    pdf.alias_nb_pages()
+    pdf.set_auto_page_break(auto=True, margin=20)
+
+    # ─── Page 1: Vendor Overview ───
+    pdf.add_page()
+
+    pdf.set_font("Helvetica", "B", 22)
+    pdf.set_text_color(10, 16, 24)
+    pdf.cell(0, 12, "VENDOR PERFORMANCE REPORT", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+
+    # Risk assessment
+    if ghost_rate > 50:
+        risk_label, risk_color = "HIGH RISK", (200, 47, 38)
+    elif ghost_rate > 20:
+        risk_label, risk_color = "MODERATE RISK", (200, 136, 0)
+    else:
+        risk_label, risk_color = "LOW RISK", (0, 160, 66)
+
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_text_color(*risk_color)
+    pdf.cell(0, 6, f"Risk Assessment: {risk_label}", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    pdf.section_title("Vendor Information")
+    pdf.label_value("Vendor Name:", vendor.name)
+    pdf.label_value("Contact Email:", vendor.contact_email or "--")
+    pdf.label_value("Phone:", vendor.phone or "--")
+    if vendor.specializations:
+        pdf.label_value("Specializations:", ", ".join(vendor.specializations))
+    pdf.ln(3)
+
+    pdf.section_title("Performance Summary")
+    pdf.label_value("Total Tickets:", str(total))
+    pdf.label_value("Ghost Tickets:", f"{ghost_count} ({ghost_rate}%)")
+    if estimated_ghost_cost is not None:
+        pdf.label_value("Est. Ghost Cost:", f"EUR {estimated_ghost_cost:,.2f}")
+    if trend_label:
+        pdf.label_value("Trend (90-day):", trend_label)
+
+    confidence = "High" if total >= 30 else ("Moderate" if total >= 10 else "Low")
+    pdf.label_value("Sample Confidence:", f"{confidence} (n={total})")
+    pdf.ln(3)
+
+    # ─── Category Breakdown ───
+    pdf.section_title("Category Breakdown")
+    if cat_total:
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.set_fill_color(245, 247, 250)
+        col_w = [60, 30, 30, 35, 35]
+        headers = ["Category", "Total", "Ghost", "Ghost Rate", "Strength"]
+        for i, h in enumerate(headers):
+            pdf.cell(col_w[i], 7, h, border=1, fill=True)
+        pdf.ln()
+
+        pdf.set_font("Courier", "", 8)
+        pdf.set_text_color(40, 40, 40)
+        for cat in sorted(cat_total.keys(), key=lambda c: -cat_total[c]):
+            ct = cat_total[cat]
+            cg = cat_ghost.get(cat, 0)
+            cr = round(cg / ct * 100, 1) if ct > 0 else 0.0
+            strength = "Clean" if cg == 0 else ""
+
+            # Color code ghost rate
+            if cr > 50:
+                pdf.set_fill_color(255, 230, 230)
+            elif cr > 20:
+                pdf.set_fill_color(255, 245, 220)
+            else:
+                pdf.set_fill_color(255, 255, 255)
+
+            fill = cr > 20
+            pdf.cell(col_w[0], 6, fmt_cat(cat)[:28], border=1, fill=fill)
+            pdf.cell(col_w[1], 6, str(ct), border=1, fill=fill, align="C")
+            pdf.cell(col_w[2], 6, str(cg), border=1, fill=fill, align="C")
+            pdf.cell(col_w[3], 6, f"{cr}%", border=1, fill=fill, align="C")
+            if strength:
+                pdf.set_text_color(0, 160, 66)
+            pdf.cell(col_w[4], 6, strength, border=1, fill=fill, align="C")
+            pdf.set_text_color(40, 40, 40)
+            pdf.ln()
+
+    # ─── Page 2: Ghost Ticket Detail ───
+    if ghost_tickets:
+        pdf.add_page()
+        pdf.section_title(f"Recent Ghost Tickets (Top {len(ghost_tickets)})")
+
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.set_fill_color(245, 247, 250)
+        gt_col = [25, 55, 30, 25, 55]
+        gt_headers = ["Date", "Description", "Category", "Status", "Building"]
+        for i, h in enumerate(gt_headers):
+            pdf.cell(gt_col[i], 7, h, border=1, fill=True)
+        pdf.ln()
+
+        pdf.set_font("Courier", "", 7)
+        pdf.set_text_color(40, 40, 40)
+        for t in ghost_tickets:
+            date_str = t.ticket_created_at.strftime("%Y-%m-%d") if t.ticket_created_at else "--"
+            desc = (t.description_clean or t.description_raw or "")[:25]
+            if len(t.description_clean or t.description_raw or "") > 25:
+                desc += "..."
+            cat = fmt_cat(t.category)[:14]
+            status = t.status.value[:10] if t.status else "--"
+            building = (t.building.address if t.building else "--")[:25]
+            if t.building and len(t.building.address) > 25:
+                building += "..."
+
+            pdf.cell(gt_col[0], 6, date_str, border=1)
+            pdf.cell(gt_col[1], 6, desc, border=1)
+            pdf.cell(gt_col[2], 6, cat, border=1)
+            pdf.cell(gt_col[3], 6, status, border=1)
+            pdf.cell(gt_col[4], 6, building, border=1)
+            pdf.ln()
+
+    # ─── Alternative Vendors ───
+    if alternatives:
+        pdf.ln(6)
+        pdf.section_title("Alternative Vendors (Lower Ghost Rate)")
+
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.set_fill_color(245, 247, 250)
+        av_col = [50, 30, 30, 80]
+        av_headers = ["Vendor", "Ghost Rate", "Tickets", "Shared Categories"]
+        for i, h in enumerate(av_headers):
+            pdf.cell(av_col[i], 7, h, border=1, fill=True)
+        pdf.ln()
+
+        pdf.set_font("Courier", "", 8)
+        pdf.set_text_color(40, 40, 40)
+        for av in alternatives[:5]:
+            pdf.cell(av_col[0], 6, av["name"][:24], border=1)
+            pdf.cell(av_col[1], 6, f"{av['ghost_rate']}%", border=1, align="C")
+            pdf.cell(av_col[2], 6, str(av["total"]), border=1, align="C")
+            cats_str = ", ".join(fmt_cat(c) for c in av["shared_cats"])[:38]
+            pdf.cell(av_col[3], 6, cats_str, border=1)
+            pdf.ln()
+
+    # ─── Compliance Footer ───
+    pdf.add_page()
+    pdf.section_title("Report Methodology")
+
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(60, 60, 60)
+    pdf.multi_cell(0, 5, (
+        "Ghost tickets are recurring maintenance issues detected by the BAUKWELI pattern "
+        "recognition engine. Ghost rate measures the percentage of a vendor's tickets that "
+        "are recurrences of previously reported issues within the same building, category, "
+        "and a 90-day rolling window. Trend analysis compares the ghost rate in the most "
+        "recent 90-day period against the prior 90-day period. A minimum of 3 tickets per "
+        "period is required for trend calculation."
+    ))
+    pdf.ln(4)
+
+    pdf.label_value("Software Version:", "BAUKWELI v1.0")
+    pdf.label_value("Document ID:", doc_id)
+    pdf.label_value("Generated:", now.strftime("%Y-%m-%d %H:%M:%S UTC"))
+    pdf.label_value("Generated By:", scope.user.email or str(scope.user.id)[:8])
+    pdf.ln(8)
+
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(90, 122, 148)
+    pdf.cell(0, 6, "Authorized by: ________________________________    Date: ________________", new_x="LMARGIN", new_y="NEXT")
+
+    pdf_bytes = pdf.output()
+    filename = f"bkw_vendor_{str(vendor_id)[:8]}_performance_report.pdf"
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",

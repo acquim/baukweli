@@ -103,6 +103,7 @@ class VendorAccountability(BaseModel):
     ghost_count: int
     ghost_rate_pct: float
     estimated_ghost_cost: float | None = None
+    ghost_rate_trend: str | None = None  # "improving", "worsening", "stable", or null
     categories: list[VendorCategoryBreakdown]
 
 

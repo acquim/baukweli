@@ -96,6 +96,15 @@ export const api = {
     fetchJSON<VendorAccountabilityResponse>(withScope(`${DASH}/vendor-accountability`, scopeOrgId)),
   getVendorDeepDive: (vendorId: string, scopeOrgId?: string | null) =>
     fetchJSON<VendorDeepDiveResponse>(withScope(`${DASH}/vendors/${vendorId}/deep-dive`, scopeOrgId)),
+  generateVendorReport: async (vendorId: string, scopeOrgId?: string | null): Promise<Blob> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(withScope(`${DASH}/vendors/${vendorId}/report`, scopeOrgId), {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.blob();
+  },
   getRiskTrend: (scopeOrgId?: string | null) =>
     fetchJSON<RiskTrendResponse>(withScope(`${DASH}/risk-trend`, scopeOrgId)),
   getTicketEvidence: (ticketId: string, scopeOrgId?: string | null) =>

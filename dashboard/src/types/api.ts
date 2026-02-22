@@ -84,6 +84,7 @@ export interface VendorAccountability {
   ghost_count: number;
   ghost_rate_pct: number;
   estimated_ghost_cost: number | null;
+  ghost_rate_trend: 'improving' | 'worsening' | 'stable' | null;
   categories: VendorCategoryBreakdown[];
 }
 

@@ -1,8 +1,49 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpDown } from 'lucide-react';
+import { ArrowUpDown, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import type { VendorAccountability } from '@/types/api';
 import { getGhostRateColor, getVendorRiskLevel, formatCategory, formatCurrency } from '@/lib/utils';
+
+function ConfidenceBadge({ total }: { total: number }) {
+  if (total >= 30) return null;
+  const isLow = total < 10;
+  return (
+    <span
+      className="px-1.5 py-0.5 rounded text-xs"
+      style={{
+        color: isLow ? 'var(--text-muted)' : 'var(--text-secondary)',
+        backgroundColor: isLow ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.08)',
+        opacity: isLow ? 0.6 : 0.8,
+      }}
+      title={`Based on ${total} ticket${total !== 1 ? 's' : ''} — ${isLow ? 'low' : 'moderate'} confidence`}
+    >
+      n={total}
+    </span>
+  );
+}
+
+function TrendArrow({ trend }: { trend: 'improving' | 'worsening' | 'stable' | null }) {
+  if (!trend) return null;
+  if (trend === 'improving') {
+    return (
+      <span title="Ghost rate improving (last 3 months vs prior)" style={{ color: '#00C853' }}>
+        <TrendingDown size={14} />
+      </span>
+    );
+  }
+  if (trend === 'worsening') {
+    return (
+      <span title="Ghost rate worsening (last 3 months vs prior)" style={{ color: '#FF3B30' }}>
+        <TrendingUp size={14} />
+      </span>
+    );
+  }
+  return (
+    <span title="Ghost rate stable (last 3 months vs prior)" style={{ color: 'var(--text-muted)' }}>
+      <Minus size={14} />
+    </span>
+  );
+}
 
 interface VendorTableProps {
   vendors: VendorAccountability[];
@@ -113,6 +154,8 @@ export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
                     <span className="text-sm font-semibold" style={{ color: getGhostRateColor(v.ghost_rate_pct) }}>
                       {v.ghost_rate_pct}%
                     </span>
+                    <TrendArrow trend={v.ghost_rate_trend} />
+                    <ConfidenceBadge total={v.total_tickets} />
                   </div>
                 </td>
                 <td className="px-4 py-3 text-right font-mono text-sm" style={{ color: 'var(--text-secondary)' }}>
