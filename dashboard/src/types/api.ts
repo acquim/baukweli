@@ -95,6 +95,8 @@ export interface VendorAccountability {
   ghost_rate_trend: 'improving' | 'worsening' | 'stable' | null;
   reliability_index: number | null;
   vendor_health_badge: 'CRITICAL' | 'WARNING' | 'HEALTHY' | null;
+  vendor_status: 'active' | 'probation' | 'blocked';
+  blocked_categories: string[] | null;
   categories: VendorCategoryBreakdown[];
   category_benchmarks: VendorCategoryBenchmark[] | null;
 }
@@ -143,6 +145,11 @@ export interface VendorDeepDiveResponse {
   avg_recurrence_gap_days: number | null;
   reliability_index: number | null;
   vendor_health_badge: 'CRITICAL' | 'WARNING' | 'HEALTHY' | null;
+  vendor_status: 'active' | 'probation' | 'blocked';
+  blocked_categories: string[] | null;
+  status_reason: string | null;
+  status_changed_at: string | null;
+  status_changed_by_email: string | null;
   categories: VendorCategoryBreakdown[];
   category_benchmarks: VendorCategoryBenchmark[] | null;
   category_strengths: VendorCategoryBreakdown[];
@@ -156,6 +163,8 @@ export interface Vendor {
   contact_email: string | null;
   phone: string | null;
   specializations: string[] | null;
+  vendor_status: 'active' | 'probation' | 'blocked';
+  blocked_categories: string[] | null;
   created_at: string;
   updated_at: string;
 }
@@ -198,6 +207,21 @@ export interface VendorInfo {
   contact_email: string | null;
   phone: string | null;
   specializations: string[] | null;
+  vendor_status?: 'active' | 'probation' | 'blocked';
+  blocked_categories?: string[] | null;
+}
+
+// --- Vendor Assignment ---
+
+export interface TicketVendorUpdateRequest {
+  vendor_id: string | null;
+}
+
+export interface TicketVendorUpdateResponse {
+  ticket_id: string;
+  vendor_id: string | null;
+  vendor_name: string | null;
+  warning: string | null;
 }
 
 export interface EvidenceReadiness {
@@ -357,6 +381,7 @@ export interface DispatchTaskResponse {
   priority: string;
   status: string;
   ticket_ids: string[] | null;
+  vendor_warnings: string[] | null;
   acknowledged_at: string | null;
   completed_at: string | null;
   created_at: string;
@@ -555,4 +580,90 @@ export interface OrgUpdateRequest {
   name?: string;
   domain?: string;
   tenant_status?: string;
+}
+
+// --- Vendor Governance ---
+
+export interface VendorGovernanceSettings {
+  warning_ghost_rate: number;
+  probation_ghost_rate: number;
+  block_ghost_rate: number;
+  min_tickets_for_action: number;
+  high_liability_multiplier: number;
+}
+
+export interface VendorGovernanceUpdateRequest {
+  warning_ghost_rate?: number;
+  probation_ghost_rate?: number;
+  block_ghost_rate?: number;
+  min_tickets_for_action?: number;
+  high_liability_multiplier?: number;
+}
+
+export interface VendorStatusUpdateRequest {
+  status: 'active' | 'probation' | 'blocked';
+  reason?: string;
+  blocked_categories?: string[];
+}
+
+export interface VendorStatusResponse {
+  vendor_id: string;
+  vendor_name: string;
+  vendor_status: string;
+  blocked_categories: string[] | null;
+  status_reason: string | null;
+  status_changed_at: string | null;
+  status_changed_by_email: string | null;
+}
+
+export interface SentinelAlert {
+  vendor_id: string;
+  vendor_name: string;
+  current_status: string;
+  recommended_action: 'warning' | 'probation' | 'block';
+  ghost_rate_pct: number;
+  threshold_breached: number;
+  categories_at_risk: string[];
+  total_tickets: number;
+  is_high_liability: boolean;
+}
+
+export interface SentinelResponse {
+  alerts: SentinelAlert[];
+  thresholds: VendorGovernanceSettings;
+}
+
+// --- Webhooks ---
+
+export interface WebhookConfig {
+  url: string;
+  secret: string;
+  enabled: boolean;
+}
+
+export interface WebhookSettings {
+  vendor_status_changed?: WebhookConfig;
+  sentinel_alerts?: WebhookConfig;
+}
+
+// --- Vendor Appeals ---
+
+export interface VendorAppealCreateRequest {
+  reason: string;
+}
+
+export interface VendorAppealReviewRequest {
+  decision: 'approved' | 'rejected';
+  notes?: string;
+}
+
+export interface VendorAppealResponse {
+  id: string;
+  vendor_id: string;
+  appeal_reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewer_email: string | null;
+  reviewer_notes: string | null;
+  reviewed_at: string | null;
+  created_at: string;
 }

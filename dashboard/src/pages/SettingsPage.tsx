@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Info, Trash2, Link, RotateCcw } from 'lucide-react';
+import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Info, Trash2, Link, RotateCcw, Gauge, Webhook, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
 import { formatRelativeTime, parseUTC } from '@/lib/utils';
 import { SsoWizard } from '@/components/SsoWizard';
-import type { OrganizationInfo, ScimTokenInfo, RoleMapping } from '@/types/api';
+import type { OrganizationInfo, ScimTokenInfo, RoleMapping, VendorGovernanceSettings, WebhookSettings, WebhookConfig } from '@/types/api';
 
 /* ------------------------------------------------------------------ */
 /*  Tenant Status Banner                                               */
@@ -807,6 +807,389 @@ function ScimTokensSection({ scopeOrgId, readOnly }: { scopeOrgId?: string | nul
 }
 
 /* ------------------------------------------------------------------ */
+/*  Vendor Governance Section                                         */
+/* ------------------------------------------------------------------ */
+
+const GOVERNANCE_DEFAULTS: VendorGovernanceSettings = {
+  warning_ghost_rate: 25,
+  probation_ghost_rate: 40,
+  block_ghost_rate: 60,
+  min_tickets_for_action: 10,
+  high_liability_multiplier: 1.5,
+};
+
+const GOVERNANCE_FIELDS: { key: keyof VendorGovernanceSettings; label: string; tooltip: string; suffix: string; min: number; max: number; step: number }[] = [
+  { key: 'warning_ghost_rate', label: 'Warning Ghost Rate', tooltip: 'Show warning badge when vendor ghost rate exceeds this %', suffix: '%', min: 0, max: 100, step: 1 },
+  { key: 'probation_ghost_rate', label: 'Probation Ghost Rate', tooltip: 'Recommend probation when vendor ghost rate exceeds this %', suffix: '%', min: 0, max: 100, step: 1 },
+  { key: 'block_ghost_rate', label: 'Block Ghost Rate', tooltip: 'Recommend blocking when vendor ghost rate exceeds this %', suffix: '%', min: 0, max: 100, step: 1 },
+  { key: 'min_tickets_for_action', label: 'Min Tickets for Action', tooltip: 'Minimum ticket count before governance rules apply', suffix: '', min: 1, max: 100, step: 1 },
+  { key: 'high_liability_multiplier', label: 'High-Liability Multiplier', tooltip: 'Thresholds are divided by this for LEGAL_MOLD and SAFETY_FIRE categories', suffix: 'x', min: 1, max: 5, step: 0.1 },
+];
+
+function VendorGovernanceSection({ scopeOrgId, readOnly }: { scopeOrgId?: string | null; readOnly?: boolean }) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [formValues, setFormValues] = useState<VendorGovernanceSettings>(GOVERNANCE_DEFAULTS);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['vendor-governance', scopeOrgId],
+    queryFn: () => api.getVendorGovernance(scopeOrgId),
+  });
+
+  const mutation = useMutation({
+    mutationFn: (values: Partial<VendorGovernanceSettings>) => api.updateVendorGovernance(values, scopeOrgId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor-governance'] });
+      setEditing(false);
+    },
+  });
+
+  const startEdit = () => {
+    setFormValues(data ?? GOVERNANCE_DEFAULTS);
+    setEditing(true);
+  };
+
+  const handleSave = () => {
+    mutation.mutate(formValues);
+  };
+
+  const handleReset = () => {
+    setFormValues(GOVERNANCE_DEFAULTS);
+  };
+
+  const handleCancel = () => {
+    setEditing(false);
+    setFormValues(data ?? GOVERNANCE_DEFAULTS);
+  };
+
+  return (
+    <div
+      className="rounded-xl border"
+      style={{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)',
+        animation: 'fadeIn 0.5s ease-out 0.25s both',
+      }}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center gap-3">
+          <Gauge size={18} style={{ color: 'var(--accent)' }} />
+          <div>
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Vendor Governance</h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Configure thresholds for vendor ghost rate alerts and actions</p>
+          </div>
+        </div>
+        {!readOnly && !editing && (
+          <button
+            onClick={startEdit}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+            style={{ color: 'var(--accent)', border: '1px solid var(--border)' }}
+          >
+            <Pencil size={12} />
+            Edit
+          </button>
+        )}
+      </div>
+
+      <div className="px-6 py-5 space-y-4">
+        {isLoading ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-10 rounded-lg" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
+            ))}
+          </div>
+        ) : (
+          <>
+            {GOVERNANCE_FIELDS.map((field) => {
+              const current = editing ? formValues : (data ?? GOVERNANCE_DEFAULTS);
+              const value = current[field.key];
+              return (
+                <div key={field.key}>
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{field.label}</label>
+                    <span title={field.tooltip}>
+                      <Info size={12} style={{ color: 'var(--text-muted)', cursor: 'help' }} />
+                    </span>
+                  </div>
+                  {editing ? (
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="range"
+                        min={field.min}
+                        max={field.max}
+                        step={field.step}
+                        value={value}
+                        onChange={(e) => setFormValues((prev) => ({ ...prev, [field.key]: Number(e.target.value) }))}
+                        className="flex-1"
+                        style={{ accentColor: 'var(--accent)' }}
+                      />
+                      <span className="text-sm font-mono w-14 text-right" style={{ color: 'var(--text-primary)' }}>
+                        {value}{field.suffix}
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-sm font-mono" style={{ color: 'var(--text-primary)' }}>
+                      {value}{field.suffix}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+
+            {editing && (
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  onClick={handleSave}
+                  disabled={mutation.isPending}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer transition-colors"
+                  style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+                >
+                  {mutation.isPending ? 'Saving...' : 'Save Changes'}
+                </button>
+                <button
+                  onClick={handleReset}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer transition-colors"
+                  style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+                >
+                  <RotateCcw size={12} />
+                  Reset to Defaults
+                </button>
+                <button
+                  onClick={handleCancel}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer transition-colors"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Cancel
+                </button>
+                {mutation.isError && (
+                  <span className="text-xs" style={{ color: 'var(--danger)' }}>Failed to save</span>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Webhook Settings Section                                          */
+/* ------------------------------------------------------------------ */
+
+function WebhookSlot({
+  label,
+  description,
+  eventKey,
+  config,
+  onChange,
+  onTest,
+  testing,
+  readOnly,
+}: {
+  label: string;
+  description: string;
+  eventKey: string;
+  config: WebhookConfig;
+  onChange: (c: WebhookConfig) => void;
+  onTest: () => void;
+  testing: boolean;
+  readOnly?: boolean;
+}) {
+  const [showSecret, setShowSecret] = useState(false);
+
+  return (
+    <div className="space-y-3 pb-4 border-b last:border-b-0" style={{ borderColor: 'var(--border)' }}>
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{label}</p>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{description}</p>
+        </div>
+        {!readOnly && (
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={config.enabled}
+              onChange={(e) => onChange({ ...config, enabled: e.target.checked })}
+              className="sr-only peer"
+            />
+            <div
+              className="relative w-9 h-5 rounded-full transition-colors peer-checked:bg-emerald-500"
+              style={{ backgroundColor: config.enabled ? '#10b981' : 'var(--border)' }}
+            >
+              <div
+                className="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform"
+                style={{ transform: config.enabled ? 'translateX(16px)' : 'translateX(0)' }}
+              />
+            </div>
+          </label>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <input
+          type="url"
+          placeholder="https://hooks.slack.com/services/..."
+          value={config.url}
+          onChange={(e) => onChange({ ...config, url: e.target.value })}
+          disabled={readOnly}
+          className="w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
+          style={{ backgroundColor: 'var(--bg-main)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+        />
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <input
+              type={showSecret ? 'text' : 'password'}
+              placeholder="Signing secret (HMAC-SHA256)"
+              value={config.secret}
+              onChange={(e) => onChange({ ...config, secret: e.target.value })}
+              disabled={readOnly}
+              className="w-full rounded-lg border px-3 py-2 pr-9 text-sm disabled:opacity-50"
+              style={{ backgroundColor: 'var(--bg-main)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowSecret(!showSecret)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {showSecret ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </div>
+          {!readOnly && (
+            <button
+              onClick={onTest}
+              disabled={!config.url || testing}
+              className="px-3 py-2 rounded-lg text-xs font-medium border transition-colors disabled:opacity-40"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+            >
+              {testing ? <Loader2 size={12} className="animate-spin" /> : 'Test'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WebhookSection({ scopeOrgId, readOnly }: { scopeOrgId?: string | null; readOnly?: boolean }) {
+  const queryClient = useQueryClient();
+  const [localConfig, setLocalConfig] = useState<WebhookSettings | null>(null);
+  const [testingEvent, setTestingEvent] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<{ event: string; success: boolean; message: string } | null>(null);
+
+  const { data: webhooks, isLoading } = useQuery({
+    queryKey: ['webhooks', scopeOrgId],
+    queryFn: () => api.getWebhooks(scopeOrgId),
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: (data: Partial<WebhookSettings>) => api.updateWebhooks(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['webhooks'] });
+      setLocalConfig(null);
+    },
+  });
+
+  const current = localConfig ?? webhooks;
+  const isDirty = localConfig !== null;
+
+  const updateSlot = (event: keyof WebhookSettings, config: WebhookConfig) => {
+    setLocalConfig((prev) => ({
+      vendor_status_changed: prev?.vendor_status_changed ?? webhooks?.vendor_status_changed ?? { url: '', secret: '', enabled: false },
+      sentinel_alerts: prev?.sentinel_alerts ?? webhooks?.sentinel_alerts ?? { url: '', secret: '', enabled: false },
+      [event]: config,
+    }));
+  };
+
+  const handleTest = async (event: string) => {
+    setTestingEvent(event);
+    setTestResult(null);
+    try {
+      const res = await api.testWebhook(event);
+      setTestResult({ event, ...res });
+    } catch (err) {
+      setTestResult({ event, success: false, message: err instanceof Error ? err.message : 'Failed' });
+    } finally {
+      setTestingEvent(null);
+    }
+  };
+
+  if (isLoading || !current) return null;
+
+  return (
+    <div
+      className="rounded-xl border"
+      style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)', animation: 'fadeIn 0.5s ease-out 0.25s both' }}
+    >
+      <div className="flex items-center gap-3 px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <Webhook size={18} style={{ color: 'var(--accent)' }} />
+        <div>
+          <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Webhooks</h2>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Push vendor events to Slack, Teams, or custom endpoints</p>
+        </div>
+      </div>
+
+      <div className="px-6 py-5 space-y-5">
+        <WebhookSlot
+          label="Vendor Status Changed"
+          description="Fires when a vendor is put on probation, blocked, or restored"
+          eventKey="vendor_status_changed"
+          config={current.vendor_status_changed ?? { url: '', secret: '', enabled: false }}
+          onChange={(c) => updateSlot('vendor_status_changed', c)}
+          onTest={() => handleTest('vendor_status_changed')}
+          testing={testingEvent === 'vendor_status_changed'}
+          readOnly={readOnly}
+        />
+        <WebhookSlot
+          label="Sentinel Alerts"
+          description="Fires when the background sentinel detects vendors breaching thresholds"
+          eventKey="sentinel_alerts"
+          config={current.sentinel_alerts ?? { url: '', secret: '', enabled: false }}
+          onChange={(c) => updateSlot('sentinel_alerts', c)}
+          onTest={() => handleTest('sentinel_alerts')}
+          testing={testingEvent === 'sentinel_alerts'}
+          readOnly={readOnly}
+        />
+
+        {testResult && (
+          <div
+            className="rounded-lg px-3 py-2 text-xs"
+            style={{
+              backgroundColor: testResult.success ? 'rgba(0, 200, 83, 0.1)' : 'rgba(255, 59, 48, 0.1)',
+              color: testResult.success ? 'var(--success)' : 'var(--danger)',
+            }}
+          >
+            {testResult.message}
+          </div>
+        )}
+
+        {!readOnly && isDirty && (
+          <div className="flex gap-2">
+            <button
+              onClick={() => saveMutation.mutate(localConfig!)}
+              disabled={saveMutation.isPending}
+              className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+            >
+              {saveMutation.isPending ? 'Saving...' : 'Save'}
+            </button>
+            <button
+              onClick={() => setLocalConfig(null)}
+              className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer border"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+            >
+              Reset
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /*  Audit Logs Placeholder                                            */
 /* ------------------------------------------------------------------ */
 
@@ -920,6 +1303,8 @@ export function SettingsPage() {
       <SsoSection org={org} onReconfigure={() => setShowReconfigure(true)} readOnly={isViewingOtherOrg} />
       <RoleMappingsSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <ScimTokensSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
+      <VendorGovernanceSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
+      <WebhookSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <AuditLogsSection />
     </div>
   );

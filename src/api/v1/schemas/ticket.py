@@ -66,3 +66,17 @@ class TicketQueryParams(BaseModel):
     unit_id: str | None = None
     page: int = 1
     page_size: int = 50
+
+
+# --- Vendor Assignment ---
+
+
+class TicketVendorUpdateRequest(BaseModel):
+    vendor_id: UUID | None = None
+
+
+class TicketVendorUpdateResponse(BaseModel):
+    ticket_id: UUID
+    vendor_id: UUID | None
+    vendor_name: str | None
+    warning: str | None = None

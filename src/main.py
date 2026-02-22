@@ -1,5 +1,6 @@
 """FastAPI application entry point."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -28,9 +29,23 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"Warning: Could not load spaCy model: {e}")
 
+    # Start background sentinel if configured
+    sentinel_task = None
+    if settings.sentinel_check_interval_hours > 0:
+        from src.services.sentinel_scheduler import sentinel_loop
+
+        sentinel_task = asyncio.create_task(sentinel_loop())
+        print(f"Sentinel loop started (every {settings.sentinel_check_interval_hours}h)")
+
     yield
 
     # Shutdown
+    if sentinel_task:
+        sentinel_task.cancel()
+        try:
+            await sentinel_task
+        except asyncio.CancelledError:
+            pass
     print("Shutting down Baukweli API")
 
 

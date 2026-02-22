@@ -1,10 +1,10 @@
 """Dashboard-related Pydantic schemas."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # --- Summary ---
@@ -114,6 +114,8 @@ class VendorAccountability(BaseModel):
     ghost_rate_trend: str | None = None  # "improving", "worsening", "stable", or null
     reliability_index: float | None = None  # 0-100
     vendor_health_badge: str | None = None  # "CRITICAL", "WARNING", "HEALTHY"
+    vendor_status: str = "active"
+    blocked_categories: list[str] | None = None
     categories: list[VendorCategoryBreakdown]
     category_benchmarks: list[VendorCategoryBenchmark] | None = None
 
@@ -164,6 +166,11 @@ class VendorDeepDiveResponse(BaseModel):
     avg_recurrence_gap_days: float | None
     reliability_index: float | None = None
     vendor_health_badge: str | None = None
+    vendor_status: str = "active"
+    blocked_categories: list[str] | None = None
+    status_reason: str | None = None
+    status_changed_at: datetime | None = None
+    status_changed_by_email: str | None = None
     categories: list[VendorCategoryBreakdown]
     category_benchmarks: list[VendorCategoryBenchmark] | None = None
     category_strengths: list[VendorCategoryBreakdown]
@@ -188,12 +195,51 @@ class VendorResponse(BaseModel):
     contact_email: str | None
     phone: str | None
     specializations: list[str] | None
+    vendor_status: str = "active"
+    blocked_categories: list[str] | None = None
     created_at: datetime
     updated_at: datetime
 
 
 class VendorListResponse(BaseModel):
     vendors: list[VendorResponse]
+
+
+# --- Vendor Status / Governance ---
+
+class VendorStatusUpdateRequest(BaseModel):
+    status: str  # "active", "probation", "blocked"
+    reason: str | None = None
+    blocked_categories: list[str] | None = None  # Required when status="blocked"
+
+
+class VendorStatusResponse(BaseModel):
+    vendor_id: UUID
+    vendor_name: str
+    vendor_status: str
+    blocked_categories: list[str] | None
+    status_reason: str | None
+    status_changed_at: datetime | None
+    status_changed_by_email: str | None
+
+
+# --- Sentinel ---
+
+class SentinelAlert(BaseModel):
+    vendor_id: UUID
+    vendor_name: str
+    current_status: str
+    recommended_action: str  # "warning", "probation", "block"
+    ghost_rate_pct: float
+    threshold_breached: float
+    categories_at_risk: list[str]
+    total_tickets: int
+    is_high_liability: bool
+
+
+class SentinelResponse(BaseModel):
+    alerts: list[SentinelAlert]
+    thresholds: dict  # current governance thresholds for context
 
 
 # --- Ticket Evidence Detail ---
@@ -238,6 +284,8 @@ class VendorInfo(BaseModel):
     contact_email: str | None
     phone: str | None
     specializations: list[str] | None
+    vendor_status: str = "active"
+    blocked_categories: list[str] | None = None
 
 
 class EvidenceReadiness(BaseModel):
@@ -286,3 +334,30 @@ class TicketEvidenceResponse(BaseModel):
     sla_response_deadline: datetime | None = None
     sla_resolution_deadline: datetime | None = None
     sla_status: str | None = None  # "on_track", "at_risk", "breached"
+
+
+# --- Vendor Appeals ---
+
+
+class VendorAppealCreateRequest(BaseModel):
+    reason: str
+
+
+class VendorAppealReviewRequest(BaseModel):
+    decision: Literal["approved", "rejected"]
+    notes: str | None = None
+
+
+class VendorAppealResponse(BaseModel):
+    id: UUID
+    vendor_id: UUID
+    appeal_reason: str
+    status: str
+    reviewer_email: str | None = None
+    reviewer_notes: str | None = None
+    reviewed_at: datetime | None = None
+    created_at: datetime
+
+
+class VendorAppealListResponse(BaseModel):
+    appeals: list[VendorAppealResponse]

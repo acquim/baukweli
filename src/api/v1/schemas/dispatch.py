@@ -77,6 +77,7 @@ class DispatchTaskResponse(BaseModel):
     priority: str
     status: str
     ticket_ids: list[str] | None = None
+    vendor_warnings: list[str] | None = None
     acknowledged_at: datetime | None = None
     completed_at: datetime | None = None
     created_at: datetime

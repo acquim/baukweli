@@ -44,6 +44,18 @@ export function getVendorRiskLevel(ghostRate: number): { label: string; color: s
   return { label: 'Low', color: '#00C853', bgColor: 'rgba(0,200,83,0.15)' };
 }
 
+export function getVendorStatusStyle(status: string): { label: string; color: string; bgColor: string } {
+  switch (status) {
+    case 'probation':
+      return { label: 'Probation', color: '#FFAB00', bgColor: 'rgba(255,171,0,0.15)' };
+    case 'blocked':
+      return { label: 'Blocked', color: '#FF3B30', bgColor: 'rgba(255,59,48,0.15)' };
+    case 'active':
+    default:
+      return { label: 'Active', color: '#00C853', bgColor: 'rgba(0,200,83,0.15)' };
+  }
+}
+
 export function getHealthBadgeStyle(badge: string | null): { label: string; color: string; bgColor: string } {
   switch (badge) {
     case 'CRITICAL':

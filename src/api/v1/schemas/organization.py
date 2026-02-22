@@ -27,3 +27,48 @@ class OrganizationUpdateRequest(BaseModel):
 
     name: str | None = None
     domain: str | None = None
+
+
+# --- Vendor Governance Settings ---
+
+class VendorGovernanceSettings(BaseModel):
+    """Vendor governance thresholds stored in org settings."""
+
+    warning_ghost_rate: float = 25.0
+    probation_ghost_rate: float = 40.0
+    block_ghost_rate: float = 60.0
+    min_tickets_for_action: int = 10
+    high_liability_multiplier: float = 1.5
+
+
+class VendorGovernanceUpdateRequest(BaseModel):
+    """Partial update for vendor governance thresholds."""
+
+    warning_ghost_rate: float | None = None
+    probation_ghost_rate: float | None = None
+    block_ghost_rate: float | None = None
+    min_tickets_for_action: int | None = None
+    high_liability_multiplier: float | None = None
+
+
+# --- Webhook Settings ---
+
+
+class WebhookConfig(BaseModel):
+    url: str = ""
+    secret: str = ""
+    enabled: bool = False
+
+
+class WebhookSettings(BaseModel):
+    vendor_status_changed: WebhookConfig = WebhookConfig()
+    sentinel_alerts: WebhookConfig = WebhookConfig()
+
+
+class WebhookSettingsUpdate(BaseModel):
+    vendor_status_changed: WebhookConfig | None = None
+    sentinel_alerts: WebhookConfig | None = None
+
+
+class WebhookTestRequest(BaseModel):
+    event: str  # "vendor_status_changed" or "sentinel_alerts"

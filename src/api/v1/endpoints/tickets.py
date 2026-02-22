@@ -11,13 +11,17 @@ from src.api.v1.schemas.ticket import (
     TicketListResponse,
     TicketResponse,
     TicketStatusEnum,
+    TicketVendorUpdateRequest,
+    TicketVendorUpdateResponse,
 )
-from src.core.auth import CaretakerUser, ScopedOrg, require_tenant_user
+from src.core.auth import CaretakerUser, PMUser, ScopedOrg, require_tenant_user
 from src.core.dependencies import DbSession
+from src.models.audit_log import AuditLog
 from src.models.building import Building
 from src.models.inspection import Inspection
 from src.models.ticket import Ticket, TicketStatus
 from src.models.user import User
+from src.models.vendor import Vendor
 from src.services.ghost_detector.resolver import resolve_ghost_cluster_if_complete
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
@@ -208,3 +212,71 @@ async def update_ticket_status(
     await session.refresh(ticket)
 
     return TicketResponse.model_validate(ticket)
+
+
+@router.patch("/{ticket_id}/vendor", response_model=TicketVendorUpdateResponse)
+async def update_ticket_vendor(
+    session: DbSession,
+    current_user: PMUser,
+    ticket_id: UUID,
+    request: TicketVendorUpdateRequest,
+) -> TicketVendorUpdateResponse:
+    """Assign or unassign a vendor from a ticket."""
+    require_tenant_user(current_user)
+    org_id = current_user.org_id
+
+    query = select(Ticket).where(Ticket.id == ticket_id, Ticket.org_id == org_id)
+    result = await session.execute(query)
+    ticket = result.scalar_one_or_none()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    warning: str | None = None
+    vendor_name: str | None = None
+
+    if request.vendor_id is not None:
+        # Validate vendor exists in same org
+        vendor_result = await session.execute(
+            select(Vendor).where(Vendor.id == request.vendor_id, Vendor.org_id == org_id)
+        )
+        vendor = vendor_result.scalar_one_or_none()
+        if not vendor:
+            raise HTTPException(status_code=404, detail="Vendor not found")
+
+        vendor_name = vendor.name
+
+        # Check if vendor is blocked for this ticket's category
+        if vendor.vendor_status == "blocked":
+            blocked_cats = vendor.blocked_categories or []
+            if not blocked_cats or ticket.category in blocked_cats:
+                warning = f"Vendor '{vendor.name}' is blocked for category {ticket.category}"
+
+        ticket.vendor_id = vendor.id
+
+        # Audit log
+        session.add(AuditLog(
+            ticket_id=ticket.id,
+            user_id=current_user.id,
+            action="vendor_assigned",
+            details={"vendor_id": str(vendor.id), "vendor_name": vendor.name},
+        ))
+    else:
+        # Unassign vendor
+        old_vendor_id = ticket.vendor_id
+        ticket.vendor_id = None
+
+        session.add(AuditLog(
+            ticket_id=ticket.id,
+            user_id=current_user.id,
+            action="vendor_unassigned",
+            details={"previous_vendor_id": str(old_vendor_id) if old_vendor_id else None},
+        ))
+
+    await session.flush()
+
+    return TicketVendorUpdateResponse(
+        ticket_id=ticket.id,
+        vendor_id=ticket.vendor_id,
+        vendor_name=vendor_name,
+        warning=warning,
+    )

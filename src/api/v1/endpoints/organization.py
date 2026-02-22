@@ -6,7 +6,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.v1.schemas.organization import OrganizationResponse, OrganizationUpdateRequest
+from src.api.v1.schemas.organization import (
+    OrganizationResponse,
+    OrganizationUpdateRequest,
+    VendorGovernanceSettings,
+    VendorGovernanceUpdateRequest,
+    WebhookConfig,
+    WebhookSettings,
+    WebhookSettingsUpdate,
+    WebhookTestRequest,
+)
 from src.api.v1.schemas.sso import (
     ConnectionConfigRequest,
     ConnectionConfigResponse,
@@ -94,6 +103,146 @@ async def update_organization(
         created_at=org.created_at,
         updated_at=org.updated_at,
     )
+
+
+# ---------------------------------------------------------------------------
+# Vendor Governance Settings
+# ---------------------------------------------------------------------------
+
+VENDOR_GOVERNANCE_DEFAULTS = VendorGovernanceSettings().model_dump()
+
+
+@router.get("/vendor-governance", response_model=VendorGovernanceSettings)
+async def get_vendor_governance(
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+    scope_org_id: uuid.UUID | None = Query(None),
+) -> VendorGovernanceSettings:
+    """Return merged vendor governance settings (defaults + custom overrides)."""
+    org = current_user.organization
+
+    if scope_org_id and is_platform_user(current_user):
+        result = await session.execute(
+            select(Organization).where(Organization.id == scope_org_id)
+        )
+        scoped_org = result.scalar_one_or_none()
+        if scoped_org is None:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        org = scoped_org
+
+    settings = (org.settings or {}).get("vendor_governance", {})
+    merged = {**VENDOR_GOVERNANCE_DEFAULTS, **settings}
+    return VendorGovernanceSettings(**merged)
+
+
+@router.patch("/vendor-governance", response_model=VendorGovernanceSettings)
+async def update_vendor_governance(
+    body: VendorGovernanceUpdateRequest,
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+) -> VendorGovernanceSettings:
+    """Update vendor governance thresholds in org settings."""
+    require_tenant_user(current_user)
+    org = current_user.organization
+
+    if org.settings is None:
+        org.settings = {}
+    existing = org.settings.get("vendor_governance", {})
+
+    updates = body.model_dump(exclude_none=True)
+    existing.update(updates)
+
+    # Write back — need to reassign the dict to trigger SQLAlchemy change detection
+    org.settings = {**org.settings, "vendor_governance": existing}
+
+    merged = {**VENDOR_GOVERNANCE_DEFAULTS, **existing}
+    return VendorGovernanceSettings(**merged)
+
+
+# ---------------------------------------------------------------------------
+# Webhook Settings
+# ---------------------------------------------------------------------------
+
+
+@router.get("/webhooks", response_model=WebhookSettings)
+async def get_webhooks(
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+    scope_org_id: uuid.UUID | None = Query(None),
+) -> WebhookSettings:
+    """Return webhook configuration from org settings."""
+    org = current_user.organization
+
+    if scope_org_id and is_platform_user(current_user):
+        result = await session.execute(
+            select(Organization).where(Organization.id == scope_org_id)
+        )
+        scoped_org = result.scalar_one_or_none()
+        if scoped_org is None:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        org = scoped_org
+
+    raw = (org.settings or {}).get("webhooks", {})
+    return WebhookSettings(
+        vendor_status_changed=WebhookConfig(**(raw.get("vendor_status_changed", {}))),
+        sentinel_alerts=WebhookConfig(**(raw.get("sentinel_alerts", {}))),
+    )
+
+
+@router.patch("/webhooks", response_model=WebhookSettings)
+async def update_webhooks(
+    body: WebhookSettingsUpdate,
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+) -> WebhookSettings:
+    """Update webhook settings in org settings."""
+    require_tenant_user(current_user)
+    org = current_user.organization
+
+    if org.settings is None:
+        org.settings = {}
+    existing = org.settings.get("webhooks", {})
+
+    updates = body.model_dump(exclude_none=True)
+    for event_name, config in updates.items():
+        existing[event_name] = config
+
+    org.settings = {**org.settings, "webhooks": existing}
+
+    return WebhookSettings(
+        vendor_status_changed=WebhookConfig(**(existing.get("vendor_status_changed", {}))),
+        sentinel_alerts=WebhookConfig(**(existing.get("sentinel_alerts", {}))),
+    )
+
+
+@router.post("/webhooks/test")
+async def test_webhook(
+    body: WebhookTestRequest,
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Send a test ping to the configured webhook URL."""
+    require_tenant_user(current_user)
+    org = current_user.organization
+
+    raw = (org.settings or {}).get("webhooks", {})
+    config = raw.get(body.event, {})
+
+    if not config.get("url"):
+        raise HTTPException(status_code=400, detail=f"No URL configured for event '{body.event}'")
+
+    from src.services.webhook_sender import send_webhook
+    success = await send_webhook(
+        url=config["url"],
+        secret=config.get("secret", ""),
+        event="test_ping",
+        payload={
+            "message": f"Test ping from Baukweli for event '{body.event}'",
+            "org_name": org.name,
+        },
+    )
+
+    return {"success": success, "message": "Ping sent" if success else "Ping failed — check URL and network"}
 
 
 # ---------------------------------------------------------------------------

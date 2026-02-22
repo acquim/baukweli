@@ -36,6 +36,17 @@ import type {
   OrgListResponse,
   OrgCreateRequest,
   OrgListItem,
+  VendorGovernanceSettings,
+  VendorGovernanceUpdateRequest,
+  VendorStatusUpdateRequest,
+  VendorStatusResponse,
+  SentinelResponse,
+  TicketVendorUpdateResponse,
+  Vendor,
+  WebhookSettings,
+  VendorAppealResponse,
+  VendorAppealCreateRequest,
+  VendorAppealReviewRequest,
 } from '@/types/api';
 
 const BASE_URL = '/api/v1';
@@ -328,6 +339,109 @@ export const api = {
       throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
     }
     return res.json() as Promise<SsoResetResponse>;
+  },
+
+  // Vendor governance
+  getVendorGovernance: (scopeOrgId?: string | null) =>
+    fetchJSON<VendorGovernanceSettings>(withScope(`${BASE_URL}/organization/vendor-governance`, scopeOrgId)),
+  updateVendorGovernance: async (data: VendorGovernanceUpdateRequest, scopeOrgId?: string | null): Promise<VendorGovernanceSettings> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(withScope(`${BASE_URL}/organization/vendor-governance`, scopeOrgId), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.json() as Promise<VendorGovernanceSettings>;
+  },
+  updateVendorStatus: async (vendorId: string, data: VendorStatusUpdateRequest, scopeOrgId?: string | null): Promise<VendorStatusResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(withScope(`${DASH}/vendors/${vendorId}/status`, scopeOrgId), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<VendorStatusResponse>;
+  },
+  getVendorSentinel: (scopeOrgId?: string | null) =>
+    fetchJSON<SentinelResponse>(withScope(`${DASH}/vendor-sentinel`, scopeOrgId)),
+
+  // Vendor assignment
+  updateTicketVendor: async (ticketId: string, vendorId: string | null): Promise<TicketVendorUpdateResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/tickets/${ticketId}/vendor`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({ vendor_id: vendorId }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<TicketVendorUpdateResponse>;
+  },
+  getVendors: (scopeOrgId?: string | null) =>
+    fetchJSON<{ vendors: Vendor[] }>(withScope(`${DASH}/vendors`, scopeOrgId)),
+
+  // Webhooks
+  getWebhooks: (scopeOrgId?: string | null) =>
+    fetchJSON<WebhookSettings>(withScope(`${BASE_URL}/organization/webhooks`, scopeOrgId)),
+  updateWebhooks: async (data: Partial<WebhookSettings>): Promise<WebhookSettings> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/webhooks`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.json() as Promise<WebhookSettings>;
+  },
+  testWebhook: async (event: string): Promise<{ success: boolean; message: string }> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/webhooks/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({ event }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<{ success: boolean; message: string }>;
+  },
+
+  // Vendor appeals
+  createVendorAppeal: async (vendorId: string, data: VendorAppealCreateRequest): Promise<VendorAppealResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${DASH}/vendors/${vendorId}/appeals`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<VendorAppealResponse>;
+  },
+  getVendorAppeals: (vendorId: string, scopeOrgId?: string | null) =>
+    fetchJSON<{ appeals: VendorAppealResponse[] }>(withScope(`${DASH}/vendors/${vendorId}/appeals`, scopeOrgId)),
+  reviewVendorAppeal: async (appealId: string, data: VendorAppealReviewRequest): Promise<VendorAppealResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${DASH}/vendors/appeals/${appealId}/review`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<VendorAppealResponse>;
   },
 
   // Platform admin

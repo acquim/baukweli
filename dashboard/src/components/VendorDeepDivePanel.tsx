@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { X, CheckCircle, AlertTriangle, Download, Building2 } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { X, CheckCircle, AlertTriangle, Download, Building2, ShieldAlert, Scale, Loader2, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
-import { getHealthBadgeStyle, getReliabilityColor, getVendorRiskLevel, formatCurrency, formatCategory } from '@/lib/utils';
+import { getHealthBadgeStyle, getReliabilityColor, getVendorRiskLevel, getVendorStatusStyle, formatCurrency, formatCategory, formatTimeAgo } from '@/lib/utils';
 import { VendorGhostHeatmap } from './VendorGhostHeatmap';
+import type { VendorAppealResponse } from '@/types/api';
 
 interface VendorDeepDivePanelProps {
   vendorId: string;
@@ -12,8 +13,29 @@ interface VendorDeepDivePanelProps {
 }
 
 export function VendorDeepDivePanel({ vendorId, onClose }: VendorDeepDivePanelProps) {
-  const { scopeOrgId } = usePlatform();
+  const { scopeOrgId, isPlatformUser, profile } = usePlatform();
+  const queryClient = useQueryClient();
   const [downloading, setDownloading] = useState(false);
+  const [govAction, setGovAction] = useState<'probation' | 'blocked' | 'active' | null>(null);
+  const [govReason, setGovReason] = useState('');
+  const [blockedCats, setBlockedCats] = useState<string[]>([]);
+
+  const isAdmin = profile?.role === 'admin';
+  const canGovern = isAdmin && !isPlatformUser;
+
+  const statusMutation = useMutation({
+    mutationFn: (params: { status: string; reason?: string; blocked_categories?: string[] }) =>
+      api.updateVendorStatus(vendorId, params, scopeOrgId),
+    onSuccess: () => {
+      setGovAction(null);
+      setGovReason('');
+      setBlockedCats([]);
+      queryClient.invalidateQueries({ queryKey: ['vendor-deep-dive', vendorId] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-accountability'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-sentinel'] });
+    },
+  });
+
   const { data, isLoading, isError } = useQuery({
     queryKey: ['vendor-deep-dive', vendorId, scopeOrgId],
     queryFn: () => api.getVendorDeepDive(vendorId, scopeOrgId),
@@ -111,6 +133,195 @@ export function VendorDeepDivePanel({ vendorId, onClose }: VendorDeepDivePanelPr
 
           {data && (
             <>
+              {/* Governance Status */}
+              <div
+                className="rounded-lg p-4"
+                style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)' }}
+              >
+                <div className="flex items-center gap-2 mb-3">
+                  <ShieldAlert size={16} style={{ color: 'var(--text-secondary)' }} />
+                  <h3 className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Governance</h3>
+                </div>
+
+                {/* Current status */}
+                <div className="flex items-center gap-2 mb-2">
+                  {(() => {
+                    const st = getVendorStatusStyle(data.vendor_status);
+                    return (
+                      <span
+                        className="px-2 py-0.5 rounded text-xs font-semibold"
+                        style={{ color: st.color, backgroundColor: st.bgColor }}
+                      >
+                        {st.label}
+                      </span>
+                    );
+                  })()}
+                  {data.blocked_categories && data.blocked_categories.length > 0 && (
+                    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      ({data.blocked_categories.map(formatCategory).join(', ')})
+                    </span>
+                  )}
+                </div>
+                {data.status_reason && (
+                  <p className="text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
+                    Reason: {data.status_reason}
+                  </p>
+                )}
+                {data.status_changed_at && (
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Changed {formatTimeAgo(data.status_changed_at)}
+                    {data.status_changed_by_email && ` by ${data.status_changed_by_email}`}
+                  </p>
+                )}
+
+                {/* Action buttons (admin only, not platform user) */}
+                {canGovern && !govAction && (
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    {data.vendor_status === 'active' && (
+                      <>
+                        <button
+                          onClick={() => setGovAction('probation')}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                          style={{ color: '#FFAB00', border: '1px solid rgba(255,171,0,0.3)' }}
+                        >
+                          Put on Probation
+                        </button>
+                        <button
+                          onClick={() => { setGovAction('blocked'); setBlockedCats(data.categories.map(c => c.category)); }}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                          style={{ color: '#FF3B30', border: '1px solid rgba(255,59,48,0.3)' }}
+                        >
+                          Block Vendor
+                        </button>
+                      </>
+                    )}
+                    {data.vendor_status === 'probation' && (
+                      <>
+                        <button
+                          onClick={() => { setGovAction('blocked'); setBlockedCats(data.categories.map(c => c.category)); }}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                          style={{ color: '#FF3B30', border: '1px solid rgba(255,59,48,0.3)' }}
+                        >
+                          Block Vendor
+                        </button>
+                        <button
+                          onClick={() => setGovAction('active')}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                          style={{ color: '#00C853', border: '1px solid rgba(0,200,83,0.3)' }}
+                        >
+                          Restore to Active
+                        </button>
+                      </>
+                    )}
+                    {data.vendor_status === 'blocked' && (
+                      <button
+                        onClick={() => setGovAction('active')}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                        style={{ color: '#00C853', border: '1px solid rgba(0,200,83,0.3)' }}
+                      >
+                        Restore to Active
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Inline action form */}
+                {canGovern && govAction && (
+                  <div className="mt-3 rounded-lg p-3 space-y-3" style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)' }}>
+                    <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      {govAction === 'probation' && 'Put on Probation'}
+                      {govAction === 'blocked' && 'Block Vendor'}
+                      {govAction === 'active' && 'Restore to Active'}
+                    </p>
+
+                    {/* Category selection for block action */}
+                    {govAction === 'blocked' && data.categories.length > 0 && (
+                      <div>
+                        <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Block for categories:</label>
+                        <div className="flex flex-wrap gap-2 mt-1">
+                          {data.categories.map((c) => {
+                            const checked = blockedCats.includes(c.category);
+                            return (
+                              <label
+                                key={c.category}
+                                className="inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs cursor-pointer"
+                                style={{
+                                  backgroundColor: checked ? 'rgba(255,59,48,0.15)' : 'var(--bg-card)',
+                                  color: checked ? '#FF3B30' : 'var(--text-secondary)',
+                                  border: `1px solid ${checked ? 'rgba(255,59,48,0.3)' : 'var(--border)'}`,
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    setBlockedCats((prev) =>
+                                      checked ? prev.filter((x) => x !== c.category) : [...prev, c.category]
+                                    );
+                                  }}
+                                  className="sr-only"
+                                />
+                                {formatCategory(c.category)}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Reason textarea */}
+                    {govAction !== 'active' && (
+                      <div>
+                        <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Reason</label>
+                        <textarea
+                          value={govReason}
+                          onChange={(e) => setGovReason(e.target.value)}
+                          rows={2}
+                          placeholder="Why is this vendor being changed?"
+                          className="mt-1 block w-full px-3 py-2 rounded-lg text-sm resize-none"
+                          style={{
+                            backgroundColor: 'var(--bg-card)',
+                            border: '1px solid var(--border)',
+                            color: 'var(--text-primary)',
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => {
+                          statusMutation.mutate({
+                            status: govAction,
+                            reason: govReason || undefined,
+                            blocked_categories: govAction === 'blocked' && blockedCats.length > 0 ? blockedCats : undefined,
+                          });
+                        }}
+                        disabled={statusMutation.isPending}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                        style={{
+                          backgroundColor: govAction === 'active' ? '#00C853' : govAction === 'probation' ? '#FFAB00' : '#FF3B30',
+                          color: '#fff',
+                          opacity: statusMutation.isPending ? 0.6 : 1,
+                        }}
+                      >
+                        {statusMutation.isPending ? 'Saving...' : 'Confirm'}
+                      </button>
+                      <button
+                        onClick={() => { setGovAction(null); setGovReason(''); setBlockedCats([]); }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                        style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+                      >
+                        Cancel
+                      </button>
+                      {statusMutation.isError && (
+                        <span className="text-xs" style={{ color: '#FF3B30' }}>Failed to update</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Key Metrics */}
               <div className="grid grid-cols-3 gap-3">
                 <div className="rounded-lg p-4" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)' }}>
@@ -292,10 +503,178 @@ export function VendorDeepDivePanel({ vendorId, onClose }: VendorDeepDivePanelPr
                   </div>
                 )}
               </div>
+
+              {/* Appeals Section */}
+              {(data.vendor_status === 'probation' || data.vendor_status === 'blocked') && (
+                <AppealSection vendorId={vendorId} canGovern={canGovern} isAdmin={isAdmin} scopeOrgId={scopeOrgId} />
+              )}
             </>
           )}
         </div>
       </div>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Appeal Section (nested)                                            */
+/* ------------------------------------------------------------------ */
+
+function AppealSection({ vendorId, canGovern, isAdmin, scopeOrgId }: { vendorId: string; canGovern: boolean; isAdmin: boolean; scopeOrgId?: string | null }) {
+  const queryClient = useQueryClient();
+  const [showForm, setShowForm] = useState(false);
+  const [reason, setReason] = useState('');
+  const [reviewNotes, setReviewNotes] = useState('');
+
+  const { data: appealsData } = useQuery({
+    queryKey: ['vendor-appeals', vendorId, scopeOrgId],
+    queryFn: () => api.getVendorAppeals(vendorId, scopeOrgId),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () => api.createVendorAppeal(vendorId, { reason }),
+    onSuccess: () => {
+      setShowForm(false);
+      setReason('');
+      queryClient.invalidateQueries({ queryKey: ['vendor-appeals', vendorId] });
+    },
+  });
+
+  const reviewMutation = useMutation({
+    mutationFn: ({ appealId, decision }: { appealId: string; decision: 'approved' | 'rejected' }) =>
+      api.reviewVendorAppeal(appealId, { decision, notes: reviewNotes || undefined }),
+    onSuccess: () => {
+      setReviewNotes('');
+      queryClient.invalidateQueries({ queryKey: ['vendor-appeals', vendorId] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-deep-dive', vendorId] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-accountability'] });
+    },
+  });
+
+  const appeals = appealsData?.appeals ?? [];
+  const statusBadge = (s: string) => {
+    const styles: Record<string, { bg: string; color: string }> = {
+      pending: { bg: 'rgba(255, 171, 0, 0.15)', color: '#FFAB00' },
+      approved: { bg: 'rgba(0, 200, 83, 0.15)', color: '#00C853' },
+      rejected: { bg: 'rgba(255, 59, 48, 0.15)', color: '#FF3B30' },
+    };
+    const st = styles[s] ?? styles.pending;
+    return (
+      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase" style={{ backgroundColor: st.bg, color: st.color }}>
+        {s}
+      </span>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-medium flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+          <Scale size={14} />
+          Appeals
+        </h3>
+        {canGovern && !showForm && (
+          <button
+            onClick={() => setShowForm(true)}
+            className="text-xs px-3 py-1 rounded-lg cursor-pointer"
+            style={{ backgroundColor: 'rgba(0, 242, 255, 0.1)', color: 'var(--accent)' }}
+          >
+            File Appeal
+          </button>
+        )}
+      </div>
+
+      {/* File appeal form */}
+      {showForm && (
+        <div className="space-y-2 p-3 rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-main)' }}>
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Describe the grounds for this appeal..."
+            rows={3}
+            className="w-full rounded-lg border px-3 py-2 text-sm resize-none"
+            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+          />
+          <div className="flex gap-2">
+            <button
+              onClick={() => createMutation.mutate()}
+              disabled={!reason.trim() || createMutation.isPending}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
+              style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+            >
+              {createMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : 'Submit'}
+            </button>
+            <button
+              onClick={() => { setShowForm(false); setReason(''); }}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer border"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Appeal list */}
+      {appeals.length === 0 ? (
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No appeals filed yet</p>
+      ) : (
+        <div className="space-y-2">
+          {appeals.map((a: VendorAppealResponse) => (
+            <div key={a.id} className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-main)' }}>
+              <div className="flex items-center justify-between">
+                {statusBadge(a.status)}
+                <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  {new Date(a.created_at).toLocaleDateString()}
+                </span>
+              </div>
+              <p className="text-xs" style={{ color: 'var(--text-primary)' }}>{a.appeal_reason}</p>
+              {a.reviewer_notes && (
+                <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>
+                  Reviewer: {a.reviewer_notes}
+                </p>
+              )}
+              {a.reviewer_email && (
+                <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  Reviewed by {a.reviewer_email}{a.reviewed_at ? ` on ${new Date(a.reviewed_at).toLocaleDateString()}` : ''}
+                </p>
+              )}
+
+              {/* Admin review actions for pending appeals */}
+              {a.status === 'pending' && isAdmin && canGovern && (
+                <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <input
+                    type="text"
+                    placeholder="Review notes (optional)"
+                    value={reviewNotes}
+                    onChange={(e) => setReviewNotes(e.target.value)}
+                    className="w-full rounded-lg border px-2 py-1.5 text-xs"
+                    style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => reviewMutation.mutate({ appealId: a.id, decision: 'approved' })}
+                      disabled={reviewMutation.isPending}
+                      className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium cursor-pointer disabled:opacity-40"
+                      style={{ backgroundColor: 'rgba(0, 200, 83, 0.15)', color: '#00C853' }}
+                    >
+                      <ThumbsUp size={11} /> Approve
+                    </button>
+                    <button
+                      onClick={() => reviewMutation.mutate({ appealId: a.id, decision: 'rejected' })}
+                      disabled={reviewMutation.isPending}
+                      className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium cursor-pointer disabled:opacity-40"
+                      style={{ backgroundColor: 'rgba(255, 59, 48, 0.15)', color: '#FF3B30' }}
+                    >
+                      <ThumbsDown size={11} /> Reject
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

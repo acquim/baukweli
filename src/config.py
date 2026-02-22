@@ -57,6 +57,18 @@ class Settings(BaseSettings):
     audit_vault_dir: str = "vault"
     audit_vault_retention_days: int = 30
 
+    # Email (SMTP)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = "noreply@baukweli.com"
+    smtp_from_name: str = "Baukweli"
+    smtp_enabled: bool = False
+
+    # Sentinel
+    sentinel_check_interval_hours: int = 6  # 0 = disabled
+
     # S3 (optional, for audit vault)
     s3_bucket_name: str = ""
     s3_region: str = ""

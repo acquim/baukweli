@@ -26,7 +26,9 @@ from src.models.building import Building
 from src.models.building_assignment import BuildingAssignment
 from src.models.dispatch_task import DispatchTask, TaskPriority, TaskStatus
 from src.models.inspector import Inspector
+from src.models.ticket import Ticket
 from src.models.user import User, UserRole
+from src.models.vendor import Vendor
 from src.services.push_notification import send_push_notification
 
 # Roles eligible for task assignment
@@ -213,7 +215,7 @@ async def set_building_caretakers(
 # --- Dispatch Task endpoints ---
 
 
-def _task_to_response(task: DispatchTask) -> DispatchTaskResponse:
+def _task_to_response(task: DispatchTask, vendor_warnings: list[str] | None = None) -> DispatchTaskResponse:
     """Convert a DispatchTask ORM object to a response schema."""
     assignee = task.assigned_user
     return DispatchTaskResponse(
@@ -227,6 +229,7 @@ def _task_to_response(task: DispatchTask) -> DispatchTaskResponse:
         priority=task.priority.value,
         status=task.status.value,
         ticket_ids=task.ticket_ids,
+        vendor_warnings=vendor_warnings,
         acknowledged_at=task.acknowledged_at,
         completed_at=task.completed_at,
         created_at=task.created_at,
@@ -276,6 +279,31 @@ async def create_dispatch_task(
             detail=f"Invalid priority: {request.priority}. Must be 'urgent' or 'normal'.",
         )
 
+    # Check for blocked vendor warnings on referenced tickets
+    vendor_warnings: list[str] = []
+    if request.ticket_ids:
+        for tid_str in request.ticket_ids:
+            try:
+                tid = __import__("uuid").UUID(tid_str)
+            except ValueError:
+                continue
+            ticket_result = await session.execute(
+                select(Ticket)
+                .where(Ticket.id == tid, Ticket.org_id == org_id)
+            )
+            ticket = ticket_result.scalar_one_or_none()
+            if ticket and ticket.vendor_id:
+                vendor_result = await session.execute(
+                    select(Vendor).where(Vendor.id == ticket.vendor_id)
+                )
+                vendor = vendor_result.scalar_one_or_none()
+                if vendor and vendor.vendor_status == "blocked":
+                    blocked_cats = vendor.blocked_categories or []
+                    if not blocked_cats or ticket.category in blocked_cats:
+                        vendor_warnings.append(
+                            f"Vendor '{vendor.name}' is blocked for {ticket.category} (ticket {tid_str[:8]})"
+                        )
+
     task = DispatchTask(
         building_id=request.building_id,
         assigned_to=request.assigned_to,
@@ -323,7 +351,7 @@ async def create_dispatch_task(
             },
         )
 
-    return _task_to_response(task)
+    return _task_to_response(task, vendor_warnings=vendor_warnings or None)
 
 
 @router.get("/tasks", response_model=DispatchTaskListResponse)

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpDown, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import type { VendorAccountability } from '@/types/api';
-import { getGhostRateColor, getHealthBadgeStyle, getReliabilityColor, formatCategory, formatCurrency } from '@/lib/utils';
+import { getGhostRateColor, getHealthBadgeStyle, getReliabilityColor, getVendorStatusStyle, formatCategory, formatCurrency } from '@/lib/utils';
 
 function ConfidenceBadge({ total }: { total: number }) {
   if (total >= 30) return null;
@@ -50,13 +50,20 @@ interface VendorTableProps {
   onVendorClick: (vendorId: string) => void;
 }
 
-type SortKey = 'vendor_name' | 'total_tickets' | 'ghost_rate_pct' | 'reliability_index';
+type SortKey = 'vendor_name' | 'total_tickets' | 'ghost_rate_pct' | 'reliability_index' | 'vendor_status';
+
+const STATUS_SORT_ORDER: Record<string, number> = { active: 0, probation: 1, blocked: 2 };
 
 export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
   const [sortKey, setSortKey] = useState<SortKey>('ghost_rate_pct');
   const [sortDesc, setSortDesc] = useState(true);
 
   const sorted = [...vendors].sort((a, b) => {
+    if (sortKey === 'vendor_status') {
+      const av = STATUS_SORT_ORDER[a.vendor_status] ?? 0;
+      const bv = STATUS_SORT_ORDER[b.vendor_status] ?? 0;
+      return sortDesc ? bv - av : av - bv;
+    }
     const av = a[sortKey];
     const bv = b[sortKey];
     if (typeof av === 'string' && typeof bv === 'string') {
@@ -97,6 +104,7 @@ export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
         <thead>
           <tr style={{ backgroundColor: 'var(--bg-card)' }}>
             <SortHeader label="Vendor" col="vendor_name" />
+            <SortHeader label="Status" col="vendor_status" />
             <SortHeader label="Reliability" col="reliability_index" />
             <SortHeader label="Total Tickets" col="total_tickets" />
             <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Ghost</th>
@@ -128,6 +136,34 @@ export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
                       {badge.label}
                     </span>
                   </span>
+                </td>
+                <td className="px-4 py-3">
+                  {(() => {
+                    const status = getVendorStatusStyle(v.vendor_status);
+                    return (
+                      <div>
+                        <span
+                          className="px-2 py-0.5 rounded text-xs font-semibold"
+                          style={{ color: status.color, backgroundColor: status.bgColor }}
+                        >
+                          {status.label}
+                        </span>
+                        {v.vendor_status === 'blocked' && v.blocked_categories && v.blocked_categories.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {v.blocked_categories.map((cat) => (
+                              <span
+                                key={cat}
+                                className="px-1.5 py-0.5 rounded text-[10px]"
+                                style={{ backgroundColor: 'rgba(255,59,48,0.1)', color: '#FF3B30' }}
+                              >
+                                {formatCategory(cat)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </td>
                 <td className="px-4 py-3">
                   <span

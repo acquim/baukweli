@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, Send, Zap, Minus } from 'lucide-react';
+import { X, Send, Zap, Minus, AlertTriangle } from 'lucide-react';
 import { api } from '@/lib/api';
 
 type AlertType = 'high_risk' | 'recurring' | 'no_inspection';
@@ -10,6 +10,9 @@ export interface TicketContext {
   description: string;
   unitId?: string | null;
   isGhost?: boolean;
+  vendorName?: string | null;
+  vendorStatus?: string | null;
+  vendorBlockedCategories?: string[] | null;
 }
 
 interface QuickTaskModalProps {
@@ -231,6 +234,22 @@ export function QuickTaskModal({ buildingId, buildingAddress, alertType, alertMe
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Vendor block warning */}
+            {ticketContext?.vendorStatus === 'blocked' && (
+              <div
+                className="flex items-start gap-2 rounded-lg px-3 py-2.5 text-xs"
+                style={{ backgroundColor: 'rgba(255, 171, 0, 0.12)', color: 'var(--warning)' }}
+              >
+                <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
+                <span>
+                  Vendor <strong>{ticketContext.vendorName}</strong> is blocked
+                  {ticketContext.vendorBlockedCategories?.length
+                    ? ` for ${ticketContext.vendorBlockedCategories.join(', ')}`
+                    : ''}. Consider reassigning before dispatching.
+                </span>
+              </div>
+            )}
+
             {/* Caretaker selector */}
             <div>
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>

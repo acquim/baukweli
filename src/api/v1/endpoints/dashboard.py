@@ -27,10 +27,16 @@ from src.api.v1.schemas.dashboard import (
     MapBuilding,
     RiskTrendPoint,
     RiskTrendResponse,
+    SentinelAlert,
+    SentinelResponse,
     StatusBreakdown,
     TicketEvidenceResponse,
     VendorAccountability,
     VendorAccountabilityResponse,
+    VendorAppealCreateRequest,
+    VendorAppealListResponse,
+    VendorAppealResponse,
+    VendorAppealReviewRequest,
     VendorCategoryBenchmark,
     VendorCategoryBreakdown,
     VendorCreateRequest,
@@ -41,7 +47,10 @@ from src.api.v1.schemas.dashboard import (
     VendorInfo,
     VendorListResponse,
     VendorResponse,
+    VendorStatusResponse,
+    VendorStatusUpdateRequest,
 )
+from src.api.v1.schemas.organization import VendorGovernanceSettings
 from src.core.auth import AdminUser, CurrentUser, PMUser, ScopedOrg, is_platform_user, require_tenant_user
 from src.core.database import get_async_session
 from src.models.audit_log import AuditLog
@@ -51,6 +60,7 @@ from src.models.organization import Organization
 from src.models.ticket import Ticket, TicketStatus
 from src.models.user import User
 from src.models.vendor import Vendor
+from src.models.vendor_appeal import VendorAppeal
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -516,6 +526,8 @@ async def get_vendor_accountability(
                 ghost_rate_trend=ghost_rate_trend,
                 reliability_index=reliability_index,
                 vendor_health_badge=health_badge,
+                vendor_status=vendor.vendor_status or "active",
+                blocked_categories=vendor.blocked_categories,
                 categories=categories,
                 category_benchmarks=category_benchmarks,
             )
@@ -580,6 +592,136 @@ async def create_vendor(
     return VendorResponse.model_validate(vendor)
 
 
+# --- Vendor Status Update ---
+
+_VALID_VENDOR_STATUSES = {"active", "probation", "blocked"}
+_STATUS_SEVERITY = {"active": 0, "warning": 1, "probation": 2, "block": 3, "blocked": 3}
+
+
+@router.patch("/vendors/{vendor_id}/status", response_model=VendorStatusResponse)
+async def update_vendor_status(
+    vendor_id: UUID,
+    request: VendorStatusUpdateRequest,
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Update vendor governance status (Admin only)."""
+    require_tenant_user(current_user)
+
+    if request.status not in _VALID_VENDOR_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid status '{request.status}'. Must be one of: {', '.join(sorted(_VALID_VENDOR_STATUSES))}",
+        )
+
+    result = await session.execute(
+        select(Vendor).where(
+            Vendor.id == vendor_id, Vendor.org_id == current_user.org_id
+        )
+    )
+    vendor = result.scalar_one_or_none()
+    if not vendor:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+
+    vendor.vendor_status = request.status
+    vendor.status_reason = request.reason
+    vendor.status_changed_at = datetime.utcnow()
+    vendor.status_changed_by = current_user.id
+
+    if request.status == "blocked":
+        vendor.blocked_categories = request.blocked_categories
+    elif request.status in ("active", "probation"):
+        vendor.blocked_categories = None
+
+    await session.flush()
+
+    # Fire-and-forget email notification
+    from src.config import get_settings as _get_settings
+    _settings = _get_settings()
+    if _settings.smtp_enabled and vendor.contact_email:
+        from src.services.email_sender import send_vendor_status_email
+        org = current_user.organization
+        await send_vendor_status_email(
+            vendor_name=vendor.name,
+            vendor_email=vendor.contact_email,
+            new_status=request.status,
+            reason=request.reason,
+            org_name=org.name,
+            blocked_categories=request.blocked_categories,
+        )
+
+    # Fire-and-forget webhook notification
+    await _fire_vendor_status_webhook(
+        session, current_user, vendor, request.status, request.reason
+    )
+
+    return VendorStatusResponse(
+        vendor_id=vendor.id,
+        vendor_name=vendor.name,
+        vendor_status=vendor.vendor_status,
+        blocked_categories=vendor.blocked_categories,
+        status_reason=vendor.status_reason,
+        status_changed_at=vendor.status_changed_at,
+        status_changed_by_email=current_user.email,
+    )
+
+
+async def _fire_vendor_status_webhook(session, user, vendor, new_status, reason):
+    """Fire webhook for vendor status change if configured."""
+    try:
+        org = user.organization
+        webhooks = (org.settings or {}).get("webhooks", {})
+        config = webhooks.get("vendor_status_changed", {})
+        if config.get("enabled") and config.get("url"):
+            from src.services.webhook_sender import send_webhook
+            await send_webhook(
+                url=config["url"],
+                secret=config.get("secret", ""),
+                event="vendor_status_changed",
+                payload={
+                    "vendor_id": str(vendor.id),
+                    "vendor_name": vendor.name,
+                    "new_status": new_status,
+                    "reason": reason,
+                    "org_name": org.name,
+                    "changed_by": user.email,
+                },
+            )
+    except Exception:
+        pass  # Fire-and-forget
+
+
+# --- Vendor Sentinel ---
+
+# Governance defaults (same as organization endpoint)
+_GOVERNANCE_DEFAULTS = VendorGovernanceSettings().model_dump()
+
+
+@router.get("/vendor-sentinel", response_model=SentinelResponse)
+async def get_vendor_sentinel(
+    scope: ScopedOrg,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """On-demand governance sentinel check for all vendors."""
+    from src.services.sentinel_scheduler import run_sentinel_check
+
+    effective_org_id = scope.org_id or scope.user.org_id
+    alerts = await run_sentinel_check(session, effective_org_id)
+
+    # Load thresholds for context
+    org = scope.user.organization
+    if effective_org_id != org.id:
+        result = await session.execute(
+            select(Organization).where(Organization.id == effective_org_id)
+        )
+        org = result.scalar_one_or_none() or org
+
+    custom_settings = (org.settings or {}).get("vendor_governance", {})
+    thresholds = {**_GOVERNANCE_DEFAULTS, **custom_settings}
+
+    return SentinelResponse(alerts=alerts, thresholds=thresholds)
+
+
 # --- Vendor Deep-Dive ---
 
 
@@ -614,6 +756,7 @@ async def get_vendor_deep_dive(
         .options(
             selectinload(Vendor.tickets).selectinload(Ticket.inspections),
             selectinload(Vendor.tickets).selectinload(Ticket.building),
+            selectinload(Vendor.status_changed_by_user),
         )
     )
     vendor = result.scalar_one_or_none()
@@ -837,6 +980,14 @@ async def get_vendor_deep_dive(
 
     alternatives.sort(key=lambda a: a.ghost_rate_pct)
 
+    # Governance status — resolve email via query (relationship may not refresh on cached objects)
+    status_by_email: str | None = None
+    if vendor.status_changed_by:
+        user_result = await session.execute(
+            select(User.email).where(User.id == vendor.status_changed_by)
+        )
+        status_by_email = user_result.scalar_one_or_none()
+
     return VendorDeepDiveResponse(
         vendor_id=vendor.id,
         vendor_name=vendor.name,
@@ -847,6 +998,11 @@ async def get_vendor_deep_dive(
         avg_recurrence_gap_days=avg_recurrence_gap_days,
         reliability_index=reliability_index,
         vendor_health_badge=health_badge,
+        vendor_status=vendor.vendor_status or "active",
+        blocked_categories=vendor.blocked_categories,
+        status_reason=vendor.status_reason,
+        status_changed_at=vendor.status_changed_at,
+        status_changed_by_email=status_by_email,
         categories=categories,
         category_benchmarks=category_benchmarks,
         category_strengths=category_strengths,
@@ -1992,4 +2148,151 @@ async def generate_vendor_report(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+# --- Vendor Appeals ---
+
+
+@router.post("/vendors/{vendor_id}/appeals", response_model=VendorAppealResponse, status_code=201)
+async def create_vendor_appeal(
+    vendor_id: UUID,
+    request: VendorAppealCreateRequest,
+    current_user: PMUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Create an appeal on behalf of a vendor (PM or Admin)."""
+    require_tenant_user(current_user)
+    org_id = current_user.org_id
+
+    result = await session.execute(
+        select(Vendor).where(Vendor.id == vendor_id, Vendor.org_id == org_id)
+    )
+    vendor = result.scalar_one_or_none()
+    if not vendor:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+
+    if vendor.vendor_status not in ("probation", "blocked"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Appeals can only be filed for vendors on probation or blocked (current: {vendor.vendor_status})",
+        )
+
+    appeal = VendorAppeal(
+        vendor_id=vendor.id,
+        org_id=org_id,
+        appeal_reason=request.reason,
+        status="pending",
+    )
+    session.add(appeal)
+    await session.flush()
+
+    return VendorAppealResponse(
+        id=appeal.id,
+        vendor_id=appeal.vendor_id,
+        appeal_reason=appeal.appeal_reason,
+        status=appeal.status,
+        reviewer_email=None,
+        reviewer_notes=None,
+        reviewed_at=None,
+        created_at=appeal.created_at,
+    )
+
+
+@router.get("/vendors/{vendor_id}/appeals", response_model=VendorAppealListResponse)
+async def list_vendor_appeals(
+    vendor_id: UUID,
+    scope: ScopedOrg,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """List appeals for a vendor."""
+    result = await session.execute(
+        select(VendorAppeal)
+        .where(VendorAppeal.vendor_id == vendor_id, *scope.filter_for(VendorAppeal))
+        .order_by(VendorAppeal.created_at.desc())
+    )
+    appeals = result.scalars().all()
+
+    items = []
+    for a in appeals:
+        reviewer_email = None
+        if a.reviewer_id:
+            user_result = await session.execute(
+                select(User).where(User.id == a.reviewer_id)
+            )
+            reviewer = user_result.scalar_one_or_none()
+            if reviewer:
+                reviewer_email = reviewer.email
+
+        items.append(VendorAppealResponse(
+            id=a.id,
+            vendor_id=a.vendor_id,
+            appeal_reason=a.appeal_reason,
+            status=a.status,
+            reviewer_email=reviewer_email,
+            reviewer_notes=a.reviewer_notes,
+            reviewed_at=a.reviewed_at,
+            created_at=a.created_at,
+        ))
+
+    return VendorAppealListResponse(appeals=items)
+
+
+@router.patch("/vendors/appeals/{appeal_id}/review", response_model=VendorAppealResponse)
+async def review_vendor_appeal(
+    appeal_id: UUID,
+    request: VendorAppealReviewRequest,
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Review a pending vendor appeal (Admin only)."""
+    require_tenant_user(current_user)
+    org_id = current_user.org_id
+
+    result = await session.execute(
+        select(VendorAppeal).where(
+            VendorAppeal.id == appeal_id, VendorAppeal.org_id == org_id
+        )
+    )
+    appeal = result.scalar_one_or_none()
+    if not appeal:
+        raise HTTPException(status_code=404, detail="Appeal not found")
+
+    if appeal.status != "pending":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Appeal has already been {appeal.status}",
+        )
+
+    appeal.status = request.decision
+    appeal.reviewer_id = current_user.id
+    appeal.reviewer_notes = request.notes
+    appeal.reviewed_at = datetime.utcnow()
+
+    # If approved, restore vendor to active
+    if request.decision == "approved":
+        vendor_result = await session.execute(
+            select(Vendor).where(Vendor.id == appeal.vendor_id)
+        )
+        vendor = vendor_result.scalar_one_or_none()
+        if vendor:
+            vendor.vendor_status = "active"
+            vendor.blocked_categories = None
+            vendor.status_reason = f"Appeal approved: {request.notes or 'No notes'}"
+            vendor.status_changed_at = datetime.utcnow()
+            vendor.status_changed_by = current_user.id
+
+            # Appeal record itself serves as audit trail (AuditLog requires ticket_id)
+
+    await session.flush()
+
+    return VendorAppealResponse(
+        id=appeal.id,
+        vendor_id=appeal.vendor_id,
+        appeal_reason=appeal.appeal_reason,
+        status=appeal.status,
+        reviewer_email=current_user.email,
+        reviewer_notes=appeal.reviewer_notes,
+        reviewed_at=appeal.reviewed_at,
+        created_at=appeal.created_at,
     )
