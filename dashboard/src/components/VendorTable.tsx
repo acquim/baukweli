@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpDown, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import type { VendorAccountability } from '@/types/api';
-import { getGhostRateColor, getVendorRiskLevel, formatCategory, formatCurrency } from '@/lib/utils';
+import { getGhostRateColor, getHealthBadgeStyle, getReliabilityColor, formatCategory, formatCurrency } from '@/lib/utils';
 
 function ConfidenceBadge({ total }: { total: number }) {
   if (total >= 30) return null;
@@ -50,7 +50,7 @@ interface VendorTableProps {
   onVendorClick: (vendorId: string) => void;
 }
 
-type SortKey = 'vendor_name' | 'total_tickets' | 'ghost_rate_pct';
+type SortKey = 'vendor_name' | 'total_tickets' | 'ghost_rate_pct' | 'reliability_index';
 
 export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
   const [sortKey, setSortKey] = useState<SortKey>('ghost_rate_pct');
@@ -62,7 +62,9 @@ export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
     if (typeof av === 'string' && typeof bv === 'string') {
       return sortDesc ? bv.localeCompare(av) : av.localeCompare(bv);
     }
-    return sortDesc ? (bv as number) - (av as number) : (av as number) - (bv as number);
+    const numA = (av as number) ?? -1;
+    const numB = (bv as number) ?? -1;
+    return sortDesc ? numB - numA : numA - numB;
   });
 
   function toggleSort(key: SortKey) {
@@ -95,6 +97,7 @@ export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
         <thead>
           <tr style={{ backgroundColor: 'var(--bg-card)' }}>
             <SortHeader label="Vendor" col="vendor_name" />
+            <SortHeader label="Reliability" col="reliability_index" />
             <SortHeader label="Total Tickets" col="total_tickets" />
             <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Ghost</th>
             <SortHeader label="Ghost Rate" col="ghost_rate_pct" />
@@ -104,7 +107,7 @@ export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
         </thead>
         <tbody>
           {sorted.map((v) => {
-            const risk = getVendorRiskLevel(v.ghost_rate_pct);
+            const badge = getHealthBadgeStyle(v.vendor_health_badge);
             return (
               <tr
                 key={v.vendor_id}
@@ -119,11 +122,20 @@ export function VendorTable({ vendors, onVendorClick }: VendorTableProps) {
                     {v.vendor_name}
                     <span
                       className="px-1.5 py-0.5 rounded text-xs font-semibold"
-                      style={{ color: risk.color, backgroundColor: risk.bgColor }}
+                      style={{ color: badge.color, backgroundColor: badge.bgColor }}
                       data-testid="risk-badge"
                     >
-                      {risk.label}
+                      {badge.label}
                     </span>
+                  </span>
+                </td>
+                <td className="px-4 py-3">
+                  <span
+                    className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold"
+                    style={{ color: getReliabilityColor(v.reliability_index), backgroundColor: 'rgba(255,255,255,0.06)' }}
+                    title={`Reliability Index: ${v.reliability_index ?? '--'}/100`}
+                  >
+                    {v.reliability_index != null ? v.reliability_index : '--'}
                   </span>
                 </td>
                 <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>

@@ -1,6 +1,7 @@
 """Dashboard API endpoints for management overview."""
 
 import io
+import math
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -30,9 +31,12 @@ from src.api.v1.schemas.dashboard import (
     TicketEvidenceResponse,
     VendorAccountability,
     VendorAccountabilityResponse,
+    VendorCategoryBenchmark,
     VendorCategoryBreakdown,
     VendorCreateRequest,
     VendorDeepDiveResponse,
+    VendorGhostBuilding,
+    VendorGhostUnit,
     AlternativeVendor,
     VendorInfo,
     VendorListResponse,
@@ -49,6 +53,88 @@ from src.models.user import User
 from src.models.vendor import Vendor
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
+
+
+# --- Vendor Reliability Helpers ---
+
+# High-liability categories get extra weight in reliability scoring
+_HIGH_LIABILITY_CATEGORIES = {"LEGAL_MOLD", "SAFETY_FIRE"}
+
+
+def _naive(dt: datetime) -> datetime:
+    """Strip timezone info for comparison with utcnow()."""
+    return dt.replace(tzinfo=None) if dt.tzinfo else dt
+
+
+def _compute_reliability_index(
+    ghost_rate_pct: float,
+    total_tickets: int,
+    trend: str | None,
+    cat_ghost_rates: dict[str, float],
+) -> float:
+    """Compute a weighted reliability index (0-100).
+
+    Formula:
+    - Base: 100 - ghost_rate_pct
+    - Confidence weight: log2(total_tickets + 1) / log2(100), capped at 1.0
+    - Trend bonus/penalty: improving +5, worsening -10
+    - High-liability penalty: if vendor has >20% ghost rate in LEGAL_MOLD or SAFETY_FIRE, apply -10
+    """
+    base = 100.0 - ghost_rate_pct
+
+    # Confidence: vendors with more tickets get score closer to their true rate
+    # With few tickets, pull toward 50 (uncertain)
+    confidence = min(math.log2(total_tickets + 1) / math.log2(100), 1.0)
+    score = 50 + (base - 50) * confidence
+
+    # Trend adjustment
+    if trend == "improving":
+        score += 5
+    elif trend == "worsening":
+        score -= 10
+
+    # High-liability category penalty
+    for cat in _HIGH_LIABILITY_CATEGORIES:
+        if cat in cat_ghost_rates and cat_ghost_rates[cat] > 20:
+            score -= 10
+            break  # Only penalize once
+
+    return round(max(0, min(100, score)), 1)
+
+
+def _compute_health_badge(reliability_index: float) -> str:
+    """Map reliability index to health badge."""
+    if reliability_index < 40:
+        return "CRITICAL"
+    if reliability_index < 70:
+        return "WARNING"
+    return "HEALTHY"
+
+
+def _compute_category_benchmarks(
+    vendor_cat_total: dict[str, int],
+    vendor_cat_ghost: dict[str, int],
+    global_cat_stats: dict[str, dict[str, int]],
+) -> list[VendorCategoryBenchmark]:
+    """Compute per-category benchmark comparing vendor to global average."""
+    benchmarks = []
+    for cat, count in sorted(vendor_cat_total.items(), key=lambda x: -x[1]):
+        vendor_ghosts = vendor_cat_ghost.get(cat, 0)
+        vendor_rate = round(vendor_ghosts / count * 100, 1) if count > 0 else 0.0
+
+        global_stats = global_cat_stats.get(cat, {"total": 0, "ghost": 0})
+        global_total = global_stats["total"]
+        global_ghost = global_stats["ghost"]
+        global_rate = round(global_ghost / global_total * 100, 1) if global_total > 0 else 0.0
+
+        benchmarks.append(VendorCategoryBenchmark(
+            category=cat,
+            vendor_ghost_rate_pct=vendor_rate,
+            category_avg_ghost_rate_pct=global_rate,
+            vendor_ticket_count=count,
+            vendor_ghost_count=vendor_ghosts,
+        ))
+    return benchmarks
 
 
 @router.get("/summary", response_model=DashboardSummaryResponse)
@@ -338,6 +424,20 @@ async def get_vendor_accountability(
     )
     vendors = result.scalars().all()
 
+    # First pass: compute global category stats across all vendors
+    global_cat_stats: dict[str, dict[str, int]] = {}
+    for vendor in vendors:
+        for t in vendor.tickets:
+            if t.category not in global_cat_stats:
+                global_cat_stats[t.category] = {"total": 0, "ghost": 0}
+            global_cat_stats[t.category]["total"] += 1
+            if t.is_ghost:
+                global_cat_stats[t.category]["ghost"] += 1
+
+    now = datetime.utcnow()
+    cutoff_recent = now - timedelta(days=90)
+    cutoff_older = now - timedelta(days=180)
+
     vendor_stats = []
     for vendor in vendors:
         total = len(vendor.tickets)
@@ -349,8 +449,11 @@ async def get_vendor_accountability(
 
         # Category breakdown
         cat_counts: dict[str, int] = {}
+        cat_ghost_counts: dict[str, int] = {}
         for t in vendor.tickets:
             cat_counts[t.category] = cat_counts.get(t.category, 0) + 1
+            if t.is_ghost:
+                cat_ghost_counts[t.category] = cat_ghost_counts.get(t.category, 0) + 1
 
         categories = [
             VendorCategoryBreakdown(category=cat, count=count)
@@ -371,14 +474,6 @@ async def get_vendor_accountability(
                             pass
 
         # Ghost rate trend: compare last 3 months vs previous 3 months
-        now = datetime.utcnow()
-        cutoff_recent = now - timedelta(days=90)
-        cutoff_older = now - timedelta(days=180)
-
-        def _naive(dt: datetime) -> datetime:
-            """Strip timezone info for comparison with utcnow()."""
-            return dt.replace(tzinfo=None) if dt.tzinfo else dt
-
         recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and _naive(t.ticket_created_at) >= cutoff_recent]
         older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= _naive(t.ticket_created_at) < cutoff_recent]
 
@@ -394,6 +489,22 @@ async def get_vendor_accountability(
             else:
                 ghost_rate_trend = "stable"
 
+        # Category benchmarks
+        category_benchmarks = _compute_category_benchmarks(
+            cat_counts, cat_ghost_counts, global_cat_stats
+        )
+
+        # Per-category ghost rates for reliability index
+        cat_ghost_rates = {
+            b.category: b.vendor_ghost_rate_pct for b in category_benchmarks
+        }
+
+        # Reliability index
+        reliability_index = _compute_reliability_index(
+            ghost_rate, total, ghost_rate_trend, cat_ghost_rates
+        )
+        health_badge = _compute_health_badge(reliability_index)
+
         vendor_stats.append(
             VendorAccountability(
                 vendor_id=vendor.id,
@@ -403,7 +514,10 @@ async def get_vendor_accountability(
                 ghost_rate_pct=ghost_rate,
                 estimated_ghost_cost=round(ghost_cost, 2) if has_cost_data else None,
                 ghost_rate_trend=ghost_rate_trend,
+                reliability_index=reliability_index,
+                vendor_health_badge=health_badge,
                 categories=categories,
+                category_benchmarks=category_benchmarks,
             )
         )
 
@@ -491,13 +605,15 @@ async def get_vendor_deep_dive(
     scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Vendor deep-dive: recurrence gap, ghost cost, alternative vendors."""
+    """Vendor deep-dive: recurrence gap, ghost cost, alternative vendors, ghost buildings."""
+    from src.api.v1.endpoints.buildings import parse_unit_position
 
     result = await session.execute(
         select(Vendor)
         .where(Vendor.id == vendor_id, *scope.filter_for(Vendor))
         .options(
-            selectinload(Vendor.tickets).selectinload(Ticket.inspections)
+            selectinload(Vendor.tickets).selectinload(Ticket.inspections),
+            selectinload(Vendor.tickets).selectinload(Ticket.building),
         )
     )
     vendor = result.scalar_one_or_none()
@@ -531,10 +647,10 @@ async def get_vendor_deep_dive(
 
     # Avg recurrence gap
     gaps: list[int] = []
-    ghost_tickets = [t for t in vendor.tickets if t.is_ghost and t.ghost_related_ids]
-    if ghost_tickets:
+    ghost_tickets_list = [t for t in vendor.tickets if t.is_ghost and t.ghost_related_ids]
+    if ghost_tickets_list:
         all_related_ids: set[UUID] = set()
-        for gt in ghost_tickets:
+        for gt in ghost_tickets_list:
             if isinstance(gt.ghost_related_ids, list):
                 for rid in gt.ghost_related_ids:
                     all_related_ids.add(UUID(str(rid)) if not isinstance(rid, UUID) else rid)
@@ -546,7 +662,7 @@ async def get_vendor_deep_dive(
             )
             related_dates = {row.id: row.ticket_created_at for row in result.all()}
 
-            for gt in ghost_tickets:
+            for gt in ghost_tickets_list:
                 if isinstance(gt.ghost_related_ids, list):
                     for rid in gt.ghost_related_ids:
                         rid_uuid = UUID(str(rid)) if not isinstance(rid, UUID) else rid
@@ -556,36 +672,167 @@ async def get_vendor_deep_dive(
 
     avg_recurrence_gap_days = round(sum(gaps) / len(gaps), 1) if gaps else None
 
-    # Alternative vendors with lower ghost rate in same categories
-    vendor_cats = set(t.category for t in vendor.tickets)
-    result = await session.execute(
+    # Trend computation for reliability index
+    now = datetime.utcnow()
+    cutoff_recent = now - timedelta(days=90)
+    cutoff_older = now - timedelta(days=180)
+    recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and _naive(t.ticket_created_at) >= cutoff_recent]
+    older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= _naive(t.ticket_created_at) < cutoff_recent]
+    ghost_rate_trend: str | None = None
+    if len(recent_tickets) >= 3 and len(older_tickets) >= 3:
+        r_rate = sum(1 for t in recent_tickets if t.is_ghost) / len(recent_tickets)
+        o_rate = sum(1 for t in older_tickets if t.is_ghost) / len(older_tickets)
+        diff = r_rate - o_rate
+        if diff < -0.05:
+            ghost_rate_trend = "improving"
+        elif diff > 0.05:
+            ghost_rate_trend = "worsening"
+        else:
+            ghost_rate_trend = "stable"
+
+    # Global category stats for benchmarks
+    all_vendor_result = await session.execute(
         select(Vendor)
-        .where(Vendor.id != vendor_id, *scope.filter_for(Vendor))
+        .where(*scope.filter_for(Vendor))
         .options(selectinload(Vendor.tickets))
     )
-    other_vendors = result.scalars().all()
+    all_vendors = all_vendor_result.scalars().all()
+    global_cat_stats: dict[str, dict[str, int]] = {}
+    for v in all_vendors:
+        for t in v.tickets:
+            if t.category not in global_cat_stats:
+                global_cat_stats[t.category] = {"total": 0, "ghost": 0}
+            global_cat_stats[t.category]["total"] += 1
+            if t.is_ghost:
+                global_cat_stats[t.category]["ghost"] += 1
+
+    category_benchmarks = _compute_category_benchmarks(cat_total, cat_ghost, global_cat_stats)
+    cat_ghost_rates = {b.category: b.vendor_ghost_rate_pct for b in category_benchmarks}
+    reliability_index = _compute_reliability_index(ghost_rate, total, ghost_rate_trend, cat_ghost_rates)
+    health_badge = _compute_health_badge(reliability_index)
+
+    # --- Ghost Origin Heatmap (1B) ---
+    ghost_buildings: list[VendorGhostBuilding] = []
+    # Group ghost tickets by building
+    building_ghost_map: dict[UUID, list[Ticket]] = defaultdict(list)
+    building_all_map: dict[UUID, list[Ticket]] = defaultdict(list)
+    for t in vendor.tickets:
+        if t.building_id:
+            building_all_map[t.building_id].append(t)
+            if t.is_ghost:
+                building_ghost_map[t.building_id].append(t)
+
+    for bld_id, ghost_tix in building_ghost_map.items():
+        # Get building metadata from the first ticket that has it loaded
+        bld = None
+        for t in building_all_map[bld_id]:
+            if t.building:
+                bld = t.building
+                break
+        if not bld or bld.floor_count <= 0 or bld.units_per_floor <= 0:
+            continue
+
+        # Parse unit positions for ghost tickets
+        unit_data: dict[str, dict] = {}
+        for t in building_all_map[bld_id]:
+            uid = t.unit_id or "unassigned"
+            if uid not in unit_data:
+                floor, pos = parse_unit_position(uid, bld.floor_count, bld.units_per_floor)
+                unit_data[uid] = {
+                    "floor": floor, "position": pos,
+                    "ghost_count": 0, "total_count": 0, "categories": set(),
+                }
+            unit_data[uid]["total_count"] += 1
+            if t.is_ghost:
+                unit_data[uid]["ghost_count"] += 1
+                unit_data[uid]["categories"].add(t.category)
+
+        ghost_units = [
+            VendorGhostUnit(
+                unit_id=uid,
+                floor=info["floor"],
+                position=info["position"],
+                ghost_count=info["ghost_count"],
+                total_count=info["total_count"],
+                categories=sorted(info["categories"]),
+            )
+            for uid, info in unit_data.items()
+            if info["ghost_count"] > 0
+        ]
+
+        # Riser concentration: >60% of building's ghosts in one riser (position)
+        total_ghosts_in_bld = sum(u.ghost_count for u in ghost_units)
+        riser_counts: dict[int, int] = defaultdict(int)
+        for u in ghost_units:
+            riser_counts[u.position] += u.ghost_count
+        riser_concentration = any(
+            c / total_ghosts_in_bld > 0.6 for c in riser_counts.values()
+        ) if total_ghosts_in_bld > 0 else False
+
+        ghost_buildings.append(VendorGhostBuilding(
+            building_id=bld.id,
+            building_address=bld.address,
+            floor_count=bld.floor_count,
+            units_per_floor=bld.units_per_floor,
+            ghost_units=ghost_units,
+            total_ghosts=total_ghosts_in_bld,
+            riser_concentration=riser_concentration,
+        ))
+
+    ghost_buildings.sort(key=lambda b: b.total_ghosts, reverse=True)
+
+    # --- Alternative vendors with swap savings (1C) ---
+    vendor_cats = set(t.category for t in vendor.tickets)
+    vendor_building_ids = set(t.building_id for t in vendor.tickets if t.building_id)
+
+    # Compute avg ghost cost for savings estimation
+    avg_ghost_cost = 500.0  # default EUR
+    if estimated_ghost_cost and ghost_count > 0:
+        avg_ghost_cost = estimated_ghost_cost / ghost_count
+
+    # Annualization factor: scale ticket count to 12 months
+    ticket_dates = [_naive(t.ticket_created_at) for t in vendor.tickets if t.ticket_created_at]
+    if len(ticket_dates) >= 2:
+        date_range_days = (max(ticket_dates) - min(ticket_dates)).days
+        annualization_factor = 365 / max(date_range_days, 30)
+    else:
+        annualization_factor = 1.0
 
     alternatives: list[AlternativeVendor] = []
-    for ov in other_vendors:
+    for ov in all_vendors:
+        if ov.id == vendor_id:
+            continue
         ov_cats_in_common: set[str] = set()
         ov_total_in_cats = 0
         ov_ghost_in_cats = 0
+        ov_building_ids: set[UUID] = set()
         for t in ov.tickets:
             if t.category in vendor_cats:
                 ov_cats_in_common.add(t.category)
                 ov_total_in_cats += 1
                 if t.is_ghost:
                     ov_ghost_in_cats += 1
+                if t.building_id:
+                    ov_building_ids.add(t.building_id)
 
         if ov_cats_in_common and ov_total_in_cats > 0:
             ov_ghost_rate = round(ov_ghost_in_cats / ov_total_in_cats * 100, 1)
             if ov_ghost_rate < ghost_rate:
+                # Swap savings: (current_rate - alt_rate) / 100 * annualized_volume * avg_ghost_cost
+                rate_diff = (ghost_rate - ov_ghost_rate) / 100.0
+                annualized_tickets = total * annualization_factor
+                estimated_savings = round(rate_diff * annualized_tickets * avg_ghost_cost, 2)
+
+                shared_buildings = len(vendor_building_ids & ov_building_ids)
+
                 alternatives.append(AlternativeVendor(
                     vendor_id=ov.id,
                     vendor_name=ov.name,
                     ghost_rate_pct=ov_ghost_rate,
                     shared_categories=sorted(ov_cats_in_common),
                     total_tickets_in_categories=ov_total_in_cats,
+                    estimated_annual_savings=estimated_savings if estimated_savings > 0 else None,
+                    shared_building_count=shared_buildings,
                 ))
 
     alternatives.sort(key=lambda a: a.ghost_rate_pct)
@@ -598,8 +845,12 @@ async def get_vendor_deep_dive(
         ghost_rate_pct=ghost_rate,
         estimated_ghost_cost=estimated_ghost_cost,
         avg_recurrence_gap_days=avg_recurrence_gap_days,
+        reliability_index=reliability_index,
+        vendor_health_badge=health_badge,
         categories=categories,
+        category_benchmarks=category_benchmarks,
         category_strengths=category_strengths,
+        ghost_buildings=ghost_buildings if ghost_buildings else None,
         alternative_vendors=alternatives,
     )
 
@@ -1337,10 +1588,10 @@ async def generate_vendor_report(
     scope: ScopedOrg,
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Generate a branded Vendor Performance Report PDF."""
+    """Generate a branded Vendor Performance Report PDF with benchmarking."""
     from fpdf import FPDF
 
-    # Fetch vendor with tickets + inspections
+    # Fetch vendor with tickets + inspections + buildings
     result = await session.execute(
         select(Vendor)
         .where(Vendor.id == vendor_id, *scope.filter_for(Vendor))
@@ -1373,11 +1624,8 @@ async def generate_vendor_report(
     cutoff_recent = now - timedelta(days=90)
     cutoff_older = now - timedelta(days=180)
 
-    def _naive_dt(dt: datetime) -> datetime:
-        return dt.replace(tzinfo=None) if dt.tzinfo else dt
-
-    recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and _naive_dt(t.ticket_created_at) >= cutoff_recent]
-    older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= _naive_dt(t.ticket_created_at) < cutoff_recent]
+    recent_tickets = [t for t in vendor.tickets if t.ticket_created_at and _naive(t.ticket_created_at) >= cutoff_recent]
+    older_tickets = [t for t in vendor.tickets if t.ticket_created_at and cutoff_older <= _naive(t.ticket_created_at) < cutoff_recent]
     trend_label = None
     if len(recent_tickets) >= 3 and len(older_tickets) >= 3:
         r_rate = sum(1 for t in recent_tickets if t.is_ghost) / len(recent_tickets)
@@ -1390,17 +1638,43 @@ async def generate_vendor_report(
         else:
             trend_label = "STABLE"
 
-    # Alternative vendors
-    vendor_cats = set(t.category for t in vendor.tickets)
-    result = await session.execute(
+    # Global category stats for benchmarking
+    all_vendor_result = await session.execute(
         select(Vendor)
-        .where(Vendor.id != vendor_id, *scope.filter_for(Vendor))
+        .where(*scope.filter_for(Vendor))
         .options(selectinload(Vendor.tickets))
     )
-    other_vendors = result.scalars().all()
+    all_vendors = all_vendor_result.scalars().all()
+    global_cat_stats: dict[str, dict[str, int]] = {}
+    for v in all_vendors:
+        for t in v.tickets:
+            if t.category not in global_cat_stats:
+                global_cat_stats[t.category] = {"total": 0, "ghost": 0}
+            global_cat_stats[t.category]["total"] += 1
+            if t.is_ghost:
+                global_cat_stats[t.category]["ghost"] += 1
+
+    category_benchmarks = _compute_category_benchmarks(cat_total, cat_ghost, global_cat_stats)
+    cat_ghost_rates = {b.category: b.vendor_ghost_rate_pct for b in category_benchmarks}
+    reliability_index = _compute_reliability_index(ghost_rate, total, trend_label.lower() if trend_label else None, cat_ghost_rates)
+    health_badge = _compute_health_badge(reliability_index)
+
+    # Alternative vendors with savings
+    vendor_cats = set(t.category for t in vendor.tickets)
+    avg_ghost_cost = 500.0
+    if estimated_ghost_cost and ghost_count > 0:
+        avg_ghost_cost = estimated_ghost_cost / ghost_count
+    ticket_dates = [_naive(t.ticket_created_at) for t in vendor.tickets if t.ticket_created_at]
+    if len(ticket_dates) >= 2:
+        date_range_days = (max(ticket_dates) - min(ticket_dates)).days
+        annualization_factor = 365 / max(date_range_days, 30)
+    else:
+        annualization_factor = 1.0
 
     alternatives: list[dict] = []
-    for ov in other_vendors:
+    for ov in all_vendors:
+        if ov.id == vendor_id:
+            continue
         ov_cats = set()
         ov_total = 0
         ov_ghost = 0
@@ -1413,20 +1687,48 @@ async def generate_vendor_report(
         if ov_cats and ov_total > 0:
             ov_rate = round(ov_ghost / ov_total * 100, 1)
             if ov_rate < ghost_rate:
+                rate_diff = (ghost_rate - ov_rate) / 100.0
+                savings = round(rate_diff * total * annualization_factor * avg_ghost_cost, 2)
                 alternatives.append({
                     "name": ov.name,
                     "ghost_rate": ov_rate,
                     "shared_cats": sorted(ov_cats),
                     "total": ov_total,
+                    "savings": savings if savings > 0 else None,
                 })
     alternatives.sort(key=lambda a: a["ghost_rate"])
 
-    # Top ghost tickets (recent, for the detail section)
+    # Top ghost tickets with recurrence gap + evidence info
     ghost_tickets = sorted(
         [t for t in vendor.tickets if t.is_ghost],
         key=lambda t: t.ticket_created_at or datetime.min,
         reverse=True,
     )[:10]
+
+    # Compute gap days for ghost tickets
+    ghost_gaps: dict[UUID, int | None] = {}
+    if ghost_tickets:
+        all_related_ids: set[UUID] = set()
+        for gt in ghost_tickets:
+            if isinstance(gt.ghost_related_ids, list):
+                for rid in gt.ghost_related_ids:
+                    all_related_ids.add(UUID(str(rid)) if not isinstance(rid, UUID) else rid)
+        if all_related_ids:
+            rel_result = await session.execute(
+                select(Ticket.id, Ticket.ticket_created_at)
+                .where(Ticket.id.in_(list(all_related_ids)))
+            )
+            related_dates = {row.id: row.ticket_created_at for row in rel_result.all()}
+            for gt in ghost_tickets:
+                min_gap = None
+                if isinstance(gt.ghost_related_ids, list):
+                    for rid in gt.ghost_related_ids:
+                        rid_uuid = UUID(str(rid)) if not isinstance(rid, UUID) else rid
+                        if rid_uuid in related_dates:
+                            gap = abs((gt.ticket_created_at - related_dates[rid_uuid]).days)
+                            if min_gap is None or gap < min_gap:
+                                min_gap = gap
+                ghost_gaps[gt.id] = min_gap
 
     doc_id = f"BKW-V-{str(vendor_id)[:8].upper()}-{now.strftime('%Y%m%d')}"
 
@@ -1483,17 +1785,19 @@ async def generate_vendor_report(
     pdf.cell(0, 12, "VENDOR PERFORMANCE REPORT", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(2)
 
-    # Risk assessment
-    if ghost_rate > 50:
-        risk_label, risk_color = "HIGH RISK", (200, 47, 38)
-    elif ghost_rate > 20:
-        risk_label, risk_color = "MODERATE RISK", (200, 136, 0)
-    else:
-        risk_label, risk_color = "LOW RISK", (0, 160, 66)
-
+    # Health badge (replacing simple risk assessment)
+    badge_colors = {
+        "CRITICAL": (200, 47, 38),
+        "WARNING": (200, 136, 0),
+        "HEALTHY": (0, 160, 66),
+    }
+    badge_color = badge_colors.get(health_badge, (90, 90, 90))
     pdf.set_font("Helvetica", "B", 10)
-    pdf.set_text_color(*risk_color)
-    pdf.cell(0, 6, f"Risk Assessment: {risk_label}", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(*badge_color)
+    pdf.cell(0, 6, f"Health Status: {health_badge}", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(90, 122, 148)
+    pdf.cell(0, 5, f"Reliability Index: {reliability_index}/100", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
 
     pdf.section_title("Vendor Information")
@@ -1507,55 +1811,58 @@ async def generate_vendor_report(
     pdf.section_title("Performance Summary")
     pdf.label_value("Total Tickets:", str(total))
     pdf.label_value("Ghost Tickets:", f"{ghost_count} ({ghost_rate}%)")
+    pdf.label_value("Reliability Index:", f"{reliability_index}/100")
     if estimated_ghost_cost is not None:
         pdf.label_value("Est. Ghost Cost:", f"EUR {estimated_ghost_cost:,.2f}")
     if trend_label:
         pdf.label_value("Trend (90-day):", trend_label)
-
     confidence = "High" if total >= 30 else ("Moderate" if total >= 10 else "Low")
     pdf.label_value("Sample Confidence:", f"{confidence} (n={total})")
     pdf.ln(3)
 
-    # ─── Category Breakdown ───
-    pdf.section_title("Category Breakdown")
-    if cat_total:
+    # ─── Comparative Benchmarking (new) ───
+    pdf.section_title("Comparative Benchmarking")
+    if category_benchmarks:
         pdf.set_font("Helvetica", "B", 8)
         pdf.set_text_color(90, 122, 148)
         pdf.set_fill_color(245, 247, 250)
-        col_w = [60, 30, 30, 35, 35]
-        headers = ["Category", "Total", "Ghost", "Ghost Rate", "Strength"]
-        for i, h in enumerate(headers):
-            pdf.cell(col_w[i], 7, h, border=1, fill=True)
+        bm_col = [50, 30, 30, 30, 25, 25]
+        bm_headers = ["Category", "Vendor %", "Avg %", "Delta", "Count", "Ghosts"]
+        for i, h in enumerate(bm_headers):
+            pdf.cell(bm_col[i], 7, h, border=1, fill=True)
         pdf.ln()
 
         pdf.set_font("Courier", "", 8)
-        pdf.set_text_color(40, 40, 40)
-        for cat in sorted(cat_total.keys(), key=lambda c: -cat_total[c]):
-            ct = cat_total[cat]
-            cg = cat_ghost.get(cat, 0)
-            cr = round(cg / ct * 100, 1) if ct > 0 else 0.0
-            strength = "Clean" if cg == 0 else ""
-
-            # Color code ghost rate
-            if cr > 50:
+        for bm in category_benchmarks:
+            delta = round(bm.vendor_ghost_rate_pct - bm.category_avg_ghost_rate_pct, 1)
+            # Color: green if vendor is below avg, red if above
+            if delta > 5:
                 pdf.set_fill_color(255, 230, 230)
-            elif cr > 20:
-                pdf.set_fill_color(255, 245, 220)
+                fill = True
+            elif delta < -5:
+                pdf.set_fill_color(230, 255, 230)
+                fill = True
             else:
                 pdf.set_fill_color(255, 255, 255)
+                fill = False
 
-            fill = cr > 20
-            pdf.cell(col_w[0], 6, fmt_cat(cat)[:28], border=1, fill=fill)
-            pdf.cell(col_w[1], 6, str(ct), border=1, fill=fill, align="C")
-            pdf.cell(col_w[2], 6, str(cg), border=1, fill=fill, align="C")
-            pdf.cell(col_w[3], 6, f"{cr}%", border=1, fill=fill, align="C")
-            if strength:
-                pdf.set_text_color(0, 160, 66)
-            pdf.cell(col_w[4], 6, strength, border=1, fill=fill, align="C")
             pdf.set_text_color(40, 40, 40)
+            pdf.cell(bm_col[0], 6, fmt_cat(bm.category)[:24], border=1, fill=fill)
+            pdf.cell(bm_col[1], 6, f"{bm.vendor_ghost_rate_pct}%", border=1, fill=fill, align="C")
+            pdf.cell(bm_col[2], 6, f"{bm.category_avg_ghost_rate_pct}%", border=1, fill=fill, align="C")
+            delta_str = f"+{delta}%" if delta > 0 else f"{delta}%"
+            if delta > 0:
+                pdf.set_text_color(200, 47, 38)
+            elif delta < 0:
+                pdf.set_text_color(0, 160, 66)
+            pdf.cell(bm_col[3], 6, delta_str, border=1, fill=fill, align="C")
+            pdf.set_text_color(40, 40, 40)
+            pdf.cell(bm_col[4], 6, str(bm.vendor_ticket_count), border=1, fill=fill, align="C")
+            pdf.cell(bm_col[5], 6, str(bm.vendor_ghost_count), border=1, fill=fill, align="C")
             pdf.ln()
+    pdf.ln(3)
 
-    # ─── Page 2: Ghost Ticket Detail ───
+    # ─── Ghost Ticket Detail (enhanced with gap + evidence) ───
     if ghost_tickets:
         pdf.add_page()
         pdf.section_title(f"Recent Ghost Tickets (Top {len(ghost_tickets)})")
@@ -1563,8 +1870,8 @@ async def generate_vendor_report(
         pdf.set_font("Helvetica", "B", 8)
         pdf.set_text_color(90, 122, 148)
         pdf.set_fill_color(245, 247, 250)
-        gt_col = [25, 55, 30, 25, 55]
-        gt_headers = ["Date", "Description", "Category", "Status", "Building"]
+        gt_col = [22, 40, 25, 22, 40, 18, 18]
+        gt_headers = ["Date", "Description", "Category", "Status", "Building", "Gap(d)", "Evid."]
         for i, h in enumerate(gt_headers):
             pdf.cell(gt_col[i], 7, h, border=1, fill=True)
         pdf.ln()
@@ -1573,23 +1880,43 @@ async def generate_vendor_report(
         pdf.set_text_color(40, 40, 40)
         for t in ghost_tickets:
             date_str = t.ticket_created_at.strftime("%Y-%m-%d") if t.ticket_created_at else "--"
-            desc = (t.description_clean or t.description_raw or "")[:25]
-            if len(t.description_clean or t.description_raw or "") > 25:
-                desc += "..."
-            cat = fmt_cat(t.category)[:14]
+            desc = (t.description_clean or t.description_raw or "")[:18]
+            if len(t.description_clean or t.description_raw or "") > 18:
+                desc += ".."
+            cat = fmt_cat(t.category)[:12]
             status = t.status.value[:10] if t.status else "--"
-            building = (t.building.address if t.building else "--")[:25]
-            if t.building and len(t.building.address) > 25:
-                building += "..."
+            building = (t.building.address if t.building else "--")[:18]
+            if t.building and len(t.building.address) > 18:
+                building += ".."
+            gap_str = str(ghost_gaps.get(t.id, "--")) if ghost_gaps.get(t.id) is not None else "--"
+
+            # Evidence: check if ticket has inspections with photos
+            has_insp = len(t.inspections) > 0
+            has_photo = any(_check_photos(insp) for insp in t.inspections)
+            evidence_str = ""
+            if has_insp:
+                evidence_str += "I"
+            if has_photo:
+                evidence_str += "P"
+            if not evidence_str:
+                evidence_str = "--"
 
             pdf.cell(gt_col[0], 6, date_str, border=1)
             pdf.cell(gt_col[1], 6, desc, border=1)
             pdf.cell(gt_col[2], 6, cat, border=1)
             pdf.cell(gt_col[3], 6, status, border=1)
             pdf.cell(gt_col[4], 6, building, border=1)
+            pdf.cell(gt_col[5], 6, gap_str, border=1, align="C")
+            pdf.cell(gt_col[6], 6, evidence_str, border=1, align="C")
             pdf.ln()
 
-    # ─── Alternative Vendors ───
+        # Evidence legend
+        pdf.ln(2)
+        pdf.set_font("Helvetica", "", 7)
+        pdf.set_text_color(90, 122, 148)
+        pdf.cell(0, 5, "Evidence: I = Inspection, P = Photos", new_x="LMARGIN", new_y="NEXT")
+
+    # ─── Alternative Vendors with Savings ───
     if alternatives:
         pdf.ln(6)
         pdf.section_title("Alternative Vendors (Lower Ghost Rate)")
@@ -1597,8 +1924,8 @@ async def generate_vendor_report(
         pdf.set_font("Helvetica", "B", 8)
         pdf.set_text_color(90, 122, 148)
         pdf.set_fill_color(245, 247, 250)
-        av_col = [50, 30, 30, 80]
-        av_headers = ["Vendor", "Ghost Rate", "Tickets", "Shared Categories"]
+        av_col = [40, 25, 25, 35, 65]
+        av_headers = ["Vendor", "Ghost %", "Tickets", "Est. Savings", "Shared Categories"]
         for i, h in enumerate(av_headers):
             pdf.cell(av_col[i], 7, h, border=1, fill=True)
         pdf.ln()
@@ -1606,11 +1933,16 @@ async def generate_vendor_report(
         pdf.set_font("Courier", "", 8)
         pdf.set_text_color(40, 40, 40)
         for av in alternatives[:5]:
-            pdf.cell(av_col[0], 6, av["name"][:24], border=1)
+            pdf.cell(av_col[0], 6, av["name"][:18], border=1)
             pdf.cell(av_col[1], 6, f"{av['ghost_rate']}%", border=1, align="C")
             pdf.cell(av_col[2], 6, str(av["total"]), border=1, align="C")
-            cats_str = ", ".join(fmt_cat(c) for c in av["shared_cats"])[:38]
-            pdf.cell(av_col[3], 6, cats_str, border=1)
+            savings_str = f"EUR {av['savings']:,.0f}/yr" if av.get("savings") else "--"
+            if av.get("savings"):
+                pdf.set_text_color(0, 160, 66)
+            pdf.cell(av_col[3], 6, savings_str, border=1, align="C")
+            pdf.set_text_color(40, 40, 40)
+            cats_str = ", ".join(fmt_cat(c) for c in av["shared_cats"])[:30]
+            pdf.cell(av_col[4], 6, cats_str, border=1)
             pdf.ln()
 
     # ─── Compliance Footer ───
@@ -1626,6 +1958,21 @@ async def generate_vendor_report(
         "and a 90-day rolling window. Trend analysis compares the ghost rate in the most "
         "recent 90-day period against the prior 90-day period. A minimum of 3 tickets per "
         "period is required for trend calculation."
+    ))
+    pdf.ln(3)
+    pdf.multi_cell(0, 5, (
+        "The Reliability Index (0-100) is a weighted composite score. Base score is "
+        "100 minus ghost rate, weighted by sample confidence (logarithmic scale of ticket "
+        "count). Trend direction applies a +5 bonus for improving or -10 penalty for "
+        "worsening. High-liability categories (LEGAL_MOLD, SAFETY_FIRE) with >20% ghost "
+        "rate apply an additional -10 penalty. Health badges: CRITICAL (<40), WARNING (<70), "
+        "HEALTHY (>=70)."
+    ))
+    pdf.ln(3)
+    pdf.multi_cell(0, 5, (
+        "Estimated annual savings for alternative vendors are calculated as: "
+        "(current_ghost_rate - alt_ghost_rate) / 100 x annualized_ticket_volume x "
+        "avg_ghost_cost. Savings are projections based on historical data."
     ))
     pdf.ln(4)
 

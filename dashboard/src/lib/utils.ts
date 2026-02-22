@@ -44,6 +44,26 @@ export function getVendorRiskLevel(ghostRate: number): { label: string; color: s
   return { label: 'Low', color: '#00C853', bgColor: 'rgba(0,200,83,0.15)' };
 }
 
+export function getHealthBadgeStyle(badge: string | null): { label: string; color: string; bgColor: string } {
+  switch (badge) {
+    case 'CRITICAL':
+      return { label: 'Critical', color: '#FF3B30', bgColor: 'rgba(255,59,48,0.15)' };
+    case 'WARNING':
+      return { label: 'Warning', color: '#FFAB00', bgColor: 'rgba(255,171,0,0.15)' };
+    case 'HEALTHY':
+      return { label: 'Healthy', color: '#00C853', bgColor: 'rgba(0,200,83,0.15)' };
+    default:
+      return { label: '--', color: 'var(--text-muted)', bgColor: 'rgba(255,255,255,0.06)' };
+  }
+}
+
+export function getReliabilityColor(index: number | null): string {
+  if (index == null) return 'var(--text-muted)';
+  if (index >= 70) return '#00C853';
+  if (index >= 40) return '#FFAB00';
+  return '#FF3B30';
+}
+
 export function formatCurrency(value: number | null): string {
   if (value == null) return '\u2014';
   return `\u20AC${value.toLocaleString('de-DE')}`;

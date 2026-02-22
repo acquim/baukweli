@@ -96,6 +96,14 @@ class VendorCategoryBreakdown(BaseModel):
     count: int
 
 
+class VendorCategoryBenchmark(BaseModel):
+    category: str
+    vendor_ghost_rate_pct: float
+    category_avg_ghost_rate_pct: float
+    vendor_ticket_count: int
+    vendor_ghost_count: int
+
+
 class VendorAccountability(BaseModel):
     vendor_id: UUID
     vendor_name: str
@@ -104,7 +112,10 @@ class VendorAccountability(BaseModel):
     ghost_rate_pct: float
     estimated_ghost_cost: float | None = None
     ghost_rate_trend: str | None = None  # "improving", "worsening", "stable", or null
+    reliability_index: float | None = None  # 0-100
+    vendor_health_badge: str | None = None  # "CRITICAL", "WARNING", "HEALTHY"
     categories: list[VendorCategoryBreakdown]
+    category_benchmarks: list[VendorCategoryBenchmark] | None = None
 
 
 class VendorAccountabilityResponse(BaseModel):
@@ -114,12 +125,33 @@ class VendorAccountabilityResponse(BaseModel):
 
 # --- Vendor Deep-Dive ---
 
+class VendorGhostUnit(BaseModel):
+    unit_id: str
+    floor: int
+    position: int
+    ghost_count: int
+    total_count: int
+    categories: list[str]
+
+
+class VendorGhostBuilding(BaseModel):
+    building_id: UUID
+    building_address: str
+    floor_count: int
+    units_per_floor: int
+    ghost_units: list[VendorGhostUnit]
+    total_ghosts: int
+    riser_concentration: bool = False  # True if >60% of ghosts in single riser
+
+
 class AlternativeVendor(BaseModel):
     vendor_id: UUID
     vendor_name: str
     ghost_rate_pct: float
     shared_categories: list[str]
     total_tickets_in_categories: int
+    estimated_annual_savings: float | None = None
+    shared_building_count: int = 0
 
 
 class VendorDeepDiveResponse(BaseModel):
@@ -130,8 +162,12 @@ class VendorDeepDiveResponse(BaseModel):
     ghost_rate_pct: float
     estimated_ghost_cost: float | None
     avg_recurrence_gap_days: float | None
+    reliability_index: float | None = None
+    vendor_health_badge: str | None = None
     categories: list[VendorCategoryBreakdown]
+    category_benchmarks: list[VendorCategoryBenchmark] | None = None
     category_strengths: list[VendorCategoryBreakdown]
+    ghost_buildings: list[VendorGhostBuilding] | None = None
     alternative_vendors: list[AlternativeVendor]
 
 

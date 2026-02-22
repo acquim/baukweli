@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Globe, ChevronDown } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
@@ -8,6 +8,8 @@ export function OrgSelector() {
   const { scopeOrgId, setScopeOrgId, setScopeOrgName, setScopeOrgStatus } = usePlatform();
   const [orgs, setOrgs] = useState<OrgListItem[]>([]);
   const [open, setOpen] = useState(false);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
 
   useEffect(() => {
     api.listOrganizations().then((res) => setOrgs(res.items.filter((o) => !o.is_platform))).catch(() => {});
@@ -16,10 +18,19 @@ export function OrgSelector() {
   const selected = orgs.find((o) => o.id === scopeOrgId);
   const label = selected ? selected.name : 'All Organizations';
 
+  const handleOpen = () => {
+    if (!open && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      setMenuPos({ top: rect.bottom + 4, left: rect.left });
+    }
+    setOpen(!open);
+  };
+
   return (
-    <div className="relative">
+    <div>
       <button
-        onClick={() => setOpen(!open)}
+        ref={btnRef}
+        onClick={handleOpen}
         className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm cursor-pointer"
         style={{
           backgroundColor: 'var(--bg-card)',
@@ -34,10 +45,12 @@ export function OrgSelector() {
 
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="fixed inset-0 z-[55]" onClick={() => setOpen(false)} />
           <div
-            className="absolute right-0 mt-1 z-50 w-64 rounded-lg shadow-lg overflow-hidden"
+            className="fixed z-[60] w-64 rounded-lg shadow-lg overflow-hidden"
             style={{
+              top: menuPos.top,
+              left: menuPos.left,
               backgroundColor: 'var(--bg-card)',
               border: '1px solid var(--border)',
             }}

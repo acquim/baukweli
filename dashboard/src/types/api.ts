@@ -77,6 +77,14 @@ export interface VendorCategoryBreakdown {
   count: number;
 }
 
+export interface VendorCategoryBenchmark {
+  category: string;
+  vendor_ghost_rate_pct: number;
+  category_avg_ghost_rate_pct: number;
+  vendor_ticket_count: number;
+  vendor_ghost_count: number;
+}
+
 export interface VendorAccountability {
   vendor_id: string;
   vendor_name: string;
@@ -85,12 +93,34 @@ export interface VendorAccountability {
   ghost_rate_pct: number;
   estimated_ghost_cost: number | null;
   ghost_rate_trend: 'improving' | 'worsening' | 'stable' | null;
+  reliability_index: number | null;
+  vendor_health_badge: 'CRITICAL' | 'WARNING' | 'HEALTHY' | null;
   categories: VendorCategoryBreakdown[];
+  category_benchmarks: VendorCategoryBenchmark[] | null;
 }
 
 export interface VendorAccountabilityResponse {
   vendors: VendorAccountability[];
   portfolio_avg_ghost_rate: number;
+}
+
+export interface VendorGhostUnit {
+  unit_id: string;
+  floor: number;
+  position: number;
+  ghost_count: number;
+  total_count: number;
+  categories: string[];
+}
+
+export interface VendorGhostBuilding {
+  building_id: string;
+  building_address: string;
+  floor_count: number;
+  units_per_floor: number;
+  ghost_units: VendorGhostUnit[];
+  total_ghosts: number;
+  riser_concentration: boolean;
 }
 
 export interface AlternativeVendor {
@@ -99,6 +129,8 @@ export interface AlternativeVendor {
   ghost_rate_pct: number;
   shared_categories: string[];
   total_tickets_in_categories: number;
+  estimated_annual_savings: number | null;
+  shared_building_count: number;
 }
 
 export interface VendorDeepDiveResponse {
@@ -109,8 +141,12 @@ export interface VendorDeepDiveResponse {
   ghost_rate_pct: number;
   estimated_ghost_cost: number | null;
   avg_recurrence_gap_days: number | null;
+  reliability_index: number | null;
+  vendor_health_badge: 'CRITICAL' | 'WARNING' | 'HEALTHY' | null;
   categories: VendorCategoryBreakdown[];
+  category_benchmarks: VendorCategoryBenchmark[] | null;
   category_strengths: VendorCategoryBreakdown[];
+  ghost_buildings: VendorGhostBuilding[] | null;
   alternative_vendors: AlternativeVendor[];
 }
 
