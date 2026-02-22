@@ -667,3 +667,147 @@ export interface VendorAppealResponse {
   reviewed_at: string | null;
   created_at: string;
 }
+
+// --- Phase 3: Notification Center ---
+
+export interface NotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  body: string | null;
+  data: Record<string, unknown> | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface NotificationListResponse {
+  items: NotificationItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  unread_count: number;
+}
+
+export interface UnreadCountResponse {
+  unread_count: number;
+}
+
+// --- Phase 3: SLA Tracking ---
+
+export interface SlaCategoryStats {
+  category: string;
+  total: number;
+  on_track: number;
+  at_risk: number;
+  breached: number;
+}
+
+export interface SlaOverviewResponse {
+  compliance_pct: number;
+  total_tracked: number;
+  on_track_count: number;
+  at_risk_count: number;
+  breached_count: number;
+  by_category: SlaCategoryStats[];
+}
+
+export interface SlaSettings {
+  [category: string]: { response_hours: number; resolution_days: number };
+}
+
+// --- Phase 3: Bulk Operations ---
+
+export interface BulkStatusUpdateRequest {
+  ticket_ids: string[];
+  status: string;
+}
+
+export interface BulkStatusUpdateResponse {
+  updated_count: number;
+  errors: string[];
+}
+
+export interface BulkVendorUpdateRequest {
+  ticket_ids: string[];
+  vendor_id: string | null;
+}
+
+export interface BulkVendorUpdateResponse {
+  updated_count: number;
+  errors: string[];
+  warnings: string[];
+}
+
+// --- Phase 3: Risk Prediction ---
+
+export interface RiskPredictionBuilding {
+  building_id: string;
+  address: string | null;
+  erp_id: string | null;
+  current_risk: number;
+  predicted_risk: number;
+  trajectory: 'rising' | 'stable' | 'declining';
+  confidence: number;
+  contributing_factors: string[];
+}
+
+export interface RiskPredictionResponse {
+  buildings: RiskPredictionBuilding[];
+  portfolio_avg_predicted_risk: number;
+  buildings_rising: number;
+  buildings_declining: number;
+}
+
+// --- Phase 3: Digest Settings ---
+
+export interface DigestSettings {
+  frequency: 'weekly' | 'monthly' | 'disabled';
+  day_of_week: number;
+  recipients: string[];
+  last_sent_at: string | null;
+}
+
+// --- Phase 3: Compliance / Auditor Dashboard ---
+
+export interface EvidenceByCategoryItem {
+  category: string;
+  total_tickets: number;
+  with_inspection: number;
+  completion_pct: number;
+}
+
+export interface VendorGovernanceSummaryStats {
+  active: number;
+  warning: number;
+  probation: number;
+  blocked: number;
+}
+
+export interface ComplianceOverviewResponse {
+  evidence_completion_avg: number;
+  evidence_by_category: EvidenceByCategoryItem[];
+  sla_compliance_pct: number;
+  sla_by_category: SlaCategoryStats[];
+  vendor_governance_summary: VendorGovernanceSummaryStats;
+  total_buildings: number;
+  total_tickets: number;
+  total_inspections: number;
+}
+
+export interface AuditActivityEntry {
+  id: string;
+  ticket_id: string;
+  ticket_description: string | null;
+  building_address: string | null;
+  user_email: string | null;
+  action: string;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AuditActivityResponse {
+  entries: AuditActivityEntry[];
+  total: number;
+  page: number;
+  page_size: number;
+}

@@ -37,15 +37,32 @@ async def lifespan(app: FastAPI):
         sentinel_task = asyncio.create_task(sentinel_loop())
         print(f"Sentinel loop started (every {settings.sentinel_check_interval_hours}h)")
 
+    # Start SLA check loop if configured
+    sla_task = None
+    if settings.sla_check_interval_hours > 0:
+        from src.services.sentinel_scheduler import sla_check_loop
+
+        sla_task = asyncio.create_task(sla_check_loop())
+        print(f"SLA check loop started (every {settings.sla_check_interval_hours}h)")
+
+    # Start digest loop if configured
+    digest_task = None
+    if settings.digest_check_interval_hours > 0:
+        from src.services.digest import digest_loop
+
+        digest_task = asyncio.create_task(digest_loop())
+        print(f"Digest loop started (every {settings.digest_check_interval_hours}h)")
+
     yield
 
     # Shutdown
-    if sentinel_task:
-        sentinel_task.cancel()
-        try:
-            await sentinel_task
-        except asyncio.CancelledError:
-            pass
+    for task in [sentinel_task, sla_task, digest_task]:
+        if task:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
     print("Shutting down Baukweli API")
 
 

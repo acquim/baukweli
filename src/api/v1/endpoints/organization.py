@@ -16,6 +16,8 @@ from src.api.v1.schemas.organization import (
     WebhookSettingsUpdate,
     WebhookTestRequest,
 )
+from src.api.v1.schemas.digest import DigestSettings, DigestSettingsUpdate
+from src.api.v1.schemas.sla import SlaSettingsUpdateRequest
 from src.api.v1.schemas.sso import (
     ConnectionConfigRequest,
     ConnectionConfigResponse,
@@ -243,6 +245,132 @@ async def test_webhook(
     )
 
     return {"success": success, "message": "Ping sent" if success else "Ping failed — check URL and network"}
+
+
+# ---------------------------------------------------------------------------
+# SLA Settings
+# ---------------------------------------------------------------------------
+
+@router.get("/sla-settings")
+async def get_sla_settings(
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+    scope_org_id: uuid.UUID | None = Query(None),
+):
+    """Return merged SLA settings (defaults + org overrides)."""
+    from src.services.sla import DEFAULT_SLA
+
+    org = current_user.organization
+    if scope_org_id and is_platform_user(current_user):
+        result = await session.execute(
+            select(Organization).where(Organization.id == scope_org_id)
+        )
+        scoped_org = result.scalar_one_or_none()
+        if scoped_org is None:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        org = scoped_org
+
+    org_sla = (org.settings or {}).get("sla", {})
+    merged = {}
+    for cat, defaults in DEFAULT_SLA.items():
+        merged[cat] = {**defaults, **org_sla.get(cat, {})}
+    return merged
+
+
+@router.patch("/sla-settings")
+async def update_sla_settings(
+    body: SlaSettingsUpdateRequest,
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Update per-category SLA thresholds in org settings."""
+    require_tenant_user(current_user)
+    org = current_user.organization
+
+    if org.settings is None:
+        org.settings = {}
+    existing = org.settings.get("sla", {})
+
+    updates = body.model_dump(exclude_none=True)
+    for cat, overrides in updates.items():
+        existing[cat] = {**existing.get(cat, {}), **overrides}
+
+    org.settings = {**org.settings, "sla": existing}
+
+    from src.services.sla import DEFAULT_SLA
+    merged = {}
+    for cat, defaults in DEFAULT_SLA.items():
+        merged[cat] = {**defaults, **existing.get(cat, {})}
+    return merged
+
+
+# ---------------------------------------------------------------------------
+# Digest Settings
+# ---------------------------------------------------------------------------
+
+_DIGEST_DEFAULTS = DigestSettings().model_dump()
+
+
+@router.get("/digest-settings", response_model=DigestSettings)
+async def get_digest_settings(
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+    scope_org_id: uuid.UUID | None = Query(None),
+) -> DigestSettings:
+    """Return digest configuration from org settings."""
+    org = current_user.organization
+    if scope_org_id and is_platform_user(current_user):
+        result = await session.execute(
+            select(Organization).where(Organization.id == scope_org_id)
+        )
+        scoped_org = result.scalar_one_or_none()
+        if scoped_org is None:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        org = scoped_org
+
+    raw = (org.settings or {}).get("digest", {})
+    merged = {**_DIGEST_DEFAULTS, **raw}
+    return DigestSettings(**merged)
+
+
+@router.patch("/digest-settings", response_model=DigestSettings)
+async def update_digest_settings(
+    body: DigestSettingsUpdate,
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+) -> DigestSettings:
+    """Update digest settings in org settings."""
+    require_tenant_user(current_user)
+    org = current_user.organization
+
+    if org.settings is None:
+        org.settings = {}
+    existing = org.settings.get("digest", {})
+
+    updates = body.model_dump(exclude_none=True)
+    existing.update(updates)
+
+    org.settings = {**org.settings, "digest": existing}
+
+    merged = {**_DIGEST_DEFAULTS, **existing}
+    return DigestSettings(**merged)
+
+
+@router.post("/digest-preview")
+async def preview_digest(
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Return a preview of the digest email HTML."""
+    require_tenant_user(current_user)
+    org = current_user.organization
+
+    from src.services.digest import compute_digest_data, render_digest_html
+
+    data = await compute_digest_data(session, org.id)
+    digest_settings = (org.settings or {}).get("digest", {})
+    html = render_digest_html(data, org.name, digest_settings.get("frequency", "weekly"))
+    return {"html": html}
 
 
 # ---------------------------------------------------------------------------

@@ -32,6 +32,12 @@ class AuditLog(Base):
         nullable=False,
         index=True,
     )
+    org_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id"),
+        nullable=True,
+        index=True,
+    )
     action: Mapped[str] = mapped_column(
         String(64),
         nullable=False,

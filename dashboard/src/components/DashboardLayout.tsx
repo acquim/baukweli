@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
-import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings, Globe, AlertTriangle, RefreshCw } from 'lucide-react';
+import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings, Globe, AlertTriangle, RefreshCw, Ticket, ClipboardCheck } from 'lucide-react';
+import { NotificationBell } from '@/components/NotificationBell';
 import { api } from '@/lib/api';
 import { PlatformProvider, usePlatform } from '@/contexts/PlatformContext';
 import { OrgSelector } from '@/components/OrgSelector';
@@ -77,10 +78,13 @@ function BaukweliCube({ size = 24 }: { size?: number }) {
 const baseNavItems = [
   { to: '/', icon: LayoutDashboard, label: 'Overview' },
   { to: '/buildings', icon: Building2, label: 'Buildings' },
+  { to: '/tickets', icon: Ticket, label: 'Tickets' },
   { to: '/liability', icon: Shield, label: 'Liability Shield' },
   { to: '/vendors', icon: Users, label: 'Vendors' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
+
+const complianceNavItem = { to: '/compliance', icon: ClipboardCheck, label: 'Compliance' };
 
 const platformNavItem = { to: '/organizations', icon: Globe, label: 'Organizations' };
 
@@ -217,9 +221,13 @@ function DashboardLayoutInner() {
     );
   }
 
-  const navItems = isPlatformUser
-    ? [platformNavItem, ...baseNavItems]
-    : baseNavItems;
+  const role = profile?.role;
+  const showCompliance = role === 'admin' || role === 'auditor';
+  const navItems = [
+    ...(isPlatformUser ? [platformNavItem] : []),
+    ...baseNavItems,
+    ...(showCompliance ? [complianceNavItem] : []),
+  ];
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -374,6 +382,7 @@ function DashboardLayoutInner() {
             </span>
           </div>
           {isPlatformUser && <OrgSelector />}
+          <NotificationBell />
           <button
             onClick={() => logout({ logoutParams: { returnTo: window.location.origin } })}
             className="p-1.5 rounded-lg cursor-pointer"
@@ -384,14 +393,13 @@ function DashboardLayoutInner() {
           </button>
         </header>
 
-        {/* Desktop org selector bar */}
-        {isPlatformUser && (
-          <div
-            className="hidden md:flex items-center justify-between px-6 py-2 border-b"
-            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
-          >
-            <div className="flex items-center gap-3">
-              <OrgSelector />
+        {/* Desktop top bar */}
+        <div
+          className="hidden md:flex items-center justify-between px-6 py-2 border-b"
+          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
+        >
+          <div className="flex items-center gap-3">
+            {isPlatformUser && <OrgSelector />}
               {scopeOrgId && scopeOrgName && (() => {
                 const bannerColor = scopeOrgStatus === 'suspended' ? '#FF3B30'
                   : scopeOrgStatus === 'pending' ? '#F5A623'
@@ -414,9 +422,9 @@ function DashboardLayoutInner() {
                   </span>
                 );
               })()}
-            </div>
           </div>
-        )}
+          <NotificationBell />
+        </div>
 
         {/* Page content */}
         <main className="flex-1 overflow-y-auto p-4 md:p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>

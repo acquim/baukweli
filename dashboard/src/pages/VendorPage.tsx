@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from 'recharts';
-import { Users, ShieldAlert, ChevronDown, ChevronUp } from 'lucide-react';
+import { Users, ShieldAlert, ChevronDown, ChevronUp, Download } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
 import { VendorTable } from '@/components/VendorTable';
@@ -166,11 +166,31 @@ export function VendorPage() {
 
   return (
     <div className="space-y-6" style={{ animation: 'fadeIn 0.3s ease-out both' }}>
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>Vendor Accountability</h1>
-        <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
-          Track vendor performance by ghost ticket recurrence rates
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>Vendor Accountability</h1>
+          <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
+            Track vendor performance by ghost ticket recurrence rates
+          </p>
+        </div>
+        <button
+          onClick={async () => {
+            try {
+              const blob = await api.exportVendorAccountability(scopeOrgId);
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'vendor_accountability.csv';
+              a.click();
+              URL.revokeObjectURL(url);
+            } catch { /* ignore */ }
+          }}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+          style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+        >
+          <Download size={14} />
+          Export CSV
+        </button>
       </div>
 
       {/* Sentinel Alerts Banner */}

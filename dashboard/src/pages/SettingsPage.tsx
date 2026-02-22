@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Info, Trash2, Link, RotateCcw, Gauge, Webhook, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Info, Trash2, Link, RotateCcw, Gauge, Webhook, Eye, EyeOff, Loader2, Clock, Mail } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
 import { formatRelativeTime, parseUTC } from '@/lib/utils';
 import { SsoWizard } from '@/components/SsoWizard';
-import type { OrganizationInfo, ScimTokenInfo, RoleMapping, VendorGovernanceSettings, WebhookSettings, WebhookConfig } from '@/types/api';
+import type { OrganizationInfo, ScimTokenInfo, RoleMapping, VendorGovernanceSettings, WebhookSettings, WebhookConfig, SlaSettings, DigestSettings } from '@/types/api';
 
 /* ------------------------------------------------------------------ */
 /*  Tenant Status Banner                                               */
@@ -1190,6 +1190,331 @@ function WebhookSection({ scopeOrgId, readOnly }: { scopeOrgId?: string | null; 
 }
 
 /* ------------------------------------------------------------------ */
+/*  SLA Settings Section                                              */
+/* ------------------------------------------------------------------ */
+
+const DEFAULT_SLA_CATEGORIES = [
+  { key: 'LEGAL_MOLD', label: 'Legal / Mold' },
+  { key: 'SAFETY_FIRE', label: 'Safety / Fire' },
+  { key: 'MEP_ELECTRIC', label: 'Electrical' },
+  { key: 'MEP_PLUMBING', label: 'Plumbing' },
+  { key: 'MEP_HEATING', label: 'Heating' },
+  { key: 'default', label: 'Default' },
+];
+
+function SlaSettingsSection({ scopeOrgId, readOnly }: { scopeOrgId?: string | null; readOnly?: boolean }) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [formValues, setFormValues] = useState<SlaSettings>({});
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['sla-settings', scopeOrgId],
+    queryFn: () => api.getSlaSettings(scopeOrgId),
+  });
+
+  const mutation = useMutation({
+    mutationFn: (values: Partial<SlaSettings>) => api.updateSlaSettings(values),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sla-settings'] });
+      setEditing(false);
+    },
+  });
+
+  const startEdit = () => {
+    setFormValues(data ?? {});
+    setEditing(true);
+  };
+
+  return (
+    <div
+      className="rounded-xl border"
+      style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)', animation: 'fadeIn 0.5s ease-out 0.3s both' }}
+    >
+      <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center gap-3">
+          <Clock size={18} style={{ color: 'var(--accent)' }} />
+          <div>
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>SLA Settings</h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Configure response and resolution deadlines per category</p>
+          </div>
+        </div>
+        {!readOnly && !editing && (
+          <button
+            onClick={startEdit}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+            style={{ color: 'var(--accent)', border: '1px solid var(--border)' }}
+          >
+            <Pencil size={12} />
+            Edit
+          </button>
+        )}
+      </div>
+
+      <div className="px-6 py-5">
+        {isLoading ? (
+          <div className="space-y-2">
+            {[1, 2, 3].map(i => (
+              <div key={i} className="h-10 rounded-lg" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
+            ))}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm" style={{ color: 'var(--text-primary)' }}>
+              <thead>
+                <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Category</th>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Response (hours)</th>
+                  <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Resolution (days)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {DEFAULT_SLA_CATEGORIES.map(({ key, label }) => {
+                  const current = editing ? formValues : (data ?? {});
+                  const cat = current[key] ?? { response_hours: 72, resolution_days: 30 };
+                  return (
+                    <tr key={key} className="border-b" style={{ borderColor: 'var(--border)' }}>
+                      <td className="py-3 text-sm font-medium">{label}</td>
+                      <td className="py-3">
+                        {editing ? (
+                          <input
+                            type="number"
+                            min={1}
+                            value={cat.response_hours}
+                            onChange={e => setFormValues(prev => ({
+                              ...prev,
+                              [key]: { ...cat, response_hours: Number(e.target.value) },
+                            }))}
+                            className="w-20 px-2 py-1 rounded text-sm"
+                            style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                          />
+                        ) : (
+                          <span className="text-sm font-mono">{cat.response_hours}h</span>
+                        )}
+                      </td>
+                      <td className="py-3">
+                        {editing ? (
+                          <input
+                            type="number"
+                            min={1}
+                            value={cat.resolution_days}
+                            onChange={e => setFormValues(prev => ({
+                              ...prev,
+                              [key]: { ...cat, resolution_days: Number(e.target.value) },
+                            }))}
+                            className="w-20 px-2 py-1 rounded text-sm"
+                            style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                          />
+                        ) : (
+                          <span className="text-sm font-mono">{cat.resolution_days}d</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {editing && (
+              <div className="flex items-center gap-2 pt-4">
+                <button
+                  onClick={() => mutation.mutate(formValues)}
+                  disabled={mutation.isPending}
+                  className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+                >
+                  {mutation.isPending ? 'Saving...' : 'Save Changes'}
+                </button>
+                <button
+                  onClick={() => setEditing(false)}
+                  className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                  style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Digest Settings Section                                           */
+/* ------------------------------------------------------------------ */
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function DigestSettingsSection({ scopeOrgId, readOnly }: { scopeOrgId?: string | null; readOnly?: boolean }) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<DigestSettings>({ frequency: 'disabled', day_of_week: 1, recipients: [], last_sent_at: null });
+  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['digest-settings', scopeOrgId],
+    queryFn: () => api.getDigestSettings(scopeOrgId),
+  });
+
+  const mutation = useMutation({
+    mutationFn: (values: Partial<DigestSettings>) => api.updateDigestSettings(values),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['digest-settings'] });
+      setEditing(false);
+    },
+  });
+
+  const startEdit = () => {
+    setForm(data ?? { frequency: 'disabled', day_of_week: 1, recipients: [], last_sent_at: null });
+    setEditing(true);
+  };
+
+  const handlePreview = async () => {
+    try {
+      const html = await api.previewDigest();
+      setPreviewHtml(html);
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <div
+      className="rounded-xl border"
+      style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)', animation: 'fadeIn 0.5s ease-out 0.35s both' }}
+    >
+      <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center gap-3">
+          <Mail size={18} style={{ color: 'var(--accent)' }} />
+          <div>
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Reports & Digests</h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Automated weekly/monthly email summaries</p>
+          </div>
+        </div>
+        {!readOnly && !editing && (
+          <button
+            onClick={startEdit}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+            style={{ color: 'var(--accent)', border: '1px solid var(--border)' }}
+          >
+            <Pencil size={12} />
+            Edit
+          </button>
+        )}
+      </div>
+
+      <div className="px-6 py-5 space-y-4">
+        {isLoading ? (
+          <div className="h-16 rounded-lg" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
+        ) : (
+          <>
+            <div>
+              <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Frequency</label>
+              {editing ? (
+                <select
+                  value={form.frequency}
+                  onChange={e => setForm(prev => ({ ...prev, frequency: e.target.value as DigestSettings['frequency'] }))}
+                  className="mt-1 block w-full px-3 py-2 rounded-lg text-sm"
+                  style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                >
+                  <option value="disabled">Disabled</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                </select>
+              ) : (
+                <p className="mt-1 text-sm capitalize" style={{ color: 'var(--text-primary)' }}>
+                  {(data?.frequency ?? 'disabled')}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Day of Week</label>
+              {editing ? (
+                <select
+                  value={form.day_of_week}
+                  onChange={e => setForm(prev => ({ ...prev, day_of_week: Number(e.target.value) }))}
+                  className="mt-1 block w-full px-3 py-2 rounded-lg text-sm"
+                  style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                >
+                  {DAY_NAMES.map((name, i) => (
+                    <option key={i} value={i}>{name}</option>
+                  ))}
+                </select>
+              ) : (
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-primary)' }}>
+                  {DAY_NAMES[data?.day_of_week ?? 1]}
+                </p>
+              )}
+            </div>
+
+            {data?.last_sent_at && (
+              <div>
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Last Sent</label>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                  {new Date(data.last_sent_at).toLocaleString()}
+                </p>
+              </div>
+            )}
+
+            {editing && (
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  onClick={() => mutation.mutate({ frequency: form.frequency, day_of_week: form.day_of_week, recipients: form.recipients })}
+                  disabled={mutation.isPending}
+                  className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+                >
+                  {mutation.isPending ? 'Saving...' : 'Save Changes'}
+                </button>
+                <button
+                  onClick={() => setEditing(false)}
+                  className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                  style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {!readOnly && (
+              <button
+                onClick={handlePreview}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+              >
+                Preview Digest
+              </button>
+            )}
+
+            {previewHtml && (
+              <div className="mt-4">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Preview</span>
+                  <button
+                    onClick={() => setPreviewHtml(null)}
+                    className="text-xs cursor-pointer"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Close
+                  </button>
+                </div>
+                <div
+                  className="rounded-lg border p-4 overflow-auto max-h-96"
+                  style={{ borderColor: 'var(--border)', backgroundColor: '#fff' }}
+                  dangerouslySetInnerHTML={{ __html: previewHtml }}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /*  Audit Logs Placeholder                                            */
 /* ------------------------------------------------------------------ */
 
@@ -1305,6 +1630,8 @@ export function SettingsPage() {
       <ScimTokensSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <VendorGovernanceSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <WebhookSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
+      <SlaSettingsSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
+      <DigestSettingsSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <AuditLogsSection />
     </div>
   );

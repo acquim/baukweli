@@ -69,6 +69,12 @@ class Settings(BaseSettings):
     # Sentinel
     sentinel_check_interval_hours: int = 6  # 0 = disabled
 
+    # SLA
+    sla_check_interval_hours: int = 1  # 0 = disabled
+
+    # Digest
+    digest_check_interval_hours: int = 1  # 0 = disabled
+
     # S3 (optional, for audit vault)
     s3_bucket_name: str = ""
     s3_region: str = ""

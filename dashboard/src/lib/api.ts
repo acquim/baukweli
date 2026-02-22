@@ -47,6 +47,18 @@ import type {
   VendorAppealResponse,
   VendorAppealCreateRequest,
   VendorAppealReviewRequest,
+  NotificationListResponse,
+  UnreadCountResponse,
+  SlaOverviewResponse,
+  SlaSettings,
+  BulkStatusUpdateRequest,
+  BulkStatusUpdateResponse,
+  BulkVendorUpdateRequest,
+  BulkVendorUpdateResponse,
+  RiskPredictionResponse,
+  DigestSettings,
+  ComplianceOverviewResponse,
+  AuditActivityResponse,
 } from '@/types/api';
 
 const BASE_URL = '/api/v1';
@@ -442,6 +454,139 @@ export const api = {
       throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
     }
     return res.json() as Promise<VendorAppealResponse>;
+  },
+
+  // Notification center
+  getNotifications: (params?: { page?: number; page_size?: number; type?: string; is_read?: boolean }) => {
+    const urlParams = new URLSearchParams();
+    if (params?.page !== undefined) urlParams.set('page', String(params.page));
+    if (params?.page_size !== undefined) urlParams.set('page_size', String(params.page_size));
+    if (params?.type) urlParams.set('type', params.type);
+    if (params?.is_read !== undefined) urlParams.set('is_read', String(params.is_read));
+    const qs = urlParams.toString();
+    return fetchJSON<NotificationListResponse>(qs ? `${BASE_URL}/notification-center?${qs}` : `${BASE_URL}/notification-center`);
+  },
+  markNotificationRead: async (id: string): Promise<void> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/notification-center/${id}/read`, {
+      method: 'PATCH',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+  },
+  markAllNotificationsRead: async (): Promise<void> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/notification-center/read-all`, {
+      method: 'PATCH',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+  },
+  getUnreadCount: () =>
+    fetchJSON<UnreadCountResponse>(`${BASE_URL}/notification-center/unread-count`),
+
+  // SLA tracking
+  getSlaOverview: (scopeOrgId?: string | null) =>
+    fetchJSON<SlaOverviewResponse>(withScope(`${DASH}/sla-overview`, scopeOrgId)),
+  getSlaSettings: (scopeOrgId?: string | null) =>
+    fetchJSON<SlaSettings>(withScope(`${BASE_URL}/organization/sla-settings`, scopeOrgId)),
+  updateSlaSettings: async (data: Partial<SlaSettings>): Promise<SlaSettings> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/sla-settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.json() as Promise<SlaSettings>;
+  },
+
+  // Bulk operations
+  bulkUpdateTicketStatus: async (data: BulkStatusUpdateRequest): Promise<BulkStatusUpdateResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/tickets/bulk/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.json() as Promise<BulkStatusUpdateResponse>;
+  },
+  bulkUpdateTicketVendor: async (data: BulkVendorUpdateRequest): Promise<BulkVendorUpdateResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/tickets/bulk/vendor`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.json() as Promise<BulkVendorUpdateResponse>;
+  },
+  exportTickets: async (params?: Record<string, string>): Promise<Blob> => {
+    const authHeaders = await getAuthHeaders();
+    const urlParams = new URLSearchParams(params);
+    const qs = urlParams.toString();
+    const res = await fetch(qs ? `${BASE_URL}/tickets/export?${qs}` : `${BASE_URL}/tickets/export`, {
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.blob();
+  },
+
+  // Risk prediction
+  getRiskPrediction: (scopeOrgId?: string | null) =>
+    fetchJSON<RiskPredictionResponse>(withScope(`${DASH}/risk-prediction`, scopeOrgId)),
+
+  // Digest settings
+  getDigestSettings: (scopeOrgId?: string | null) =>
+    fetchJSON<DigestSettings>(withScope(`${BASE_URL}/organization/digest-settings`, scopeOrgId)),
+  updateDigestSettings: async (data: Partial<DigestSettings>): Promise<DigestSettings> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/digest-settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.json() as Promise<DigestSettings>;
+  },
+  previewDigest: async (): Promise<string> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/organization/digest-preview`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    const data = await res.json();
+    return data.html;
+  },
+
+  // Compliance / Auditor dashboard
+  getComplianceOverview: (scopeOrgId?: string | null) =>
+    fetchJSON<ComplianceOverviewResponse>(withScope(`${DASH}/compliance-overview`, scopeOrgId)),
+  getAuditActivity: (params?: { page?: number; page_size?: number; scopeOrgId?: string | null }) => {
+    const urlParams = new URLSearchParams();
+    if (params?.page !== undefined) urlParams.set('page', String(params.page));
+    if (params?.page_size !== undefined) urlParams.set('page_size', String(params.page_size));
+    const qs = urlParams.toString();
+    const url = qs ? `${DASH}/audit-activity?${qs}` : `${DASH}/audit-activity`;
+    return fetchJSON<AuditActivityResponse>(withScope(url, params?.scopeOrgId));
+  },
+  exportCompliance: async (scopeOrgId?: string | null): Promise<Blob> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(withScope(`${DASH}/compliance-export`, scopeOrgId), {
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.blob();
+  },
+  exportVendorAccountability: async (scopeOrgId?: string | null): Promise<Blob> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(withScope(`${DASH}/vendor-accountability/export`, scopeOrgId), {
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.blob();
   },
 
   // Platform admin

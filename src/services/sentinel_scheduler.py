@@ -142,6 +142,57 @@ async def _fire_sentinel_webhooks(session: AsyncSession, org: Organization, aler
         logger.exception("Failed to fire sentinel webhook for org %s", org.id)
 
 
+async def sla_check_loop():
+    """Periodically check for SLA breaches and create notifications."""
+    from src.config import get_settings
+    from src.core.database import get_async_session
+
+    settings = get_settings()
+    interval = settings.sla_check_interval_hours * 3600
+    if interval <= 0:
+        return
+
+    logger.info("SLA check loop started (interval: %dh)", settings.sla_check_interval_hours)
+
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            async for session in get_async_session():
+                result = await session.execute(
+                    select(Organization).where(Organization.is_platform == False)  # noqa: E712
+                )
+                orgs = result.scalars().all()
+
+                for org in orgs:
+                    try:
+                        from src.services.sla import find_breached_tickets
+                        from src.services.notification_service import create_notification_for_role
+                        from src.models.user import UserRole
+
+                        breached = await find_breached_tickets(session, org.id, org)
+                        for ticket in breached:
+                            await create_notification_for_role(
+                                session,
+                                org_id=org.id,
+                                role=UserRole.PM,
+                                type="sla_breach",
+                                title=f"SLA breached: {ticket.description_clean[:80]}",
+                                body=f"Ticket in {ticket.category} has exceeded resolution deadline.",
+                                data={"ticket_id": str(ticket.id), "category": ticket.category},
+                            )
+                        if breached:
+                            logger.info(
+                                "SLA: %d breach(es) for org %s (%s)",
+                                len(breached), org.id, org.name,
+                            )
+                    except Exception:
+                        logger.exception("SLA check failed for org %s", org.id)
+
+                await session.commit()
+        except Exception:
+            logger.exception("SLA check loop iteration failed")
+
+
 async def sentinel_loop():
     """Periodically run sentinel checks for all orgs with vendor_governance settings."""
     from src.config import get_settings

@@ -7,6 +7,8 @@ import { VendorPage } from '@/pages/VendorPage'
 import { BuildingsPage } from '@/pages/BuildingsPage'
 import { TicketDetailPage } from '@/pages/TicketDetailPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { TicketsPage } from '@/pages/TicketsPage'
+import { CompliancePage } from '@/pages/CompliancePage'
 import { OrganizationsPage } from '@/pages/OrganizationsPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { setTokenGetter } from '@/lib/api'
@@ -50,8 +52,10 @@ function App() {
         <Route index element={<DashboardPage />} />
         <Route path="buildings" element={<BuildingsPage />} />
         <Route path="liability" element={<LiabilityPage />} />
+        <Route path="tickets" element={<TicketsPage />} />
         <Route path="vendors" element={<VendorPage />} />
         <Route path="ticket/:ticketId" element={<TicketDetailPage />} />
+        <Route path="compliance" element={<CompliancePage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="organizations" element={<OrganizationsPage />} />
       </Route>

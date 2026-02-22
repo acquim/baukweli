@@ -1,7 +1,7 @@
 """vendor appeals table
 
 Revision ID: 019_vendor_appeals
-Revises: 018_vendor_governance
+Revises: 018
 Create Date: 2026-02-22 12:00:00.000000
 """
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
 
 revision = "019_vendor_appeals"
-down_revision = "018_vendor_governance"
+down_revision = "018"
 branch_labels = None
 depends_on = None
 

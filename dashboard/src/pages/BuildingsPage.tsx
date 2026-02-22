@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Building2, Pencil, Check, X } from 'lucide-react';
+import { Building2, Pencil, Check, X, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
 import { ErrorFallback } from '@/components/ErrorFallback';
@@ -30,6 +30,11 @@ export function BuildingsPage() {
   const buildingsQ = useQuery({
     queryKey: ['buildings', scopeOrgId],
     queryFn: () => api.getBuildings(scopeOrgId),
+  });
+
+  const riskQ = useQuery({
+    queryKey: ['risk-prediction', scopeOrgId],
+    queryFn: () => api.getRiskPrediction(scopeOrgId),
   });
 
   const caretakersQ = useQuery({
@@ -89,6 +94,14 @@ export function BuildingsPage() {
   const buildings = buildingsQ.data?.items ?? [];
   const caretakers = caretakersQ.data?.caretakers ?? [];
 
+  // Build trajectory map from risk prediction data
+  const trajectoryMap = new Map<string, 'rising' | 'stable' | 'declining'>();
+  if (riskQ.data) {
+    for (const b of riskQ.data.buildings) {
+      trajectoryMap.set(b.building_id, b.trajectory);
+    }
+  }
+
   if (buildings.length === 0) {
     return (
       <div className="space-y-6">
@@ -126,6 +139,7 @@ export function BuildingsPage() {
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Address</th>
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>ERP ID</th>
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Risk Score</th>
+              <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Trend</th>
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Caretakers</th>
               {!isPlatformUser && <th className="text-right px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Actions</th>}
             </tr>
@@ -156,6 +170,15 @@ export function BuildingsPage() {
                   >
                     {b.risk_score.toFixed(0)}
                   </span>
+                </td>
+                <td className="px-4 py-3">
+                  {(() => {
+                    const traj = trajectoryMap.get(b.id);
+                    if (!traj) return <span style={{ color: 'var(--text-muted)' }}><Minus size={14} /></span>;
+                    const Icon = traj === 'rising' ? TrendingUp : traj === 'declining' ? TrendingDown : Minus;
+                    const color = traj === 'rising' ? '#FF3B30' : traj === 'declining' ? '#00C853' : 'var(--text-muted)';
+                    return <Icon size={14} style={{ color }} />;
+                  })()}
                 </td>
                 <td className="px-4 py-3">
                   {editingId === b.id ? (

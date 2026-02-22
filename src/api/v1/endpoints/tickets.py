@@ -1,11 +1,20 @@
 """Ticket CRUD endpoints."""
 
+import csv
+import io
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
+from src.api.v1.schemas.bulk import (
+    BulkStatusUpdateRequest,
+    BulkStatusUpdateResponse,
+    BulkVendorUpdateRequest,
+    BulkVendorUpdateResponse,
+)
 from src.api.v1.schemas.ticket import (
     TicketDetailResponse,
     TicketListResponse,
@@ -83,6 +92,58 @@ async def list_tickets(
         page=page,
         page_size=page_size,
         total_pages=total_pages,
+    )
+
+
+@router.get("/export")
+async def export_tickets(
+    session: DbSession,
+    scope: ScopedOrg,
+    current_user: PMUser,
+    building_id: UUID | None = Query(None),
+    category: str | None = Query(None),
+    is_ghost: bool | None = Query(None),
+    status: TicketStatusEnum | None = Query(None),
+):
+    """Export tickets as CSV with the same filters as list_tickets."""
+    query = (
+        select(Ticket)
+        .outerjoin(Building, Ticket.building_id == Building.id)
+        .where(*scope.filter_for(Ticket))
+    )
+
+    if building_id:
+        query = query.where(Ticket.building_id == building_id)
+    if category:
+        query = query.where(Ticket.category == category)
+    if is_ghost is not None:
+        query = query.where(Ticket.is_ghost == is_ghost)
+    if status:
+        query = query.where(Ticket.status == TicketStatus(status.value))
+
+    query = query.order_by(Ticket.ticket_created_at.desc())
+    result = await session.execute(query)
+    tickets = result.scalars().all()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "id", "building_id", "category", "status", "is_ghost",
+        "description", "unit_id", "vendor_id", "created_at",
+    ])
+    for t in tickets:
+        writer.writerow([
+            str(t.id), str(t.building_id), t.category, t.status.value,
+            t.is_ghost, t.description_clean[:200], t.unit_id,
+            str(t.vendor_id) if t.vendor_id else "",
+            t.ticket_created_at.isoformat() if t.ticket_created_at else "",
+        ])
+
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=tickets_export.csv"},
     )
 
 
@@ -280,3 +341,114 @@ async def update_ticket_vendor(
         vendor_name=vendor_name,
         warning=warning,
     )
+
+
+# ---------------------------------------------------------------------------
+# Bulk Operations
+# ---------------------------------------------------------------------------
+
+
+@router.post("/bulk/status", response_model=BulkStatusUpdateResponse)
+async def bulk_update_status(
+    session: DbSession,
+    current_user: PMUser,
+    request: BulkStatusUpdateRequest,
+) -> BulkStatusUpdateResponse:
+    """Batch status update for multiple tickets (max 100)."""
+    require_tenant_user(current_user)
+    org_id = current_user.org_id
+
+    result = await session.execute(
+        select(Ticket).where(
+            Ticket.id.in_(request.ticket_ids),
+            Ticket.org_id == org_id,
+        )
+    )
+    tickets = {t.id: t for t in result.scalars().all()}
+
+    updated = 0
+    errors: list[str] = []
+
+    for tid in request.ticket_ids:
+        ticket = tickets.get(tid)
+        if not ticket:
+            errors.append(f"Ticket {tid} not found")
+            continue
+        ticket.status = TicketStatus(request.status.value)
+        session.add(AuditLog(
+            ticket_id=ticket.id,
+            user_id=current_user.id,
+            action="status_changed",
+            details={"new_status": request.status.value, "bulk": True},
+        ))
+        updated += 1
+
+    await session.flush()
+    return BulkStatusUpdateResponse(updated_count=updated, errors=errors)
+
+
+@router.post("/bulk/vendor", response_model=BulkVendorUpdateResponse)
+async def bulk_update_vendor(
+    session: DbSession,
+    current_user: PMUser,
+    request: BulkVendorUpdateRequest,
+) -> BulkVendorUpdateResponse:
+    """Batch vendor reassignment for multiple tickets (max 100)."""
+    require_tenant_user(current_user)
+    org_id = current_user.org_id
+
+    # Validate vendor if provided
+    vendor = None
+    if request.vendor_id:
+        vendor_result = await session.execute(
+            select(Vendor).where(Vendor.id == request.vendor_id, Vendor.org_id == org_id)
+        )
+        vendor = vendor_result.scalar_one_or_none()
+        if not vendor:
+            raise HTTPException(status_code=404, detail="Vendor not found")
+
+    result = await session.execute(
+        select(Ticket).where(
+            Ticket.id.in_(request.ticket_ids),
+            Ticket.org_id == org_id,
+        )
+    )
+    tickets = {t.id: t for t in result.scalars().all()}
+
+    updated = 0
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    for tid in request.ticket_ids:
+        ticket = tickets.get(tid)
+        if not ticket:
+            errors.append(f"Ticket {tid} not found")
+            continue
+
+        if vendor and vendor.vendor_status == "blocked":
+            blocked_cats = vendor.blocked_categories or []
+            if not blocked_cats or ticket.category in blocked_cats:
+                warnings.append(
+                    f"Vendor '{vendor.name}' is blocked for ticket {tid} (category: {ticket.category})"
+                )
+
+        ticket.vendor_id = request.vendor_id
+        session.add(AuditLog(
+            ticket_id=ticket.id,
+            user_id=current_user.id,
+            action="vendor_assigned" if request.vendor_id else "vendor_unassigned",
+            details={
+                "vendor_id": str(request.vendor_id) if request.vendor_id else None,
+                "bulk": True,
+            },
+        ))
+        updated += 1
+
+    await session.flush()
+    return BulkVendorUpdateResponse(
+        updated_count=updated,
+        errors=errors,
+        warnings=warnings,
+    )
+
+

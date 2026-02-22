@@ -51,7 +51,16 @@ from src.api.v1.schemas.dashboard import (
     VendorStatusUpdateRequest,
 )
 from src.api.v1.schemas.organization import VendorGovernanceSettings
-from src.core.auth import AdminUser, CurrentUser, PMUser, ScopedOrg, is_platform_user, require_tenant_user
+from src.api.v1.schemas.compliance import (
+    AuditActivityEntry,
+    AuditActivityResponse,
+    ComplianceOverviewResponse,
+    EvidenceByCategoryItem,
+    VendorGovernanceSummary,
+)
+from src.api.v1.schemas.risk import RiskPredictionResponse
+from src.api.v1.schemas.sla import SlaOverviewResponse
+from src.core.auth import AdminUser, AuditorUser, CurrentUser, PMUser, ScopedOrg, is_platform_user, require_tenant_user
 from src.core.database import get_async_session
 from src.models.audit_log import AuditLog
 from src.models.building import Building
@@ -1251,33 +1260,18 @@ async def _build_ticket_evidence(
             delta = entry.ticket_created_at - prev.ticket_created_at
             entry.gap_days_from_previous = delta.days
 
-    # SLA computation
-    DEFAULT_SLA: dict[str, dict] = {
-        "LEGAL_MOLD": {"response_hours": 24, "resolution_days": 14},
-        "SAFETY_FIRE": {"response_hours": 4, "resolution_days": 7},
-        "MEP_ELECTRIC": {"response_hours": 24, "resolution_days": 14},
-        "default": {"response_hours": 72, "resolution_days": 30},
-    }
+    # SLA computation — uses shared service
+    from src.services.sla import compute_sla_status as _compute_sla
+
     sla_response_deadline = None
     sla_resolution_deadline = None
     sla_status = None
 
     if ticket.status.value != "resolved":
-        sla_cfg = DEFAULT_SLA.get(ticket.category, DEFAULT_SLA["default"])
-        created = ticket.ticket_created_at
-        sla_response_deadline = created + timedelta(hours=sla_cfg["response_hours"])
-        sla_resolution_deadline = created + timedelta(days=sla_cfg["resolution_days"])
-
-        now = created.tzinfo and datetime.now(created.tzinfo) or datetime.utcnow()
-        if now > sla_resolution_deadline:
-            sla_status = "breached"
-        else:
-            remaining = (sla_resolution_deadline - now).total_seconds()
-            total = (sla_resolution_deadline - created).total_seconds()
-            if total > 0 and remaining / total < 0.25:
-                sla_status = "at_risk"
-            else:
-                sla_status = "on_track"
+        _sla = _compute_sla(ticket.ticket_created_at, ticket.category)
+        sla_response_deadline = _sla["response_deadline"]
+        sla_resolution_deadline = _sla["resolution_deadline"]
+        sla_status = _sla["status"]
 
     # Vendor info
     vendor_info = VendorInfo.model_validate(ticket.vendor) if ticket.vendor else None
@@ -2295,4 +2289,245 @@ async def review_vendor_appeal(
         reviewer_notes=appeal.reviewer_notes,
         reviewed_at=appeal.reviewed_at,
         created_at=appeal.created_at,
+    )
+
+
+# ---------------------------------------------------------------------------
+# SLA Overview
+# ---------------------------------------------------------------------------
+
+@router.get("/sla-overview", response_model=SlaOverviewResponse)
+async def get_sla_overview(
+    scope: ScopedOrg,
+    current_user: PMUser,
+    session: AsyncSession = Depends(get_async_session),
+) -> SlaOverviewResponse:
+    """Portfolio-wide SLA compliance overview for unresolved tickets."""
+    from src.services.sla import compute_sla_overview
+
+    org = None
+    if scope.org_id:
+        result = await session.execute(
+            select(Organization).where(Organization.id == scope.org_id)
+        )
+        org = result.scalar_one_or_none()
+
+    data = await compute_sla_overview(session, scope.org_id or current_user.org_id, org)
+    return SlaOverviewResponse(**data)
+
+
+# ---------------------------------------------------------------------------
+# Risk Prediction
+# ---------------------------------------------------------------------------
+
+@router.get("/risk-prediction", response_model=RiskPredictionResponse)
+async def get_risk_prediction(
+    scope: ScopedOrg,
+    current_user: PMUser,
+    session: AsyncSession = Depends(get_async_session),
+) -> RiskPredictionResponse:
+    """Predictive risk scores for all buildings in the org."""
+    from src.services.risk_predictor import predict_portfolio_risk
+
+    data = await predict_portfolio_risk(session, scope.org_id or current_user.org_id)
+    return RiskPredictionResponse(**data)
+
+
+# ---------------------------------------------------------------------------
+# Compliance / Auditor Dashboard
+# ---------------------------------------------------------------------------
+
+@router.get("/compliance-overview", response_model=ComplianceOverviewResponse)
+async def get_compliance_overview(
+    scope: ScopedOrg,
+    current_user: AuditorUser,
+    session: AsyncSession = Depends(get_async_session),
+) -> ComplianceOverviewResponse:
+    """Aggregated compliance overview for auditors — evidence, SLA, vendor governance."""
+    org_id = scope.org_id or current_user.org_id
+
+    # Total buildings
+    total_buildings = await session.scalar(
+        select(func.count()).select_from(
+            select(Building.id).where(*scope.filter_for(Building)).subquery()
+        )
+    ) or 0
+
+    # Total tickets
+    total_tickets = await session.scalar(
+        select(func.count()).select_from(
+            select(Ticket.id).where(*scope.filter_for(Ticket)).subquery()
+        )
+    ) or 0
+
+    # Total inspections (via ticket org scope)
+    insp_count = await session.scalar(
+        select(func.count()).select_from(
+            select(Inspection.id)
+            .join(Ticket, Inspection.ticket_id == Ticket.id)
+            .where(*scope.filter_for(Ticket))
+            .subquery()
+        )
+    ) or 0
+
+    # Evidence completion by category
+    categories_result = await session.execute(
+        select(Ticket.category, func.count(Ticket.id).label("cnt"))
+        .where(*scope.filter_for(Ticket))
+        .group_by(Ticket.category)
+    )
+    cat_totals = {row[0]: row[1] for row in categories_result}
+
+    # Tickets with at least one inspection
+    inspected_result = await session.execute(
+        select(Ticket.category, func.count(func.distinct(Ticket.id)).label("cnt"))
+        .join(Inspection, Inspection.ticket_id == Ticket.id)
+        .where(*scope.filter_for(Ticket))
+        .group_by(Ticket.category)
+    )
+    cat_inspected = {row[0]: row[1] for row in inspected_result}
+
+    evidence_items = []
+    total_completion = 0.0
+    for cat, total in sorted(cat_totals.items()):
+        inspected = cat_inspected.get(cat, 0)
+        pct = round(inspected / total * 100, 1) if total > 0 else 0.0
+        evidence_items.append(EvidenceByCategoryItem(
+            category=cat,
+            total_tickets=total,
+            with_inspection=inspected,
+            completion_pct=pct,
+        ))
+        total_completion += pct
+
+    evidence_avg = round(total_completion / max(len(cat_totals), 1), 1)
+
+    # SLA overview
+    from src.services.sla import compute_sla_overview
+    sla = await compute_sla_overview(session, org_id)
+
+    # Vendor governance summary
+    vendor_result = await session.execute(
+        select(Vendor.vendor_status, func.count(Vendor.id))
+        .where(*scope.filter_for(Vendor))
+        .group_by(Vendor.vendor_status)
+    )
+    governance = VendorGovernanceSummary()
+    for status_val, count in vendor_result:
+        s = status_val or "active"
+        if s == "active":
+            governance.active = count
+        elif s == "warning":
+            governance.warning = count
+        elif s == "probation":
+            governance.probation = count
+        elif s in ("block", "blocked"):
+            governance.blocked += count
+
+    return ComplianceOverviewResponse(
+        evidence_completion_avg=evidence_avg,
+        evidence_by_category=evidence_items,
+        sla_compliance_pct=sla["compliance_pct"],
+        sla_by_category=sla["by_category"],
+        vendor_governance_summary=governance,
+        total_buildings=total_buildings,
+        total_tickets=total_tickets,
+        total_inspections=insp_count,
+    )
+
+
+@router.get("/audit-activity", response_model=AuditActivityResponse)
+async def get_audit_activity(
+    scope: ScopedOrg,
+    current_user: AuditorUser,
+    session: AsyncSession = Depends(get_async_session),
+    page: int = 1,
+    page_size: int = 20,
+) -> AuditActivityResponse:
+    """Paginated portfolio-wide audit log with ticket+building+user context."""
+    from sqlalchemy.orm import aliased
+
+    # Build query joining audit_log → ticket → building, and audit_log → user
+    query = (
+        select(
+            AuditLog,
+            Ticket.description_clean,
+            Building.address,
+            User.email,
+        )
+        .outerjoin(Ticket, AuditLog.ticket_id == Ticket.id)
+        .outerjoin(Building, Ticket.building_id == Building.id)
+        .outerjoin(User, AuditLog.user_id == User.id)
+    )
+
+    # Org scoping — prefer audit_log.org_id if set, fallback to ticket.org_id
+    org_filters = scope.filter_for(Ticket)
+    if org_filters:
+        query = query.where(*org_filters)
+
+    # Total count
+    count_q = select(func.count()).select_from(query.subquery())
+    total = await session.scalar(count_q) or 0
+
+    # Paginate
+    offset = (page - 1) * page_size
+    query = query.order_by(AuditLog.created_at.desc()).offset(offset).limit(page_size)
+    result = await session.execute(query)
+    rows = result.all()
+
+    entries = []
+    for audit_log, desc, address, email in rows:
+        entries.append(AuditActivityEntry(
+            id=audit_log.id,
+            ticket_id=audit_log.ticket_id,
+            ticket_description=desc,
+            building_address=address,
+            user_email=email,
+            action=audit_log.action,
+            details=audit_log.details,
+            created_at=audit_log.created_at,
+        ))
+
+    return AuditActivityResponse(
+        entries=entries,
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/compliance-export")
+async def export_compliance(
+    scope: ScopedOrg,
+    current_user: AuditorUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Export compliance overview as CSV."""
+    import csv as _csv
+
+    org_id = scope.org_id or current_user.org_id
+
+    from src.services.sla import compute_sla_overview
+    sla = await compute_sla_overview(session, org_id)
+
+    output = io.StringIO()
+    writer = _csv.writer(output)
+    writer.writerow(["metric", "value"])
+    writer.writerow(["sla_compliance_pct", sla["compliance_pct"]])
+    writer.writerow(["total_tracked", sla["total_tracked"]])
+    writer.writerow(["on_track", sla["on_track_count"]])
+    writer.writerow(["at_risk", sla["at_risk_count"]])
+    writer.writerow(["breached", sla["breached_count"]])
+
+    for cat_stat in sla["by_category"]:
+        writer.writerow([
+            f"category_{cat_stat['category']}_total",
+            cat_stat["total"],
+        ])
+
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=compliance_export.csv"},
     )
