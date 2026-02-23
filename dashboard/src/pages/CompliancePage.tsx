@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 import { Shield, Download, ChevronLeft, ChevronRight, FileText, AlertTriangle, Search, Send } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -93,6 +93,7 @@ export function CompliancePage() {
       action_category: activityTab || undefined,
       scopeOrgId,
     }),
+    placeholderData: keepPreviousData,
   });
 
   const { data: gaps, isLoading: gapsLoading } = useQuery({
@@ -109,6 +110,7 @@ export function CompliancePage() {
       return api.getComplianceGaps(params as any);
     },
     enabled: gapFilter !== null,
+    placeholderData: keepPreviousData,
   });
 
   const handleExportCsv = useCallback(async () => {
@@ -176,7 +178,7 @@ export function CompliancePage() {
   });
 
   return (
-    <div className="space-y-6" style={{ animation: 'fadeIn 0.3s ease-out both' }}>
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
