@@ -44,6 +44,15 @@ def build_fact_sheet(
     """Build the structured fact sheet JSON."""
     moisture = _extract_moisture_readings(inspection.metadata_)
 
+    # Build evidence integrity section from photo hashes
+    photo_hashes = getattr(inspection, "photo_hashes", None) or {}
+    evidence_integrity = None
+    if photo_hashes:
+        evidence_integrity = {
+            "algorithm": "SHA-256",
+            "photo_hashes": photo_hashes,
+        }
+
     return {
         "schema_version": "1.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -55,6 +64,7 @@ def build_fact_sheet(
             "notes": inspection.notes,
             "photo_count": len(inspection.photo_urls or []),
             "photo_urls": inspection.photo_urls or [],
+            "photo_hashes": photo_hashes,
         },
         "ticket": {
             "id": str(ticket.id),
@@ -70,6 +80,7 @@ def build_fact_sheet(
             "moisture_readings": moisture,
             "moisture_count": len(moisture),
             "metadata_keys": list((inspection.metadata_ or {}).keys()),
+            "evidence_integrity": evidence_integrity,
         },
     }
 

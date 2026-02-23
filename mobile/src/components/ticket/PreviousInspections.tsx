@@ -2,7 +2,7 @@
  * Collapsible component showing previous inspections for ghost-related tickets
  */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -15,12 +15,21 @@ import { useQueries } from '@tanstack/react-query';
 import { apiClient } from '@/services/api/client';
 import { useAppStore } from '@/store';
 import { parseUTC } from '@/utils/date';
+import { analyzeRecurrence, type AlertLevel } from '@/utils/recurrenceAnalysis';
 
 interface PreviousInspectionsProps {
   ghostRelatedIds: string[];
+  currentCategory?: string;
 }
 
-export function PreviousInspections({ ghostRelatedIds }: PreviousInspectionsProps) {
+const ALERT_COLORS: Record<AlertLevel, { bg: string; border: string; text: string }> = {
+  none: { bg: 'transparent', border: 'transparent', text: '#5A7A94' },
+  info: { bg: 'rgba(0, 242, 255, 0.08)', border: 'rgba(0, 242, 255, 0.25)', text: '#00F2FF' },
+  warning: { bg: 'rgba(255, 171, 0, 0.1)', border: 'rgba(255, 171, 0, 0.3)', text: '#FFAB00' },
+  critical: { bg: 'rgba(255, 59, 48, 0.1)', border: 'rgba(255, 59, 48, 0.25)', text: '#FF3B30' },
+};
+
+export function PreviousInspections({ ghostRelatedIds, currentCategory }: PreviousInspectionsProps) {
   const [expanded, setExpanded] = useState(false);
   const router = useRouter();
   const { isOnline } = useAppStore();
@@ -47,6 +56,21 @@ export function PreviousInspections({ ghostRelatedIds }: PreviousInspectionsProp
     return sum + (q.data?.items?.length || 0);
   }, 0);
 
+  // Recurrence analysis from loaded ticket dates
+  const recurrenceAlert = useMemo(() => {
+    if (!expanded || !currentCategory) return null;
+
+    const dates: string[] = [];
+    for (const q of ticketQueries) {
+      if (q.data?.ticket_created_at) {
+        dates.push(q.data.ticket_created_at);
+      }
+    }
+    if (dates.length === 0) return null;
+
+    return analyzeRecurrence(dates, currentCategory);
+  }, [expanded, ticketQueries, currentCategory]);
+
   return (
     <View style={styles.container}>
       <TouchableOpacity
@@ -62,6 +86,41 @@ export function PreviousInspections({ ghostRelatedIds }: PreviousInspectionsProp
 
       {expanded && (
         <View style={styles.content}>
+          {/* Recurrence alert banner */}
+          {recurrenceAlert && recurrenceAlert.level !== 'none' && (
+            <View
+              style={[
+                styles.alertBanner,
+                {
+                  backgroundColor: ALERT_COLORS[recurrenceAlert.level].bg,
+                  borderColor: ALERT_COLORS[recurrenceAlert.level].border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.alertTitle,
+                  { color: ALERT_COLORS[recurrenceAlert.level].text },
+                ]}
+              >
+                {recurrenceAlert.level === 'critical'
+                  ? 'Accelerating Recurrence Detected'
+                  : recurrenceAlert.level === 'warning'
+                  ? 'Frequent Recurrence Pattern'
+                  : 'Recurring Issue'}
+              </Text>
+              <Text style={styles.alertDetail}>
+                {recurrenceAlert.count} occurrences
+                {recurrenceAlert.avgIntervalDays
+                  ? ` · avg ${recurrenceAlert.avgIntervalDays}d apart`
+                  : ''}
+                {recurrenceAlert.isAccelerating ? ' · intervals shortening' : ''}
+              </Text>
+              {recurrenceAlert.tip && (
+                <Text style={styles.alertTip}>{recurrenceAlert.tip}</Text>
+              )}
+            </View>
+          )}
           {!isOnline && (
             <Text style={styles.offlineNote}>
               📵 Offline — limited data available
@@ -241,5 +300,26 @@ const styles = StyleSheet.create({
   errorText: {
     color: '#FF3B30',
     fontSize: 12,
+  },
+  alertBanner: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 10,
+  },
+  alertTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  alertDetail: {
+    color: '#8FA3B8',
+    fontSize: 12,
+  },
+  alertTip: {
+    color: '#FFAB00',
+    fontSize: 12,
+    fontStyle: 'italic',
+    marginTop: 4,
   },
 });

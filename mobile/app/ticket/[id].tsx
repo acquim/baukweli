@@ -144,7 +144,10 @@ export default function TicketDetailScreen() {
         )}
 
         {ticket.is_ghost && ticket.ghost_related_ids && ticket.ghost_related_ids.length > 0 && (
-          <PreviousInspections ghostRelatedIds={ticket.ghost_related_ids} />
+          <PreviousInspections
+            ghostRelatedIds={ticket.ghost_related_ids}
+            currentCategory={ticket.category}
+          />
         )}
 
         {ticket.human_flagged && (

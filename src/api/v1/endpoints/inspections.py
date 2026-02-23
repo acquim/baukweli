@@ -77,25 +77,28 @@ async def create_inspection(
 
     # Upload photos
     uploaded_urls = []
+    photo_hashes = {}
     if photos:
         handler = FileUploadHandler()
         for photo in photos:
             if photo.filename and photo.size and photo.size > 0:
                 content = await photo.read()
                 try:
-                    url = await handler.save_file(
+                    url, sha256_hex = await handler.save_file(
                         file_content=content,
                         filename=photo.filename,
                         content_type=photo.content_type or "image/jpeg",
                         inspection_id=inspection.id,
                     )
                     uploaded_urls.append(url)
-                except ValueError as e:
+                    photo_hashes[url] = sha256_hex
+                except ValueError:
                     # Log but don't fail the whole request
                     pass
 
-    # Update inspection with photo URLs
+    # Update inspection with photo URLs and hashes
     inspection.photo_urls = uploaded_urls
+    inspection.photo_hashes = photo_hashes or None
 
     # Update ticket status to INSPECTED
     ticket.status = TicketStatus.INSPECTED
@@ -322,24 +325,30 @@ async def add_photos_to_inspection(
 
     handler = FileUploadHandler()
     new_urls = []
+    new_hashes = {}
 
     for photo in photos:
         if photo.filename and photo.size and photo.size > 0:
             content = await photo.read()
             try:
-                url = await handler.save_file(
+                url, sha256_hex = await handler.save_file(
                     file_content=content,
                     filename=photo.filename,
                     content_type=photo.content_type or "image/jpeg",
                     inspection_id=inspection.id,
                 )
                 new_urls.append(url)
+                new_hashes[url] = sha256_hex
             except ValueError:
                 pass
 
-    # Append new URLs to existing
+    # Append new URLs and hashes to existing
     existing_urls = inspection.photo_urls or []
     inspection.photo_urls = existing_urls + new_urls
+
+    existing_hashes = inspection.photo_hashes or {}
+    existing_hashes.update(new_hashes)
+    inspection.photo_hashes = existing_hashes or None
 
     await session.commit()
     await session.refresh(inspection)

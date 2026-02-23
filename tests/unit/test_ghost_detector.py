@@ -22,6 +22,8 @@ def make_ticket(
     description: str,
     days_ago: int = 0,
     unit_id: str | None = None,
+    floor_count: int = 5,
+    units_per_floor: int = 4,
 ) -> TicketData:
     """Helper to create test ticket data."""
     return TicketData(
@@ -31,6 +33,8 @@ def make_ticket(
         category=category,
         description=description,
         created_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
+        floor_count=floor_count,
+        units_per_floor=units_per_floor,
     )
 
 
@@ -295,3 +299,59 @@ class TestGhostClusters:
         clusters = find_ghost_clusters(results)
         assert len(clusters) == 1
         assert len(clusters[0]) == 3
+
+
+class TestRiserCorrelation:
+    """Tests for vertical riser correlation in ghost detection."""
+
+    def test_same_column_different_floors_detected(self):
+        """Tickets in same column but different floors should be riser-linked."""
+        building = uuid.uuid4()
+
+        # Unit 101 = floor 1, position 1; unit 201 = floor 2, position 1
+        old_ticket = make_ticket(
+            building, "MEP_PLUMBING", "Wasserschaden an der Decke",
+            days_ago=30, unit_id="101",
+        )
+        new_ticket = make_ticket(
+            building, "MEP_PLUMBING", "Wasser tropft von der Decke",
+            days_ago=0, unit_id="201",
+        )
+
+        result = detect_ghost_ticket(new_ticket, [old_ticket])
+        assert result.riser_linked_ids is not None
+        assert str(old_ticket.id) in result.riser_linked_ids
+
+    def test_different_columns_not_riser_linked(self):
+        """Tickets in different columns should NOT be riser-linked."""
+        building = uuid.uuid4()
+
+        # Unit 101 = pos 1; unit 202 = pos 2
+        old_ticket = make_ticket(
+            building, "MEP_PLUMBING", "Wasserschaden an der Decke",
+            days_ago=30, unit_id="101",
+        )
+        new_ticket = make_ticket(
+            building, "MEP_PLUMBING", "Wasser tropft von der Decke",
+            days_ago=0, unit_id="202",
+        )
+
+        result = detect_ghost_ticket(new_ticket, [old_ticket])
+        assert result.riser_linked_ids is None
+
+    def test_same_unit_not_riser_linked(self):
+        """Tickets in the SAME unit should not appear in riser_linked_ids."""
+        building = uuid.uuid4()
+
+        old_ticket = make_ticket(
+            building, "MEP_PLUMBING", "Wasserschaden",
+            days_ago=30, unit_id="101",
+        )
+        new_ticket = make_ticket(
+            building, "MEP_PLUMBING", "Wasserschaden an der Decke",
+            days_ago=0, unit_id="101",
+        )
+
+        result = detect_ghost_ticket(new_ticket, [old_ticket])
+        # Same unit → won't be in riser_linked (riser requires DIFFERENT units)
+        assert result.riser_linked_ids is None

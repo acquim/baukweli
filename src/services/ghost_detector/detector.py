@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from src.config import get_settings
 from src.services.nlp.pii_redactor import get_nlp_model
 from src.services.nlp.taxonomy import MaintenanceCategory, are_categories_related
+from src.utils.unit_parser import parse_unit_position
 
 
 @dataclass
@@ -23,6 +24,8 @@ class TicketData:
     category: MaintenanceCategory
     description: str
     created_at: datetime
+    floor_count: int = 5
+    units_per_floor: int = 4
 
 
 @dataclass
@@ -33,6 +36,7 @@ class GhostDetectionResult:
     related_ticket_ids: list[str]
     similarity_scores: dict[str, float]
     confidence: float
+    riser_linked_ids: list[str] | None = None
 
 
 def compute_text_similarity(text1: str, text2: str) -> float:
@@ -143,6 +147,58 @@ def detect_ghost_ticket(
             related_tickets.append(ticket_id_str)
             similarity_scores[ticket_id_str] = similarity
 
+    # --- Vertical Riser Correlation ---
+    # Tickets in the same building, different units, same column position,
+    # and related categories may indicate vertical propagation (e.g. pipe riser leak).
+    riser_linked: list[str] = []
+    riser_similarity_threshold = 0.5  # Lower threshold for riser candidates
+
+    if ticket.unit_id:
+        _, ticket_col = parse_unit_position(
+            ticket.unit_id, ticket.floor_count, ticket.units_per_floor
+        )
+        if ticket_col > 0:
+            for hist_ticket in historical_tickets:
+                if hist_ticket.id == ticket.id:
+                    continue
+                if hist_ticket.building_id != ticket.building_id:
+                    continue
+                if not hist_ticket.unit_id or hist_ticket.unit_id == ticket.unit_id:
+                    continue
+                if hist_ticket.created_at < window_start:
+                    continue
+                if hist_ticket.created_at >= ticket.created_at:
+                    continue
+
+                _, hist_col = parse_unit_position(
+                    hist_ticket.unit_id, hist_ticket.floor_count, hist_ticket.units_per_floor
+                )
+                if hist_col != ticket_col or hist_col == 0:
+                    continue
+
+                # Check category relationship
+                try:
+                    t_cat = (
+                        MaintenanceCategory(ticket.category)
+                        if isinstance(ticket.category, str)
+                        else ticket.category
+                    )
+                    h_cat = (
+                        MaintenanceCategory(hist_ticket.category)
+                        if isinstance(hist_ticket.category, str)
+                        else hist_ticket.category
+                    )
+                except ValueError:
+                    continue
+
+                if not are_categories_related(t_cat, h_cat):
+                    continue
+
+                # Use lower similarity threshold for riser candidates
+                sim = compute_text_similarity(ticket.description, hist_ticket.description)
+                if sim >= riser_similarity_threshold:
+                    riser_linked.append(str(hist_ticket.id))
+
     is_ghost = len(related_tickets) > 0
 
     # Calculate confidence based on number of matches and similarity scores
@@ -158,6 +214,7 @@ def detect_ghost_ticket(
         related_ticket_ids=related_tickets,
         similarity_scores=similarity_scores,
         confidence=confidence,
+        riser_linked_ids=riser_linked or None,
     )
 
 

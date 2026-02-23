@@ -226,6 +226,14 @@ async def run_ingestion_pipeline(
             {building_cache[pt.building_id] for pt in new_processed if pt.building_id in building_cache}
         )
 
+        # Fetch building metadata for riser correlation
+        building_meta_stmt = select(Building).where(Building.id.in_(building_ids))
+        building_meta_result = await session.execute(building_meta_stmt)
+        building_meta = {
+            b.id: (b.floor_count or 5, b.units_per_floor or 4)
+            for b in building_meta_result.scalars()
+        }
+
         # Fetch historical tickets for ghost detection
         historical_stmt = select(Ticket).where(Ticket.building_id.in_(building_ids))
         historical_result = await session.execute(historical_stmt)
@@ -237,6 +245,8 @@ async def run_ingestion_pipeline(
                 category=t.category,
                 description=t.description_clean,
                 created_at=t.ticket_created_at,
+                floor_count=building_meta.get(t.building_id, (5, 4))[0],
+                units_per_floor=building_meta.get(t.building_id, (5, 4))[1],
             )
             for t in historical_result.scalars()
         ]
@@ -275,6 +285,7 @@ async def run_ingestion_pipeline(
             session.add(raw_ticket)
 
             # Detect ghost
+            bld_fc, bld_upf = building_meta.get(building_uuid, (5, 4))
             ticket_data = TicketData(
                 id=ticket.id,
                 building_id=building_uuid,
@@ -282,6 +293,8 @@ async def run_ingestion_pipeline(
                 category=pt.category_normalized,
                 description=pt.description_clean,
                 created_at=pt.created_at,
+                floor_count=bld_fc,
+                units_per_floor=bld_upf,
             )
 
             ghost_result = detect_ghost_ticket(ticket_data, historical_tickets)

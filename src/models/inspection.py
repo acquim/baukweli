@@ -40,6 +40,10 @@ class Inspection(Base):
         ARRAY(String),
         nullable=True,
     )
+    photo_hashes: Mapped[dict | None] = mapped_column(
+        JSONB,
+        nullable=True,
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     latitude: Mapped[float | None] = mapped_column(nullable=True)
     longitude: Mapped[float | None] = mapped_column(nullable=True)

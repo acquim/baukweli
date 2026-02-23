@@ -1,6 +1,28 @@
 @import "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
 @import "tailwindcss";
 
+@theme {
+  --color-surface: var(--bg-primary);
+  --color-card: var(--bg-card);
+  --color-card-hover: var(--bg-card-hover);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-stroke: var(--border);
+  --color-cobalt: var(--bau-cobalt);
+  --color-cyan: var(--ukweli-cyan);
+  --color-truth: var(--truth-green);
+  --color-risk: var(--risk-amber);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-text-light: var(--text-light);
+  --font-sans: 'IBM Plex Sans', 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
 :root {
   /* BAUKWELI Brand — Dark Schema */
   --bg-primary: #0A1018;

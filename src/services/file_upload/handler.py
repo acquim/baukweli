@@ -1,5 +1,6 @@
 """File upload handler for inspection photos."""
 
+import hashlib
 import os
 import uuid
 from datetime import UTC, datetime
@@ -32,9 +33,9 @@ class FileUploadHandler:
         filename: str,
         content_type: str,
         inspection_id: uuid.UUID,
-    ) -> str:
+    ) -> tuple[str, str]:
         """
-        Save an uploaded file and return its URL path.
+        Save an uploaded file and return its URL path and SHA-256 hash.
 
         Args:
             file_content: The file binary content
@@ -43,7 +44,7 @@ class FileUploadHandler:
             inspection_id: Associated inspection UUID
 
         Returns:
-            Relative URL path to the saved file
+            Tuple of (relative URL path, SHA-256 hex digest)
 
         Raises:
             ValueError: If file type is not allowed or file is too large
@@ -78,18 +79,22 @@ class FileUploadHandler:
         unique_filename = f"{uuid.uuid4()}{ext}"
         file_path = target_dir / unique_filename
 
+        # Compute SHA-256 hash before writing
+        sha256_hex = hashlib.sha256(file_content).hexdigest()
+
         # Write file
         async with aiofiles.open(file_path, "wb") as f:
             await f.write(file_content)
 
-        # Return relative URL path
-        return f"/uploads/inspections/{inspection_id}/{date_str}/{unique_filename}"
+        # Return relative URL path and hash
+        url = f"/uploads/inspections/{inspection_id}/{date_str}/{unique_filename}"
+        return url, sha256_hex
 
     async def save_files(
         self,
         files: list[tuple[bytes, str, str]],
         inspection_id: uuid.UUID,
-    ) -> list[str]:
+    ) -> list[tuple[str, str]]:
         """
         Save multiple files for an inspection.
 
@@ -98,13 +103,13 @@ class FileUploadHandler:
             inspection_id: Associated inspection UUID
 
         Returns:
-            List of URL paths to saved files
+            List of (URL path, SHA-256 hash) tuples
         """
-        urls = []
+        results = []
         for content, filename, content_type in files:
-            url = await self.save_file(content, filename, content_type, inspection_id)
-            urls.append(url)
-        return urls
+            result = await self.save_file(content, filename, content_type, inspection_id)
+            results.append(result)
+        return results
 
     def delete_file(self, url_path: str) -> bool:
         """

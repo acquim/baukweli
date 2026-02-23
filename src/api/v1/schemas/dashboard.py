@@ -357,6 +357,8 @@ class VendorAppealResponse(BaseModel):
     reviewer_notes: str | None = None
     reviewed_at: datetime | None = None
     created_at: datetime
+    estimated_leakage: float | None = None
+    leakage_details: dict | None = None
 
 
 class VendorAppealListResponse(BaseModel):

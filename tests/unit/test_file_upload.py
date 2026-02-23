@@ -36,7 +36,7 @@ class TestFileUploadHandler:
         inspection_id = uuid.uuid4()
         content = b"fake image content"
 
-        url = await handler.save_file(
+        url, sha256_hex = await handler.save_file(
             file_content=content,
             filename="test.jpg",
             content_type="image/jpeg",
@@ -45,14 +45,17 @@ class TestFileUploadHandler:
 
         assert url.startswith("/uploads/inspections/")
         assert str(inspection_id) in url
+        assert len(sha256_hex) == 64  # SHA-256 hex digest is 64 chars
 
     @pytest.mark.asyncio
     async def test_save_file_writes_content(self, handler):
         """Test that file content is actually written."""
+        import hashlib
+
         inspection_id = uuid.uuid4()
         content = b"fake image content xyz"
 
-        url = await handler.save_file(
+        url, sha256_hex = await handler.save_file(
             file_content=content,
             filename="test.jpg",
             content_type="image/jpeg",
@@ -66,6 +69,10 @@ class TestFileUploadHandler:
 
         with open(file_path, "rb") as f:
             assert f.read() == content
+
+        # Verify SHA-256 hash matches
+        expected_hash = hashlib.sha256(content).hexdigest()
+        assert sha256_hex == expected_hash
 
     @pytest.mark.asyncio
     async def test_invalid_content_type_raises(self, handler):
@@ -111,11 +118,12 @@ class TestFileUploadHandler:
             (b"content2", "photo2.png", "image/png"),
         ]
 
-        urls = await handler.save_files(files, inspection_id)
+        results = await handler.save_files(files, inspection_id)
 
-        assert len(urls) == 2
-        for url in urls:
+        assert len(results) == 2
+        for url, sha256_hex in results:
             assert handler.get_file_path(url) is not None
+            assert len(sha256_hex) == 64
 
     def test_delete_file(self, handler, temp_upload_dir):
         """Test file deletion."""

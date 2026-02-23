@@ -21,6 +21,7 @@ dependencies = [
     "pyjwt[crypto]>=2.8.0",
     "httpx>=0.26.0",
     "thefuzz[speedup]>=0.20.0",
+    "qrcode[pil]>=7.4",
 ]
 
 [project.optional-dependencies]

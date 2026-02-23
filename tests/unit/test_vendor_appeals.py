@@ -79,6 +79,11 @@ async def test_create_appeal_for_blocked_vendor(auth_client, appeal_data):
     assert data["vendor_id"] == str(vendor.id)
     assert data["appeal_reason"] == "Vendor has improved their processes"
     assert data["status"] == "pending"
+    # Leakage fields should be populated (vendor has 5 ghost tickets)
+    assert data["estimated_leakage"] is not None
+    assert data["estimated_leakage"] > 0
+    assert data["leakage_details"] is not None
+    assert data["leakage_details"]["ghost_count"] == 5
 
 
 @pytest.mark.asyncio

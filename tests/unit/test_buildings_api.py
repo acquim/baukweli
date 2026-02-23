@@ -7,7 +7,8 @@ import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.v1.endpoints.buildings import get_risk_level, parse_unit_position
+from src.api.v1.endpoints.buildings import get_risk_level
+from src.utils.unit_parser import parse_unit_position
 from src.models.building import Building
 from src.models.building_assignment import BuildingAssignment
 from src.models.user import User, UserRole

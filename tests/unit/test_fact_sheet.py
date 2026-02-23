@@ -38,6 +38,10 @@ def sample_inspection():
         created_at=datetime(2024, 6, 15, 10, 30, 0, tzinfo=timezone.utc),
         notes="Visible mold on north wall",
         photo_urls=["photo1.jpg", "photo2.jpg"],
+        photo_hashes={
+            "photo1.jpg": "abc123def456",
+            "photo2.jpg": "789ghi012jkl",
+        },
         metadata_={
             "moisture_scan": [
                 {"zone": "north_wall", "value": 78},
@@ -69,6 +73,15 @@ def test_build_fact_sheet_structure(sample_inspection, sample_ticket):
     # Evidence
     assert sheet["evidence"]["moisture_count"] == 2
     assert len(sheet["evidence"]["moisture_readings"]) == 2
+
+    # Evidence integrity
+    integrity = sheet["evidence"]["evidence_integrity"]
+    assert integrity is not None
+    assert integrity["algorithm"] == "SHA-256"
+    assert integrity["photo_hashes"]["photo1.jpg"] == "abc123def456"
+
+    # Photo hashes in inspection section
+    assert sheet["inspection"]["photo_hashes"]["photo2.jpg"] == "789ghi012jkl"
 
 
 def test_extract_moisture_from_dict():

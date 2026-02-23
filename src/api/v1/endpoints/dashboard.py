@@ -757,7 +757,7 @@ async def get_vendor_deep_dive(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Vendor deep-dive: recurrence gap, ghost cost, alternative vendors, ghost buildings."""
-    from src.api.v1.endpoints.buildings import parse_unit_position
+    from src.utils.unit_parser import parse_unit_position
 
     result = await session.execute(
         select(Vendor)
@@ -1459,12 +1459,25 @@ async def generate_ticket_report(
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(auto=True, margin=20)
 
+    # Generate QR code for deep-link
+    try:
+        from src.utils.qr_generator import generate_qr_bytes
+        qr_bytes = generate_qr_bytes(f"https://app.baukweli.com/ticket/{ticket_id}")
+    except Exception:
+        qr_bytes = None
+
     # ─── Page 1: Executive Summary ───
     pdf.add_page()
 
     pdf.set_font("Helvetica", "B", 22)
     pdf.set_text_color(10, 16, 24)
     pdf.cell(0, 12, "BAUKWELI LIABILITY SHIELD", new_x="LMARGIN", new_y="NEXT")
+
+    # Embed QR code in header area
+    if qr_bytes:
+        qr_y = pdf.get_y() - 12
+        pdf.image(io.BytesIO(qr_bytes), x=175, y=qr_y, w=22)
+
     pdf.ln(2)
 
     # Verification status
@@ -1557,6 +1570,32 @@ async def generate_ticket_report(
         pdf.set_font("Helvetica", "I", 10)
         pdf.set_text_color(130, 130, 130)
         pdf.cell(0, 8, "No inspections recorded.", new_x="LMARGIN", new_y="NEXT")
+
+    # ─── Evidence Integrity (SHA-256 hashes) ───
+    all_hashes: dict[str, str] = {}
+    for insp in evidence.inspections:
+        # Fetch photo_hashes from the inspection model (may not be in schema)
+        insp_obj_result = await session.execute(
+            select(Inspection).where(Inspection.id == insp.id)
+        )
+        insp_obj = insp_obj_result.scalar_one_or_none()
+        if insp_obj and insp_obj.photo_hashes:
+            all_hashes.update(insp_obj.photo_hashes)
+
+    if all_hashes:
+        pdf.ln(6)
+        pdf.section_title("Evidence Integrity")
+        pdf.set_font("Helvetica", "", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.cell(0, 5, "SHA-256 hashes of photographic evidence:", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2)
+
+        pdf.set_font("Courier", "", 7)
+        pdf.set_text_color(40, 40, 40)
+        for url, sha_hash in all_hashes.items():
+            # Extract just the filename from the URL path
+            filename = url.rsplit("/", 1)[-1] if "/" in url else url
+            pdf.cell(0, 4, f"{filename}: {sha_hash}", new_x="LMARGIN", new_y="NEXT")
 
     # ─── Ghost Timeline ───
     if evidence.ghost_timeline:
@@ -1927,12 +1966,25 @@ async def generate_vendor_report(
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(auto=True, margin=20)
 
+    # Generate QR code for vendor deep-link
+    try:
+        from src.utils.qr_generator import generate_qr_bytes
+        vendor_qr_bytes = generate_qr_bytes(f"https://app.baukweli.com/vendor/{vendor_id}")
+    except Exception:
+        vendor_qr_bytes = None
+
     # ─── Page 1: Vendor Overview ───
     pdf.add_page()
 
     pdf.set_font("Helvetica", "B", 22)
     pdf.set_text_color(10, 16, 24)
     pdf.cell(0, 12, "VENDOR PERFORMANCE REPORT", new_x="LMARGIN", new_y="NEXT")
+
+    # Embed QR code in header area
+    if vendor_qr_bytes:
+        qr_y = pdf.get_y() - 12
+        pdf.image(io.BytesIO(vendor_qr_bytes), x=175, y=qr_y, w=22)
+
     pdf.ln(2)
 
     # Health badge (replacing simple risk assessment)
@@ -2148,6 +2200,48 @@ async def generate_vendor_report(
 # --- Vendor Appeals ---
 
 
+async def _compute_vendor_leakage(
+    session: AsyncSession, vendor_id: UUID, org_id: UUID
+) -> tuple[float | None, dict | None]:
+    """Compute estimated financial leakage for a vendor based on ghost tickets.
+
+    Returns (estimated_leakage, leakage_details) or (None, None) if no tickets.
+    """
+    result = await session.execute(
+        select(Ticket).where(Ticket.vendor_id == vendor_id, Ticket.org_id == org_id)
+    )
+    tickets = result.scalars().all()
+    if not tickets:
+        return None, None
+
+    total = len(tickets)
+    ghost_count = sum(1 for t in tickets if t.is_ghost)
+    if total == 0:
+        return None, None
+
+    ghost_rate = ghost_count / total
+    avg_ghost_cost = 350  # Same constant used in vendor deep-dive
+
+    # Annualize: compute ticket date range
+    dates = [t.ticket_created_at for t in tickets if t.ticket_created_at]
+    if len(dates) >= 2:
+        span_days = max((_naive(max(dates)) - _naive(min(dates))).days, 1)
+        annual_factor = 365 / span_days
+    else:
+        annual_factor = 1.0
+
+    estimated_leakage = ghost_count * avg_ghost_cost * annual_factor
+
+    details = {
+        "ghost_count": ghost_count,
+        "total_tickets": total,
+        "ghost_rate_pct": round(ghost_rate * 100, 1),
+        "avg_ghost_cost": avg_ghost_cost,
+        "annual_factor": round(annual_factor, 2),
+    }
+    return round(estimated_leakage, 2), details
+
+
 @router.post("/vendors/{vendor_id}/appeals", response_model=VendorAppealResponse, status_code=201)
 async def create_vendor_appeal(
     vendor_id: UUID,
@@ -2181,6 +2275,8 @@ async def create_vendor_appeal(
     session.add(appeal)
     await session.flush()
 
+    estimated_leakage, leakage_details = await _compute_vendor_leakage(session, vendor_id, org_id)
+
     return VendorAppealResponse(
         id=appeal.id,
         vendor_id=appeal.vendor_id,
@@ -2190,6 +2286,8 @@ async def create_vendor_appeal(
         reviewer_notes=None,
         reviewed_at=None,
         created_at=appeal.created_at,
+        estimated_leakage=estimated_leakage,
+        leakage_details=leakage_details,
     )
 
 
@@ -2206,6 +2304,10 @@ async def list_vendor_appeals(
         .order_by(VendorAppeal.created_at.desc())
     )
     appeals = result.scalars().all()
+
+    estimated_leakage, leakage_details = await _compute_vendor_leakage(
+        session, vendor_id, scope.org_id or scope.user.org_id
+    )
 
     items = []
     for a in appeals:
@@ -2227,6 +2329,8 @@ async def list_vendor_appeals(
             reviewer_notes=a.reviewer_notes,
             reviewed_at=a.reviewed_at,
             created_at=a.created_at,
+            estimated_leakage=estimated_leakage,
+            leakage_details=leakage_details,
         ))
 
     return VendorAppealListResponse(appeals=items)
@@ -2280,6 +2384,10 @@ async def review_vendor_appeal(
 
     await session.flush()
 
+    estimated_leakage, leakage_details = await _compute_vendor_leakage(
+        session, appeal.vendor_id, org_id
+    )
+
     return VendorAppealResponse(
         id=appeal.id,
         vendor_id=appeal.vendor_id,
@@ -2289,6 +2397,8 @@ async def review_vendor_appeal(
         reviewer_notes=appeal.reviewer_notes,
         reviewed_at=appeal.reviewed_at,
         created_at=appeal.created_at,
+        estimated_leakage=estimated_leakage,
+        leakage_details=leakage_details,
     )
 
 
