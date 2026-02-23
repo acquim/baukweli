@@ -4,7 +4,7 @@ import asyncio
 import logging
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -142,6 +142,75 @@ async def _fire_sentinel_webhooks(session: AsyncSession, org: Organization, aler
         logger.exception("Failed to fire sentinel webhook for org %s", org.id)
 
 
+async def _run_compliance_nudge(session: AsyncSession, org: Organization):
+    """Create compliance_nudge notifications for high-liability tickets with critical evidence gaps.
+
+    Throttle: max 1 nudge per ticket per 7 days.
+    """
+    from datetime import datetime, timedelta
+    from sqlalchemy.orm import selectinload
+
+    from src.models.notification import Notification
+    from src.models.ticket import Ticket, TicketStatus
+    from src.models.user import UserRole
+    from src.services.evidence_analyzer import analyze_ticket_gaps
+    from src.services.notification_service import create_notification_for_role
+
+    _HIGH_LIABILITY = {"LEGAL_MOLD", "SAFETY_FIRE"}
+    now = datetime.utcnow()
+    cutoff = now - timedelta(days=7)
+
+    # Find high-liability unresolved tickets older than 7 days
+    result = await session.execute(
+        select(Ticket)
+        .where(
+            Ticket.org_id == org.id,
+            Ticket.status != TicketStatus.RESOLVED,
+            Ticket.category.in_(list(_HIGH_LIABILITY)),
+            Ticket.ticket_created_at <= cutoff,
+        )
+        .options(
+            selectinload(Ticket.inspections),
+            selectinload(Ticket.building),
+        )
+    )
+    tickets = result.scalars().all()
+
+    for ticket in tickets:
+        inspections = list(ticket.inspections) if ticket.inspections else []
+        gap = analyze_ticket_gaps(ticket, inspections)
+
+        if gap["criticality"] != "critical":
+            continue
+
+        # Check if we already sent a nudge for this ticket within 7 days
+        existing = await session.scalar(
+            select(func.count()).select_from(
+                select(Notification.id).where(
+                    Notification.org_id == org.id,
+                    Notification.type == "compliance_nudge",
+                    Notification.created_at >= cutoff,
+                    Notification.data["ticket_id"].as_string() == str(ticket.id),
+                ).subquery()
+            )
+        )
+        if existing and existing > 0:
+            continue
+
+        missing = ", ".join(gap["missing_items"])
+        address = ticket.building.address if ticket.building else "Unknown"
+        await create_notification_for_role(
+            session,
+            org_id=org.id,
+            role=UserRole.PM,
+            type="compliance_nudge",
+            title=f"Evidence gap: {ticket.category} at {address}",
+            body=f"Missing: {missing}. Ticket is {(now - ticket.ticket_created_at).days} days old.",
+            data={"ticket_id": str(ticket.id), "category": ticket.category},
+        )
+        logger.info("Compliance nudge sent for ticket %s in org %s", ticket.id, org.id)
+
+
 async def sla_check_loop():
     """Periodically check for SLA breaches and create notifications."""
     from src.config import get_settings
@@ -225,6 +294,12 @@ async def sentinel_loop():
                             await _fire_sentinel_webhooks(session, org, alerts)
                     except Exception:
                         logger.exception("Sentinel check failed for org %s", org.id)
+
+                    # Compliance nudge check
+                    try:
+                        await _run_compliance_nudge(session, org)
+                    except Exception:
+                        logger.exception("Compliance nudge failed for org %s", org.id)
 
                 await session.commit()
         except Exception:

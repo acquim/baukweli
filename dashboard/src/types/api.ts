@@ -792,6 +792,10 @@ export interface ComplianceOverviewResponse {
   total_buildings: number;
   total_tickets: number;
   total_inspections: number;
+  weighted_evidence_avg: number;
+  critical_gap_count: number;
+  high_liability_gap_count: number;
+  buildings_below_threshold: number;
 }
 
 export interface AuditActivityEntry {
@@ -801,6 +805,7 @@ export interface AuditActivityEntry {
   building_address: string | null;
   user_email: string | null;
   action: string;
+  action_category: string | null;
   details: Record<string, unknown> | null;
   created_at: string;
 }
@@ -810,4 +815,22 @@ export interface AuditActivityResponse {
   total: number;
   page: number;
   page_size: number;
+}
+
+export interface EvidenceGapItem {
+  ticket_id: string;
+  building_address: string | null;
+  category: string;
+  missing_items: string[];
+  weighted_score: number;
+  criticality: string;
+  is_ghost: boolean;
+}
+
+export interface ComplianceGapsResponse {
+  gaps: EvidenceGapItem[];
+  total: number;
+  critical_count: number;
+  high_count: number;
+  avg_weighted_score: number;
 }

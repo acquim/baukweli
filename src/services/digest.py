@@ -48,6 +48,19 @@ async def compute_digest_data(session: AsyncSession, org_id: UUID) -> dict[str, 
     from src.services.sla import compute_sla_overview
     sla = await compute_sla_overview(session, org_id)
 
+    # Weighted evidence metrics
+    from src.services.evidence_analyzer import compute_weighted_evidence_avg
+    weighted = await compute_weighted_evidence_avg(session, org_id)
+
+    # Top risk buildings
+    top_risk_buildings: list[dict[str, Any]] = []
+    try:
+        from src.services.risk_predictor import predict_portfolio_risk
+        risk_data = await predict_portfolio_risk(session, org_id)
+        top_risk_buildings = risk_data.get("buildings", [])[:5]
+    except Exception:
+        pass
+
     return {
         "total_tickets": total_tickets,
         "unresolved_tickets": unresolved,
@@ -55,18 +68,78 @@ async def compute_digest_data(session: AsyncSession, org_id: UUID) -> dict[str, 
         "sla_compliance_pct": sla["compliance_pct"],
         "sla_breached_count": sla["breached_count"],
         "sla_at_risk_count": sla["at_risk_count"],
+        "weighted_evidence_avg": weighted["weighted_evidence_avg"],
+        "critical_gap_count": weighted["critical_gap_count"],
+        "high_liability_gap_count": weighted["high_liability_gap_count"],
+        "top_risk_buildings": top_risk_buildings,
         "generated_at": datetime.utcnow().isoformat(),
     }
 
 
 def render_digest_html(data: dict[str, Any], org_name: str, period: str = "weekly") -> str:
     """Render a digest email as HTML."""
+    weighted_avg = data.get("weighted_evidence_avg", 0)
+    critical_gaps = data.get("critical_gap_count", 0)
+    high_liability = data.get("high_liability_gap_count", 0)
+
+    # Liability shield bar color
+    if weighted_avg >= 75:
+        shield_color = "#00C853"
+        shield_label = "Strong"
+    elif weighted_avg >= 50:
+        shield_color = "#FFAB00"
+        shield_label = "Moderate"
+    else:
+        shield_color = "#FF3B30"
+        shield_label = "At Risk"
+
+    # Top risk buildings section
+    top_buildings = data.get("top_risk_buildings", [])
+    buildings_html = ""
+    if top_buildings:
+        rows = ""
+        for b in top_buildings:
+            addr = b.get("address", "Unknown")[:40]
+            score = b.get("predicted_risk", 0)
+            trajectory = b.get("trajectory", "stable")
+            arrow = {"rising": "&#9650;", "declining": "&#9660;"}.get(trajectory, "&#8212;")
+            rows += f'<tr><td style="padding: 6px 8px; border-bottom: 1px solid #eee;">{addr}</td><td style="padding: 6px 8px; border-bottom: 1px solid #eee; text-align: right;">{score:.0f}</td><td style="padding: 6px 8px; border-bottom: 1px solid #eee; text-align: center;">{arrow}</td></tr>'
+        buildings_html = f"""
+<h3 style="color: #333; margin-top: 20px;">Top Risk Buildings</h3>
+<table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+<tr style="background: #f8f9fa;"><th style="text-align: left; padding: 6px 8px;">Building</th><th style="text-align: right; padding: 6px 8px;">Risk</th><th style="text-align: center; padding: 6px 8px;">Trend</th></tr>
+{rows}
+</table>"""
+
+    # Critical gaps callout
+    gaps_html = ""
+    if critical_gaps > 0:
+        gaps_html = f"""
+<div style="margin-top: 16px; padding: 12px; background: #FFF3F0; border-left: 4px solid #FF3B30; border-radius: 4px;">
+<strong style="color: #FF3B30;">Critical Evidence Gaps: {critical_gaps}</strong>
+<p style="color: #666; font-size: 13px; margin: 4px 0 0;">
+{high_liability} in high-liability categories (LEGAL_MOLD / SAFETY_FIRE).
+Review the compliance dashboard to dispatch re-inspections.
+</p>
+</div>"""
+
     return f"""<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>Baukweli {period.title()} Digest</title></head>
 <body style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 20px;">
 <h1 style="color: #333;">Baukweli {period.title()} Digest</h1>
 <h2 style="color: #666;">{org_name}</h2>
+
+<div style="margin: 16px 0; padding: 12px; background: #f8f9fa; border-radius: 8px;">
+<div style="font-size: 12px; color: #888; margin-bottom: 4px;">Liability Shield Status</div>
+<div style="display: flex; align-items: center; gap: 8px;">
+<div style="flex: 1; height: 8px; background: #eee; border-radius: 4px; overflow: hidden;">
+<div style="width: {weighted_avg}%; height: 100%; background: {shield_color}; border-radius: 4px;"></div>
+</div>
+<span style="font-weight: bold; color: {shield_color}; font-size: 14px;">{weighted_avg:.0f}% {shield_label}</span>
+</div>
+</div>
+
 <table style="width: 100%; border-collapse: collapse;">
 <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Total Tickets</strong></td>
     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">{data.get('total_tickets', 0)}</td></tr>
@@ -78,8 +151,21 @@ def render_digest_html(data: dict[str, Any], org_name: str, period: str = "weekl
     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">{data.get('sla_compliance_pct', 0)}%</td></tr>
 <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>SLA Breached</strong></td>
     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">{data.get('sla_breached_count', 0)}</td></tr>
+<tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Weighted Evidence Avg</strong></td>
+    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">{weighted_avg:.1f}%</td></tr>
+<tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Critical Gaps</strong></td>
+    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; color: {'#FF3B30' if critical_gaps > 0 else '#333'};">{critical_gaps}</td></tr>
 </table>
-<p style="color: #999; font-size: 12px; margin-top: 20px;">Generated: {data.get('generated_at', '')}</p>
+
+{gaps_html}
+{buildings_html}
+
+<div style="margin-top: 20px; padding-top: 16px; border-top: 2px solid #00F2FF;">
+<p style="color: #888; font-size: 12px;">
+<a href="/compliance" style="color: #00F2FF; text-decoration: none; font-weight: bold;">View Compliance Dashboard &rarr;</a>
+</p>
+<p style="color: #999; font-size: 11px;">Generated: {data.get('generated_at', '')}</p>
+</div>
 </body></html>"""
 
 

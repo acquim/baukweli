@@ -54,9 +54,12 @@ from src.api.v1.schemas.organization import VendorGovernanceSettings
 from src.api.v1.schemas.compliance import (
     AuditActivityEntry,
     AuditActivityResponse,
+    ComplianceGapsResponse,
     ComplianceOverviewResponse,
     EvidenceByCategoryItem,
+    EvidenceGapItem,
     VendorGovernanceSummary,
+    classify_action,
 )
 from src.api.v1.schemas.risk import RiskPredictionResponse
 from src.api.v1.schemas.sla import SlaOverviewResponse
@@ -2534,6 +2537,10 @@ async def get_compliance_overview(
         elif s in ("block", "blocked"):
             governance.blocked += count
 
+    # Weighted evidence metrics
+    from src.services.evidence_analyzer import compute_weighted_evidence_avg
+    weighted = await compute_weighted_evidence_avg(session, org_id)
+
     return ComplianceOverviewResponse(
         evidence_completion_avg=evidence_avg,
         evidence_by_category=evidence_items,
@@ -2543,6 +2550,42 @@ async def get_compliance_overview(
         total_buildings=total_buildings,
         total_tickets=total_tickets,
         total_inspections=insp_count,
+        weighted_evidence_avg=weighted["weighted_evidence_avg"],
+        critical_gap_count=weighted["critical_gap_count"],
+        high_liability_gap_count=weighted["high_liability_gap_count"],
+        buildings_below_threshold=weighted["buildings_below_threshold"],
+    )
+
+
+@router.get("/compliance-gaps", response_model=ComplianceGapsResponse)
+async def get_compliance_gaps(
+    scope: ScopedOrg,
+    current_user: AuditorUser,
+    session: AsyncSession = Depends(get_async_session),
+    category: str | None = None,
+    criticality: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> ComplianceGapsResponse:
+    """Per-ticket evidence gaps with weighted scores and criticality levels."""
+    from src.services.evidence_analyzer import analyze_portfolio_gaps
+
+    org_id = scope.org_id or current_user.org_id
+    data = await analyze_portfolio_gaps(
+        session, org_id,
+        category=category,
+        criticality=criticality,
+        page=page,
+        page_size=page_size,
+    )
+
+    gaps = [EvidenceGapItem(**g) for g in data["gaps"]]
+    return ComplianceGapsResponse(
+        gaps=gaps,
+        total=data["total"],
+        critical_count=data["critical_count"],
+        high_count=data["high_count"],
+        avg_weighted_score=data["avg_weighted_score"],
     )
 
 
@@ -2553,6 +2596,7 @@ async def get_audit_activity(
     session: AsyncSession = Depends(get_async_session),
     page: int = 1,
     page_size: int = 20,
+    action_category: str | None = None,
 ) -> AuditActivityResponse:
     """Paginated portfolio-wide audit log with ticket+building+user context."""
     from sqlalchemy.orm import aliased
@@ -2575,6 +2619,16 @@ async def get_audit_activity(
     if org_filters:
         query = query.where(*org_filters)
 
+    # Filter by action_category if specified
+    if action_category:
+        from src.api.v1.schemas.compliance import ACTION_CATEGORY_MAP
+        matching_actions = [
+            action for action, cat in ACTION_CATEGORY_MAP.items()
+            if cat == action_category
+        ]
+        if matching_actions:
+            query = query.where(AuditLog.action.in_(matching_actions))
+
     # Total count
     count_q = select(func.count()).select_from(query.subquery())
     total = await session.scalar(count_q) or 0
@@ -2594,6 +2648,7 @@ async def get_audit_activity(
             building_address=address,
             user_email=email,
             action=audit_log.action,
+            action_category=classify_action(audit_log.action),
             details=audit_log.details,
             created_at=audit_log.created_at,
         ))
@@ -2603,6 +2658,313 @@ async def get_audit_activity(
         total=total,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.api_route("/compliance-report", methods=["GET", "POST"])
+async def generate_compliance_report(
+    scope: ScopedOrg,
+    current_user: AuditorUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Generate a portfolio-level Certified Truth Export PDF."""
+    from fpdf import FPDF
+    from src.services.evidence_analyzer import (
+        EVIDENCE_REQUIREMENTS,
+        analyze_portfolio_gaps,
+        compute_weighted_evidence_avg,
+    )
+    from src.services.sla import compute_sla_overview
+
+    org_id = scope.org_id or current_user.org_id
+    now = datetime.utcnow()
+    doc_id = f"BKW-COMP-{now.strftime('%Y%m%d%H%M')}"
+
+    # Gather data
+    weighted = await compute_weighted_evidence_avg(session, org_id)
+    sla = await compute_sla_overview(session, org_id)
+    gaps_data = await analyze_portfolio_gaps(session, org_id, criticality="critical", page_size=50)
+
+    # Total counts
+    total_buildings = await session.scalar(
+        select(func.count()).select_from(
+            select(Building.id).where(*scope.filter_for(Building)).subquery()
+        )
+    ) or 0
+    total_tickets = await session.scalar(
+        select(func.count()).select_from(
+            select(Ticket.id).where(*scope.filter_for(Ticket)).subquery()
+        )
+    ) or 0
+
+    # Evidence by category
+    cat_result = await session.execute(
+        select(Ticket.category, func.count(Ticket.id))
+        .where(*scope.filter_for(Ticket))
+        .group_by(Ticket.category)
+    )
+    cat_totals = {row[0]: row[1] for row in cat_result}
+
+    insp_result = await session.execute(
+        select(Ticket.category, func.count(func.distinct(Ticket.id)))
+        .join(Inspection, Inspection.ticket_id == Ticket.id)
+        .where(*scope.filter_for(Ticket))
+        .group_by(Ticket.category)
+    )
+    cat_inspected = {row[0]: row[1] for row in insp_result}
+
+    # Vendor governance
+    vendor_result = await session.execute(
+        select(Vendor.vendor_status, func.count(Vendor.id))
+        .where(*scope.filter_for(Vendor))
+        .group_by(Vendor.vendor_status)
+    )
+    gov_counts = {}
+    for status_val, count in vendor_result:
+        s = status_val or "active"
+        if s in ("block", "blocked"):
+            s = "blocked"
+        gov_counts[s] = gov_counts.get(s, 0) + count
+
+    # Recent shield events from audit log
+    shield_actions = [
+        "inspection_created", "photo_uploaded", "moisture_reading",
+        "evidence_uploaded", "report_generated",
+    ]
+    shield_result = await session.execute(
+        select(AuditLog, User.email)
+        .outerjoin(User, AuditLog.user_id == User.id)
+        .outerjoin(Ticket, AuditLog.ticket_id == Ticket.id)
+        .where(
+            AuditLog.action.in_(shield_actions),
+            *scope.filter_for(Ticket),
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(20)
+    )
+    shield_events = shield_result.all()
+
+    # Org name
+    org_result = await session.execute(
+        select(Organization).where(Organization.id == org_id)
+    )
+    org = org_result.scalar_one_or_none()
+    org_name = org.name if org else "Unknown"
+
+    def fmt_cat(c: str) -> str:
+        return c.replace("_", " ").title()
+
+    class ComplianceReportPDF(FPDF):
+        def header(self):
+            self.set_draw_color(0, 242, 255)
+            self.set_line_width(0.8)
+            self.line(10, 10, 200, 10)
+            self.set_font("Courier", "", 7)
+            self.set_text_color(90, 122, 148)
+            self.set_xy(10, 12)
+            self.cell(0, 4, doc_id)
+            self.set_font("Helvetica", "B", 7)
+            self.set_xy(10, 12)
+            self.cell(0, 4, "BAUKWELI COMPLIANCE AUDIT REPORT", align="R")
+            self.ln(10)
+
+        def footer(self):
+            self.set_y(-15)
+            self.set_font("Helvetica", "", 7)
+            self.set_text_color(90, 122, 148)
+            self.cell(0, 5, f"Page {self.page_no()}/{{nb}}", align="C")
+
+        def section_title(self, title: str):
+            self.set_font("Helvetica", "B", 13)
+            self.set_text_color(0, 242, 255)
+            self.cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
+            self.set_draw_color(26, 43, 60)
+            self.line(10, self.get_y(), 200, self.get_y())
+            self.ln(3)
+
+        def label_value(self, label: str, value: str):
+            self.set_font("Helvetica", "B", 9)
+            self.set_text_color(90, 122, 148)
+            self.cell(55, 6, label)
+            self.set_font("Courier", "", 9)
+            self.set_text_color(40, 40, 40)
+            self.cell(0, 6, value, new_x="LMARGIN", new_y="NEXT")
+
+    pdf = ComplianceReportPDF()
+    pdf.alias_nb_pages()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=20)
+
+    # ─── Title ───
+    pdf.set_font("Helvetica", "B", 20)
+    pdf.set_text_color(26, 43, 60)
+    pdf.cell(0, 12, "COMPLIANCE AUDIT REPORT", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 11)
+    pdf.set_text_color(90, 122, 148)
+    pdf.cell(0, 6, org_name, new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, now.strftime("%B %d, %Y"), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(8)
+
+    # ─── Portfolio Summary ───
+    pdf.section_title("Portfolio Summary")
+    pdf.label_value("Total Buildings:", str(total_buildings))
+    pdf.label_value("Total Tickets:", str(total_tickets))
+    pdf.label_value("Evidence Avg (simple):", f"{round(sum(cat_inspected.get(c, 0) / max(t, 1) * 100 for c, t in cat_totals.items()) / max(len(cat_totals), 1), 1)}%")
+    pdf.label_value("Evidence Avg (weighted):", f"{weighted['weighted_evidence_avg']}%")
+    pdf.label_value("SLA Compliance:", f"{sla['compliance_pct']}%")
+    pdf.label_value("Critical Evidence Gaps:", str(weighted["critical_gap_count"]))
+    pdf.label_value("High-Liability Gaps:", str(weighted["high_liability_gap_count"]))
+    pdf.ln(4)
+
+    # ─── Liability Gap Matrix ───
+    pdf.section_title("Liability Gap Matrix")
+    evidence_types = ["Inspection", "Moisture", "Photos", "GPS", "Tenant Stmt"]
+    col_w = [35, 25, 25, 25, 25, 25]
+    pdf.set_font("Helvetica", "B", 8)
+    pdf.set_text_color(90, 122, 148)
+    pdf.set_fill_color(245, 247, 250)
+    pdf.cell(col_w[0], 7, "Category", border=1, fill=True)
+    for i, et in enumerate(evidence_types):
+        pdf.cell(col_w[i + 1], 7, et, border=1, fill=True)
+    pdf.ln()
+
+    pdf.set_font("Courier", "", 8)
+    for cat in sorted(cat_totals.keys()):
+        total_cat = cat_totals[cat]
+        inspected = cat_inspected.get(cat, 0)
+        pct = round(inspected / total_cat * 100) if total_cat > 0 else 0
+
+        pdf.set_text_color(40, 40, 40)
+        pdf.cell(col_w[0], 6, fmt_cat(cat)[:18], border=1)
+
+        # For the matrix cells, show completion check marks
+        reqs = EVIDENCE_REQUIREMENTS.get(cat, {"inspection": 1, "photos": 1, "gps_geotag": 1})
+        checks = {
+            "Inspection": "inspection" in reqs,
+            "Moisture": "moisture_reading" in reqs,
+            "Photos": "photos" in reqs,
+            "GPS": "gps_geotag" in reqs,
+            "Tenant Stmt": "tenant_statement" in reqs,
+        }
+        for i, et in enumerate(evidence_types):
+            if not checks[et]:
+                pdf.set_text_color(180, 180, 180)
+                pdf.cell(col_w[i + 1], 6, "N/A", border=1)
+            elif pct >= 75:
+                pdf.set_text_color(34, 139, 34)
+                pdf.cell(col_w[i + 1], 6, f"{pct}%", border=1)
+            elif pct >= 33:
+                pdf.set_text_color(200, 150, 0)
+                pdf.cell(col_w[i + 1], 6, f"{pct}%", border=1)
+            else:
+                pdf.set_text_color(200, 50, 50)
+                pdf.cell(col_w[i + 1], 6, f"{pct}%", border=1)
+        pdf.ln()
+    pdf.ln(4)
+
+    # ─── Critical Gaps ───
+    if gaps_data["gaps"]:
+        pdf.section_title(f"Critical Evidence Gaps ({gaps_data['total']})")
+        gap_col = [60, 35, 55, 20]
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.set_fill_color(245, 247, 250)
+        pdf.cell(gap_col[0], 7, "Building", border=1, fill=True)
+        pdf.cell(gap_col[1], 7, "Category", border=1, fill=True)
+        pdf.cell(gap_col[2], 7, "Missing", border=1, fill=True)
+        pdf.cell(gap_col[3], 7, "Score", border=1, fill=True)
+        pdf.ln()
+
+        pdf.set_font("Courier", "", 7)
+        pdf.set_text_color(40, 40, 40)
+        for gap in gaps_data["gaps"][:20]:
+            addr = (gap["building_address"] or "Unknown")[:30]
+            cat = fmt_cat(gap["category"])[:18]
+            missing = ", ".join(gap["missing_items"])[:28]
+            score = f"{gap['weighted_score']}%"
+            pdf.cell(gap_col[0], 6, addr, border=1)
+            pdf.cell(gap_col[1], 6, cat, border=1)
+            pdf.cell(gap_col[2], 6, missing, border=1)
+            pdf.cell(gap_col[3], 6, score, border=1)
+            pdf.ln()
+        pdf.ln(4)
+
+    # ─── SLA Compliance ───
+    pdf.section_title("SLA Compliance")
+    pdf.label_value("Overall:", f"{sla['compliance_pct']}%")
+    pdf.label_value("On Track:", str(sla["on_track_count"]))
+    pdf.label_value("At Risk:", str(sla["at_risk_count"]))
+    pdf.label_value("Breached:", str(sla["breached_count"]))
+    pdf.ln(2)
+
+    if sla["by_category"]:
+        sla_col = [40, 25, 25, 25, 25]
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.set_fill_color(245, 247, 250)
+        for i, h in enumerate(["Category", "Total", "On Track", "At Risk", "Breached"]):
+            pdf.cell(sla_col[i], 7, h, border=1, fill=True)
+        pdf.ln()
+
+        pdf.set_font("Courier", "", 8)
+        pdf.set_text_color(40, 40, 40)
+        for cat_stat in sla["by_category"]:
+            pdf.cell(sla_col[0], 6, fmt_cat(cat_stat["category"])[:20], border=1)
+            pdf.cell(sla_col[1], 6, str(cat_stat["total"]), border=1)
+            pdf.cell(sla_col[2], 6, str(cat_stat.get("on_track", 0)), border=1)
+            pdf.cell(sla_col[3], 6, str(cat_stat.get("at_risk", 0)), border=1)
+            pdf.cell(sla_col[4], 6, str(cat_stat.get("breached", 0)), border=1)
+            pdf.ln()
+    pdf.ln(4)
+
+    # ─── Vendor Governance ───
+    pdf.section_title("Vendor Governance")
+    for status_name in ["active", "warning", "probation", "blocked"]:
+        pdf.label_value(f"{status_name.title()}:", str(gov_counts.get(status_name, 0)))
+    pdf.ln(4)
+
+    # ─── Recent Shield Events ───
+    if shield_events:
+        pdf.section_title(f"Recent Shield Events ({len(shield_events)})")
+        se_col = [30, 50, 50, 40]
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.set_fill_color(245, 247, 250)
+        for i, h in enumerate(["Date", "Action", "User", "Details"]):
+            pdf.cell(se_col[i], 7, h, border=1, fill=True)
+        pdf.ln()
+
+        pdf.set_font("Courier", "", 7)
+        pdf.set_text_color(40, 40, 40)
+        for log, email in shield_events:
+            pdf.cell(se_col[0], 6, log.created_at.strftime("%Y-%m-%d"), border=1)
+            pdf.cell(se_col[1], 6, log.action[:25], border=1)
+            pdf.cell(se_col[2], 6, (email or "system")[:25], border=1)
+            details_str = str(log.details)[:20] if log.details else "--"
+            pdf.cell(se_col[3], 6, details_str, border=1)
+            pdf.ln()
+    pdf.ln(4)
+
+    # ─── Certification Footer ───
+    pdf.section_title("Certification")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(60, 60, 60)
+    pdf.multi_cell(0, 5, (
+        "This compliance audit report has been generated automatically by the "
+        "BAUKWELI platform. All data reflects the current state of the portfolio "
+        "at the time of generation."
+    ))
+    pdf.ln(4)
+    pdf.label_value("Document ID:", doc_id)
+    pdf.label_value("Generated:", now.strftime("%Y-%m-%d %H:%M:%S UTC"))
+    pdf.label_value("Generated By:", current_user.email or str(current_user.id)[:8])
+
+    pdf_bytes = pdf.output()
+    filename = f"bkw_compliance_report_{now.strftime('%Y%m%d')}.pdf"
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 

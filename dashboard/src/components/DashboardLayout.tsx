@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
+import { useQuery } from '@tanstack/react-query';
 import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings, Globe, AlertTriangle, RefreshCw, Ticket, ClipboardCheck } from 'lucide-react';
 import { NotificationBell } from '@/components/NotificationBell';
 import { api } from '@/lib/api';
@@ -81,8 +82,9 @@ const baseNavItems = [
   { to: '/tickets', icon: Ticket, label: 'Tickets' },
   { to: '/liability', icon: Shield, label: 'Liability Shield' },
   { to: '/vendors', icon: Users, label: 'Vendors' },
-  { to: '/settings', icon: Settings, label: 'Settings' },
 ];
+
+const settingsNavItem = { to: '/settings', icon: Settings, label: 'Settings' };
 
 const complianceNavItem = { to: '/compliance', icon: ClipboardCheck, label: 'Compliance' };
 
@@ -222,11 +224,24 @@ function DashboardLayoutInner() {
   }
 
   const role = profile?.role;
-  const showCompliance = role === 'admin' || role === 'auditor';
+  const showCompliance = role === 'admin' || role === 'pm' || role === 'auditor';
+  const showSettings = role === 'admin' || role === 'pm';
+
+  // Fetch critical gap count for compliance badge
+  const { data: complianceOverview } = useQuery({
+    queryKey: ['compliance-overview-badge', scopeOrgId],
+    queryFn: () => api.getComplianceOverview(scopeOrgId),
+    enabled: showCompliance,
+    refetchInterval: 5 * 60 * 1000, // every 5 minutes
+    staleTime: 2 * 60 * 1000,
+  });
+  const criticalGapCount = complianceOverview?.critical_gap_count ?? 0;
+
   const navItems = [
     ...(isPlatformUser ? [platformNavItem] : []),
     ...baseNavItems,
     ...(showCompliance ? [complianceNavItem] : []),
+    ...(showSettings ? [settingsNavItem] : []),
   ];
 
   return (
@@ -286,7 +301,15 @@ function DashboardLayoutInner() {
               onClick={() => setSidebarOpen(false)}
             >
               <Icon size={18} />
-              {label}
+              <span className="flex-1">{label}</span>
+              {label === 'Compliance' && criticalGapCount > 0 && (
+                <span
+                  className="min-w-[18px] h-[18px] flex items-center justify-center rounded-full text-[10px] font-bold leading-none"
+                  style={{ backgroundColor: '#FF3B30', color: '#fff' }}
+                >
+                  {criticalGapCount > 99 ? '99+' : criticalGapCount}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>

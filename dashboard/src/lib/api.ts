@@ -59,6 +59,7 @@ import type {
   DigestSettings,
   ComplianceOverviewResponse,
   AuditActivityResponse,
+  ComplianceGapsResponse,
 } from '@/types/api';
 
 const BASE_URL = '/api/v1';
@@ -564,13 +565,32 @@ export const api = {
   // Compliance / Auditor dashboard
   getComplianceOverview: (scopeOrgId?: string | null) =>
     fetchJSON<ComplianceOverviewResponse>(withScope(`${DASH}/compliance-overview`, scopeOrgId)),
-  getAuditActivity: (params?: { page?: number; page_size?: number; scopeOrgId?: string | null }) => {
+  getAuditActivity: (params?: { page?: number; page_size?: number; action_category?: string; scopeOrgId?: string | null }) => {
     const urlParams = new URLSearchParams();
     if (params?.page !== undefined) urlParams.set('page', String(params.page));
     if (params?.page_size !== undefined) urlParams.set('page_size', String(params.page_size));
+    if (params?.action_category) urlParams.set('action_category', params.action_category);
     const qs = urlParams.toString();
     const url = qs ? `${DASH}/audit-activity?${qs}` : `${DASH}/audit-activity`;
     return fetchJSON<AuditActivityResponse>(withScope(url, params?.scopeOrgId));
+  },
+  getComplianceGaps: (params?: { category?: string; criticality?: string; page?: number; page_size?: number; scopeOrgId?: string | null }) => {
+    const urlParams = new URLSearchParams();
+    if (params?.category) urlParams.set('category', params.category);
+    if (params?.criticality) urlParams.set('criticality', params.criticality);
+    if (params?.page !== undefined) urlParams.set('page', String(params.page));
+    if (params?.page_size !== undefined) urlParams.set('page_size', String(params.page_size));
+    const qs = urlParams.toString();
+    const url = qs ? `${DASH}/compliance-gaps?${qs}` : `${DASH}/compliance-gaps`;
+    return fetchJSON<ComplianceGapsResponse>(withScope(url, params?.scopeOrgId));
+  },
+  exportCompliancePdf: async (scopeOrgId?: string | null): Promise<Blob> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(withScope(`${DASH}/compliance-report`, scopeOrgId), {
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.blob();
   },
   exportCompliance: async (scopeOrgId?: string | null): Promise<Blob> => {
     const authHeaders = await getAuthHeaders();
