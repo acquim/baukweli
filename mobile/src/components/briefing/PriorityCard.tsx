@@ -95,6 +95,11 @@ export function PriorityCard({ ticket, rank, onPress, isCompleted }: PriorityCar
 
         <View style={styles.footer}>
           <View style={styles.indicators}>
+            {ticket.status === 'work_done' && (
+              <View style={[styles.indicator, styles.verificationIndicator]}>
+                <Text style={styles.verificationText}>Verification Needed</Text>
+              </View>
+            )}
             {ticket.is_ghost && (
               <View style={styles.indicator}>
                 <Text style={styles.indicatorText}>{'👻'} Recurring</Text>
@@ -273,6 +278,16 @@ const styles = StyleSheet.create({
   },
   flaggedIndicator: {
     backgroundColor: 'rgba(255, 59, 48, 0.1)',
+  },
+  verificationIndicator: {
+    backgroundColor: 'rgba(255, 171, 0, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 171, 0, 0.4)',
+  },
+  verificationText: {
+    color: '#FFAB00',
+    fontSize: 10,
+    fontWeight: '700',
   },
   indicatorText: {
     color: '#FFAB00',

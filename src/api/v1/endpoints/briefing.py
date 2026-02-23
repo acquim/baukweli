@@ -85,12 +85,12 @@ async def get_building_priorities(
     if not building:
         raise HTTPException(status_code=404, detail="Building not found")
 
-    # Get actionable tickets (DETECTED or ASSIGNED only)
+    # Get actionable tickets (DETECTED, ASSIGNED, or WORK_DONE)
     tickets_query = (
         select(Ticket)
         .where(Ticket.building_id == building_id)
         .where(*scope.filter_for(Ticket))
-        .where(Ticket.status.in_([TicketStatus.DETECTED, TicketStatus.ASSIGNED]))
+        .where(Ticket.status.in_([TicketStatus.DETECTED, TicketStatus.ASSIGNED, TicketStatus.WORK_DONE]))
     )
     tickets_result = await session.execute(tickets_query)
     tickets = tickets_result.scalars().all()
@@ -126,6 +126,10 @@ async def get_building_priorities(
             ticket.is_ghost,
             ticket.human_flagged,
         )
+
+        # +20 priority boost for WORK_DONE tickets (verification is time-sensitive)
+        if ticket.status == TicketStatus.WORK_DONE:
+            total += 20
 
         priority_tickets.append(
             PriorityTicket(
@@ -264,7 +268,7 @@ async def get_next_priority(
         select(Ticket)
         .where(Ticket.building_id == building_id)
         .where(*scope.filter_for(Ticket))
-        .where(Ticket.status.in_([TicketStatus.DETECTED, TicketStatus.ASSIGNED]))
+        .where(Ticket.status.in_([TicketStatus.DETECTED, TicketStatus.ASSIGNED, TicketStatus.WORK_DONE]))
     )
 
     if exclude_ticket_id:

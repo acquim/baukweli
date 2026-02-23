@@ -3,8 +3,8 @@
  * No side effects, fully testable.
  */
 
-import { getShieldConfig } from '@/constants/shieldConfig';
-import type { GpsStatus, ShieldLevel, ShieldRequirement, ShieldState } from '@/types';
+import { getShieldConfig, getVerificationConfig } from '@/constants/shieldConfig';
+import type { GpsStatus, InspectionType, ShieldLevel, ShieldRequirement, ShieldState } from '@/types';
 
 interface GpsInput {
   status: GpsStatus;
@@ -15,8 +15,13 @@ export function computeShieldState(
   category: string,
   surveyData: Record<string, unknown>,
   photoCount: number,
-  gps: GpsInput
+  gps: GpsInput,
+  inspectionType: InspectionType = 'baseline'
 ): ShieldState {
+  if (inspectionType === 'verification') {
+    return computeVerificationShieldState(category, surveyData, photoCount, gps);
+  }
+
   const config = getShieldConfig(category);
   const requirements: ShieldRequirement[] = [];
 
@@ -84,6 +89,102 @@ export function computeShieldState(
 
   // Can submit?
   const canSubmit = config.hardGate ? percentage === 100 : true;
+
+  return { percentage, level, requirements, missingItems, canSubmit };
+}
+
+/**
+ * Shield state for verification mode — checks post-fix evidence quality.
+ */
+function computeVerificationShieldState(
+  category: string,
+  surveyData: Record<string, unknown>,
+  photoCount: number,
+  gps: GpsInput
+): ShieldState {
+  const vConfig = getVerificationConfig(category);
+  const requirements: ShieldRequirement[] = [];
+
+  // 1. Post-fix photos
+  const photosMet = photoCount >= vConfig.minPhotos;
+  requirements.push({
+    id: 'photos',
+    label: `${vConfig.minPhotos}+ post-fix photos`,
+    met: photosMet,
+  });
+
+  // 2. Post-fix moisture readings (if category requires moisture threshold)
+  if (vConfig.maxPostFixMoisture !== null) {
+    const readings = surveyData.readings;
+    let moistureMet = false;
+    if (readings && typeof readings === 'object') {
+      const values = Object.values(readings as Record<string, unknown>);
+      const numericValues = values
+        .filter((v) => v !== null && v !== undefined && v !== '')
+        .map((v) => Number(v));
+      // All readings must be below threshold
+      moistureMet =
+        numericValues.length >= 2 &&
+        numericValues.every((v) => !isNaN(v) && v <= vConfig.maxPostFixMoisture!);
+    }
+    requirements.push({
+      id: 'moisture',
+      label: `Post-fix moisture ≤ ${vConfig.maxPostFixMoisture}%`,
+      met: moistureMet,
+    });
+  }
+
+  // 3. Tenant sign-off (if required)
+  if (vConfig.requiresTenantSignoff) {
+    const tenantPresent = surveyData.tenant_present === true;
+    const tenantConfirms = surveyData.tenant_confirms_satisfactory === true;
+    // If tenant is present, they must confirm; if absent, sign-off requirement is waived
+    const signoffMet = tenantPresent ? tenantConfirms : true;
+    requirements.push({
+      id: 'tenant_signoff',
+      label: tenantPresent
+        ? tenantConfirms
+          ? 'Tenant confirms repair satisfactory'
+          : 'Tenant sign-off required'
+        : 'Tenant sign-off (absent - waived)',
+      met: signoffMet,
+    });
+  }
+
+  // 4. Source dry confirmation
+  const sourceDry = surveyData.source_fully_dry === true;
+  requirements.push({
+    id: 'source_dry',
+    label: 'Source of moisture confirmed dry',
+    met: sourceDry,
+  });
+
+  // 5. Root cause addressed
+  const rootCause = surveyData.root_cause_addressed;
+  const rootCauseMet = rootCause === 'yes' || rootCause === 'partial';
+  requirements.push({
+    id: 'root_cause',
+    label: 'Root cause addressed',
+    met: rootCauseMet,
+  });
+
+  // Compute percentage
+  const metCount = requirements.filter((r) => r.met).length;
+  const total = requirements.length;
+  const percentage = total > 0 ? Math.round((metCount / total) * 100) : 0;
+
+  // Determine level
+  let level: ShieldLevel;
+  if (percentage < 25) level = 'none';
+  else if (percentage < 50) level = 'partial';
+  else if (percentage < 90) level = 'strong';
+  else level = 'airtight';
+
+  const missingItems = requirements.filter((r) => !r.met).map((r) => r.label);
+
+  // Verification is always hard-gated for high-liability categories
+  const highLiability = ['LEGAL_MOLD', 'SAFETY_FIRE'].includes(category);
+  const canSubmit = highLiability ? percentage === 100 : true;
 
   return { percentage, level, requirements, missingItems, canSubmit };
 }

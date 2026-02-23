@@ -15,7 +15,7 @@ export interface Building {
 }
 
 // Ticket types
-export type TicketStatus = 'detected' | 'assigned' | 'inspected' | 'resolved';
+export type TicketStatus = 'detected' | 'assigned' | 'inspected' | 'work_done' | 'verified' | 'resolved';
 
 export interface Ticket {
   id: string;
@@ -41,10 +41,13 @@ export interface TicketDetail extends Ticket {
 }
 
 // Inspection types
+export type InspectionType = 'baseline' | 'verification';
+
 export interface Inspection {
   id: string;
   ticket_id: string;
   inspector_id: string | null;
+  inspection_type: InspectionType;
   metadata: Record<string, unknown>;
   photo_urls: string[];
   notes: string | null;
@@ -67,6 +70,7 @@ export interface PriorityTicket {
   description_clean: string;
   category: string;
   unit_id: string | null;
+  status: TicketStatus;
   is_ghost: boolean;
   human_flagged: boolean;
   ticket_created_at: string;
@@ -178,7 +182,9 @@ export interface SurveySection {
 }
 
 export interface SurveyManifest {
+  id?: string;
   category: string;
+  title?: string;
   version: string;
   sections: SurveySection[];
 }
@@ -194,6 +200,8 @@ export interface DispatchTask {
   message: string;
   priority: 'urgent' | 'normal';
   status: 'pending' | 'acknowledged' | 'in_progress' | 'completed' | 'cancelled';
+  task_type: 'manual' | 'verification' | 're_repair';
+  source_ticket_id: string | null;
   ticket_ids: string[] | null;
   acknowledged_at: string | null;
   completed_at: string | null;

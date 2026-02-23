@@ -62,6 +62,7 @@ from src.api.v1.schemas.compliance import (
     classify_action,
 )
 from src.api.v1.schemas.risk import RiskPredictionResponse
+from src.api.v1.schemas.warranty import WarrantyRevokeRequest
 from src.api.v1.schemas.sla import SlaOverviewResponse
 from src.core.auth import AdminUser, AuditorUser, CurrentUser, PMUser, ScopedOrg, is_platform_user, require_tenant_user
 from src.core.database import get_async_session
@@ -205,6 +206,8 @@ async def get_dashboard_summary(
         detected=status_counts.get("detected", 0),
         assigned=status_counts.get("assigned", 0),
         inspected=status_counts.get("inspected", 0),
+        work_done=status_counts.get("work_done", 0),
+        verified=status_counts.get("verified", 0),
         resolved=status_counts.get("resolved", 0),
     )
 
@@ -1366,6 +1369,74 @@ async def get_ticket_audit_log(
         for log, email in rows
     ]
     return AuditLogResponse(entries=entries)
+
+
+@router.get("/tickets/{ticket_id}/delta")
+async def get_ticket_delta(
+    ticket_id: UUID,
+    scope: ScopedOrg,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Get pre-fix/post-fix delta view for a ticket with verification data."""
+    from src.api.v1.schemas.dashboard import DeltaPhase, DeltaResult, DeltaViewResponse
+
+    # Fetch ticket
+    result = await session.execute(
+        select(Ticket).where(Ticket.id == ticket_id, *scope.filter_for(Ticket))
+    )
+    ticket = result.scalar_one_or_none()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    # Fetch inspections grouped by type
+    result = await session.execute(
+        select(Inspection)
+        .where(Inspection.ticket_id == ticket_id)
+        .order_by(Inspection.created_at.asc())
+    )
+    inspections = result.scalars().all()
+
+    baseline = [i for i in inspections if i.inspection_type == "baseline"]
+    verification = [i for i in inspections if i.inspection_type == "verification"]
+
+    from src.services.verification import compute_inspection_delta
+    delta = compute_inspection_delta(baseline, verification, ticket.category)
+
+    # Build pre-fix phase
+    pre_photos = []
+    for i in baseline:
+        pre_photos.extend(i.photo_urls or [])
+    pre_phase = DeltaPhase(
+        moisture_readings=delta["pre_fix"].get("moisture_readings"),
+        photo_urls=pre_photos,
+        inspector_id=baseline[-1].inspector_id if baseline else None,
+        created_at=baseline[-1].created_at if baseline else None,
+    )
+
+    # Build post-fix phase
+    post_photos = []
+    for i in verification:
+        post_photos.extend(i.photo_urls or [])
+    post_phase = DeltaPhase(
+        moisture_readings=delta["post_fix"].get("moisture_readings"),
+        photo_urls=post_photos,
+        inspector_id=verification[-1].inspector_id if verification else None,
+        created_at=verification[-1].created_at if verification else None,
+    )
+
+    delta_result = DeltaResult(
+        moisture_change_pct=delta["delta"].get("moisture_change_pct"),
+        verdict=delta["delta"]["verdict"],
+        meets_threshold=delta["delta"]["meets_threshold"],
+    )
+
+    return DeltaViewResponse(
+        ticket_id=ticket.id,
+        category=ticket.category,
+        pre_fix=pre_phase,
+        post_fix=post_phase,
+        delta=delta_result,
+    )
 
 
 @router.api_route("/tickets/{ticket_id}/report", methods=["GET", "POST"])
@@ -3002,4 +3073,358 @@ async def export_compliance(
         iter([output.getvalue()]),
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=compliance_export.csv"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Warranty Certificate endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.get("/buildings/{building_id}/warranty/eligibility")
+async def get_warranty_eligibility(
+    building_id: UUID,
+    scope: ScopedOrg,
+    current_user: AuditorUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Check whether a building qualifies for a warranty certificate."""
+    from src.api.v1.schemas.warranty import WarrantyEligibilityResponse
+    from src.services.warranty import check_building_eligibility
+
+    org_id = scope.org_id or current_user.org_id
+    result = await check_building_eligibility(session, org_id, building_id)
+
+    # Get building address
+    building_result = await session.execute(
+        select(Building).where(Building.id == building_id)
+    )
+    building = building_result.scalar_one_or_none()
+
+    return WarrantyEligibilityResponse(
+        eligible=result["eligible"],
+        checks=result["checks"],
+        building_id=building_id,
+        building_address=building.address if building else None,
+    )
+
+
+@router.post("/buildings/{building_id}/warranty/issue")
+async def issue_warranty_certificate(
+    building_id: UUID,
+    scope: ScopedOrg,
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Manually issue a warranty certificate for an eligible building. Admin only."""
+    from src.api.v1.schemas.warranty import WarrantyCertificateResponse
+    from src.models.warranty_certificate import CertificateStatus, WarrantyCertificate
+    from src.services.warranty import check_building_eligibility, issue_certificate
+
+    org_id = scope.org_id or current_user.org_id
+
+    # Check for existing active certificate
+    existing = await session.execute(
+        select(WarrantyCertificate).where(
+            WarrantyCertificate.building_id == building_id,
+            WarrantyCertificate.org_id == org_id,
+            WarrantyCertificate.status == CertificateStatus.ACTIVE.value,
+        )
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(400, "Building already has an active warranty certificate")
+
+    # Check eligibility
+    eligibility = await check_building_eligibility(session, org_id, building_id)
+    if not eligibility["eligible"]:
+        failed = [c["name"] for c in eligibility["checks"] if not c["passed"]]
+        raise HTTPException(400, f"Building not eligible. Failed checks: {', '.join(failed)}")
+
+    cert = await issue_certificate(
+        session, org_id, building_id, eligibility["evidence_snapshot"]
+    )
+    await session.commit()
+
+    return WarrantyCertificateResponse(
+        id=cert.id,
+        building_id=cert.building_id,
+        building_address=cert.building.address if cert.building else None,
+        certificate_number=cert.certificate_number,
+        status=cert.status,
+        issued_at=cert.issued_at,
+        expires_at=cert.expires_at,
+        evidence_hash=cert.evidence_hash,
+        evidence_snapshot=cert.evidence_snapshot,
+    )
+
+
+@router.get("/warranty-certificates")
+async def list_warranty_certificates(
+    scope: ScopedOrg,
+    current_user: AuditorUser,
+    session: AsyncSession = Depends(get_async_session),
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    """List warranty certificates for the org."""
+    from src.api.v1.schemas.warranty import WarrantyCertificateResponse, WarrantyListResponse
+    from src.models.warranty_certificate import WarrantyCertificate
+
+    org_id = scope.org_id or current_user.org_id
+
+    query = (
+        select(WarrantyCertificate)
+        .where(WarrantyCertificate.org_id == org_id)
+        .options(selectinload(WarrantyCertificate.building))
+    )
+    if status:
+        query = query.where(WarrantyCertificate.status == status)
+
+    # Count
+    count_query = select(func.count()).select_from(
+        select(WarrantyCertificate.id)
+        .where(WarrantyCertificate.org_id == org_id)
+        .subquery()
+    )
+    if status:
+        count_query = select(func.count()).select_from(
+            select(WarrantyCertificate.id)
+            .where(
+                WarrantyCertificate.org_id == org_id,
+                WarrantyCertificate.status == status,
+            )
+            .subquery()
+        )
+    total = await session.scalar(count_query) or 0
+
+    query = query.order_by(WarrantyCertificate.issued_at.desc())
+    query = query.offset((page - 1) * page_size).limit(page_size)
+    result = await session.execute(query)
+    certs = result.scalars().all()
+
+    return WarrantyListResponse(
+        certificates=[
+            WarrantyCertificateResponse(
+                id=c.id,
+                building_id=c.building_id,
+                building_address=c.building.address if c.building else None,
+                certificate_number=c.certificate_number,
+                status=c.status,
+                issued_at=c.issued_at,
+                expires_at=c.expires_at,
+                evidence_hash=c.evidence_hash,
+            )
+            for c in certs
+        ],
+        total=total,
+    )
+
+
+@router.post("/warranty-certificates/{cert_id}/revoke")
+async def revoke_warranty_certificate(
+    cert_id: UUID,
+    body: WarrantyRevokeRequest,
+    scope: ScopedOrg,
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Revoke a warranty certificate. Admin only."""
+    from src.api.v1.schemas.warranty import WarrantyCertificateResponse, WarrantyRevokeRequest
+    from src.services.warranty import revoke_certificate
+
+    cert = await revoke_certificate(session, cert_id, body.reason)
+    if not cert:
+        raise HTTPException(404, "Certificate not found")
+
+    await session.commit()
+
+    return WarrantyCertificateResponse(
+        id=cert.id,
+        building_id=cert.building_id,
+        building_address=cert.building.address if cert.building else None,
+        certificate_number=cert.certificate_number,
+        status=cert.status,
+        issued_at=cert.issued_at,
+        expires_at=cert.expires_at,
+        evidence_hash=cert.evidence_hash,
+    )
+
+
+@router.api_route("/buildings/{building_id}/warranty/pdf", methods=["GET", "POST"])
+async def generate_warranty_pdf(
+    building_id: UUID,
+    scope: ScopedOrg,
+    current_user: AuditorUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Generate a branded Warranty Certificate PDF for a building."""
+    from fpdf import FPDF
+    from src.models.warranty_certificate import CertificateStatus, WarrantyCertificate
+
+    org_id = scope.org_id or current_user.org_id
+    now = datetime.utcnow()
+
+    # Find the active certificate
+    result = await session.execute(
+        select(WarrantyCertificate)
+        .where(
+            WarrantyCertificate.building_id == building_id,
+            WarrantyCertificate.org_id == org_id,
+            WarrantyCertificate.status == CertificateStatus.ACTIVE.value,
+        )
+        .options(selectinload(WarrantyCertificate.building))
+    )
+    cert = result.scalar_one_or_none()
+    if not cert:
+        raise HTTPException(404, "No active warranty certificate for this building")
+
+    # Org name
+    org_result = await session.execute(
+        select(Organization).where(Organization.id == org_id)
+    )
+    org = org_result.scalar_one_or_none()
+    org_name = org.name if org else "Unknown"
+
+    snapshot = cert.evidence_snapshot or {}
+    doc_id = cert.certificate_number
+
+    class WarrantyCertificatePDF(FPDF):
+        def header(self):
+            self.set_draw_color(0, 242, 255)
+            self.set_line_width(0.8)
+            self.line(10, 10, 200, 10)
+            self.set_font("Courier", "", 7)
+            self.set_text_color(90, 122, 148)
+            self.set_xy(10, 12)
+            self.cell(0, 4, doc_id)
+            self.set_font("Helvetica", "B", 7)
+            self.set_xy(10, 12)
+            self.cell(0, 4, "BAUKWELI COMPLIANCE WARRANTY CERTIFICATE", align="R")
+            self.ln(10)
+
+        def footer(self):
+            self.set_y(-15)
+            self.set_font("Helvetica", "", 7)
+            self.set_text_color(90, 122, 148)
+            self.cell(0, 5, f"Page {self.page_no()}/{{nb}}", align="C")
+
+        def section_title(self, title: str):
+            self.set_font("Helvetica", "B", 13)
+            self.set_text_color(0, 242, 255)
+            self.cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
+            self.set_draw_color(26, 43, 60)
+            self.line(10, self.get_y(), 200, self.get_y())
+            self.ln(3)
+
+        def label_value(self, label: str, value: str):
+            self.set_font("Helvetica", "B", 9)
+            self.set_text_color(90, 122, 148)
+            self.cell(55, 6, label)
+            self.set_font("Courier", "", 9)
+            self.set_text_color(40, 40, 40)
+            self.cell(0, 6, value, new_x="LMARGIN", new_y="NEXT")
+
+        def check_mark(self, passed: bool, label: str):
+            if passed:
+                self.set_text_color(34, 139, 34)
+                mark = "[PASS]"
+            else:
+                self.set_text_color(200, 50, 50)
+                mark = "[FAIL]"
+            self.set_font("Courier", "B", 10)
+            self.cell(15, 6, mark)
+            self.set_font("Helvetica", "", 9)
+            self.set_text_color(40, 40, 40)
+            self.cell(0, 6, label, new_x="LMARGIN", new_y="NEXT")
+
+    pdf = WarrantyCertificatePDF()
+    pdf.alias_nb_pages()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=20)
+
+    # ─── Title ───
+    pdf.set_font("Helvetica", "B", 22)
+    pdf.set_text_color(26, 43, 60)
+    pdf.cell(0, 14, "COMPLIANCE WARRANTY", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "B", 22)
+    pdf.set_text_color(0, 242, 255)
+    pdf.cell(0, 14, "CERTIFICATE", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    # ─── Building Info ───
+    pdf.section_title("Building Information")
+    building = cert.building
+    pdf.label_value("Address:", building.address if building else "Unknown")
+    pdf.label_value("ERP ID:", building.erp_id if building else "N/A")
+    pdf.label_value("Organization:", org_name)
+    pdf.label_value("Certificate Number:", doc_id)
+    pdf.ln(4)
+
+    # ─── Eligibility Summary ───
+    pdf.section_title("Eligibility Verification")
+    pdf.check_mark(True, "Evidence Airtight - 100% evidence for all high-liability tickets")
+    pdf.check_mark(True, "Ghost-Free - Zero unresolved recurring issue clusters")
+    pdf.check_mark(True, "SLA Clean - No SLA breaches in the last 12 months")
+    pdf.ln(4)
+
+    # ─── Evidence Snapshot ───
+    pdf.section_title("Evidence Snapshot")
+    pdf.label_value("Total Tickets:", str(snapshot.get("total_tickets", 0)))
+    pdf.label_value("High-Liability Tickets:", str(snapshot.get("high_liability_tickets", 0)))
+    pdf.label_value("Total Inspections:", str(snapshot.get("total_inspections", 0)))
+    cats = snapshot.get("categories_covered", [])
+    pdf.label_value("Categories Covered:", ", ".join(cats) if cats else "N/A")
+    pdf.ln(4)
+
+    # ─── Validity ───
+    pdf.section_title("Certificate Validity")
+    pdf.label_value("Issued:", cert.issued_at.strftime("%B %d, %Y"))
+    pdf.label_value("Expires:", cert.expires_at.strftime("%B %d, %Y"))
+    pdf.label_value("Status:", cert.status.upper())
+    pdf.ln(4)
+
+    # ─── QR Code ───
+    qr_data = f"bkw://warranty/{cert.certificate_number}"
+    try:
+        from src.utils.qr_generator import generate_qr_bytes
+        qr_bytes = generate_qr_bytes(qr_data, box_size=4, border=1)
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            tmp.write(qr_bytes)
+            tmp_path = tmp.name
+        pdf.image(tmp_path, x=80, w=50)
+        import os
+        os.unlink(tmp_path)
+    except Exception:
+        pdf.set_font("Courier", "", 8)
+        pdf.set_text_color(90, 122, 148)
+        pdf.cell(0, 6, f"QR: {qr_data}", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    # ─── Evidence Hash ───
+    pdf.section_title("Evidence Integrity")
+    pdf.set_font("Courier", "", 8)
+    pdf.set_text_color(60, 60, 60)
+    pdf.cell(0, 5, f"SHA-256: {cert.evidence_hash}", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    # ─── Footer ───
+    pdf.set_font("Helvetica", "", 8)
+    pdf.set_text_color(90, 122, 148)
+    pdf.multi_cell(0, 5, (
+        "This warranty certificate was automatically generated by the BAUKWELI "
+        "platform. It certifies that the above building has met all compliance "
+        "standards at the time of issuance. The evidence hash can be used to "
+        "verify the integrity of the underlying data."
+    ))
+    pdf.ln(2)
+    pdf.label_value("Generated:", now.strftime("%Y-%m-%d %H:%M:%S UTC"))
+
+    pdf_bytes = pdf.output()
+    filename = f"bkw_warranty_{cert.certificate_number}.pdf"
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )

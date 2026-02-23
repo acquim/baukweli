@@ -30,7 +30,7 @@ from src.api.v1.schemas.sso import (
     SsoWizardStatusResponse,
     TestConnectionResponse,
 )
-from src.core.auth import AdminUser, is_platform_user, require_tenant_user
+from src.core.auth import AdminUser, PMUser, is_platform_user, require_tenant_user
 from src.core.database import get_async_session
 from src.models.organization import Organization
 from src.services.sso.service import get_sso_service
@@ -313,7 +313,7 @@ _DIGEST_DEFAULTS = DigestSettings().model_dump()
 
 @router.get("/digest-settings", response_model=DigestSettings)
 async def get_digest_settings(
-    current_user: AdminUser,
+    current_user: PMUser,
     session: AsyncSession = Depends(get_async_session),
     scope_org_id: uuid.UUID | None = Query(None),
 ) -> DigestSettings:
@@ -336,7 +336,7 @@ async def get_digest_settings(
 @router.patch("/digest-settings", response_model=DigestSettings)
 async def update_digest_settings(
     body: DigestSettingsUpdate,
-    current_user: AdminUser,
+    current_user: PMUser,
     session: AsyncSession = Depends(get_async_session),
 ) -> DigestSettings:
     """Update digest settings in org settings."""
@@ -358,7 +358,7 @@ async def update_digest_settings(
 
 @router.post("/digest-preview")
 async def preview_digest(
-    current_user: AdminUser,
+    current_user: PMUser,
     session: AsyncSession = Depends(get_async_session),
 ):
     """Return a preview of the digest email HTML."""

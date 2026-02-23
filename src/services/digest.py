@@ -61,6 +61,33 @@ async def compute_digest_data(session: AsyncSession, org_id: UUID) -> dict[str, 
     except Exception:
         pass
 
+    # Warranty certificates
+    warranted_count = 0
+    newly_warranted = 0
+    try:
+        from src.models.warranty_certificate import CertificateStatus, WarrantyCertificate
+        from datetime import timedelta
+        warranted_count = await session.scalar(
+            select(func.count()).select_from(
+                select(WarrantyCertificate.id).where(
+                    WarrantyCertificate.org_id == org_id,
+                    WarrantyCertificate.status == CertificateStatus.ACTIVE.value,
+                ).subquery()
+            )
+        ) or 0
+        # Newly warranted in last 30 days
+        thirty_days_ago = datetime.utcnow() - timedelta(days=30)
+        newly_warranted = await session.scalar(
+            select(func.count()).select_from(
+                select(WarrantyCertificate.id).where(
+                    WarrantyCertificate.org_id == org_id,
+                    WarrantyCertificate.issued_at >= thirty_days_ago,
+                ).subquery()
+            )
+        ) or 0
+    except Exception:
+        pass
+
     return {
         "total_tickets": total_tickets,
         "unresolved_tickets": unresolved,
@@ -72,8 +99,25 @@ async def compute_digest_data(session: AsyncSession, org_id: UUID) -> dict[str, 
         "critical_gap_count": weighted["critical_gap_count"],
         "high_liability_gap_count": weighted["high_liability_gap_count"],
         "top_risk_buildings": top_risk_buildings,
+        "warranted_buildings_count": warranted_count,
+        "newly_warranted": newly_warranted,
         "generated_at": datetime.utcnow().isoformat(),
     }
+
+
+def _render_warranty_callout(data: dict[str, Any]) -> str:
+    """Render a green callout for newly warranted buildings."""
+    newly = data.get("newly_warranted", 0)
+    if newly <= 0:
+        return ""
+    return f"""
+<div style="margin-top: 16px; padding: 12px; background: #F0FFF4; border-left: 4px solid #00C853; border-radius: 4px;">
+<strong style="color: #00C853;">Newly Certified: {newly} building(s)</strong>
+<p style="color: #666; font-size: 13px; margin: 4px 0 0;">
+{newly} building(s) received warranty certificates this period.
+View the buildings page for details.
+</p>
+</div>"""
 
 
 def render_digest_html(data: dict[str, Any], org_name: str, period: str = "weekly") -> str:
@@ -155,9 +199,12 @@ Review the compliance dashboard to dispatch re-inspections.
     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">{weighted_avg:.1f}%</td></tr>
 <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Critical Gaps</strong></td>
     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; color: {'#FF3B30' if critical_gaps > 0 else '#333'};">{critical_gaps}</td></tr>
+<tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Warranted Buildings</strong></td>
+    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; color: {'#00C853' if data.get('warranted_buildings_count', 0) > 0 else '#333'};">{data.get('warranted_buildings_count', 0)}</td></tr>
 </table>
 
 {gaps_html}
+{_render_warranty_callout(data)}
 {buildings_html}
 
 <div style="margin-top: 20px; padding-top: 16px; border-top: 2px solid #00F2FF;">

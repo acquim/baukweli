@@ -63,6 +63,49 @@ export const SHIELD_REQUIREMENTS: Record<string, ShieldCategoryConfig> = {
   },
 };
 
+/**
+ * Post-fix verification thresholds per category.
+ * Mirrors backend VERIFICATION_THRESHOLDS in src/services/verification.py
+ */
+export interface VerificationConfig {
+  maxPostFixMoisture: number | null;
+  minPhotos: number;
+  requiresTenantSignoff: boolean;
+  minEvidenceReadiness: number;
+}
+
+const DEFAULT_VERIFICATION: VerificationConfig = {
+  maxPostFixMoisture: null,
+  minPhotos: 1,
+  requiresTenantSignoff: false,
+  minEvidenceReadiness: 70,
+};
+
+export const VERIFICATION_REQUIREMENTS: Record<string, VerificationConfig> = {
+  LEGAL_MOLD: {
+    maxPostFixMoisture: 15,
+    minPhotos: 2,
+    requiresTenantSignoff: true,
+    minEvidenceReadiness: 90,
+  },
+  STRUCTURAL_ROOF: {
+    maxPostFixMoisture: null,
+    minPhotos: 1,
+    requiresTenantSignoff: false,
+    minEvidenceReadiness: 80,
+  },
+  MEP_PLUMBING: {
+    maxPostFixMoisture: null,
+    minPhotos: 1,
+    requiresTenantSignoff: false,
+    minEvidenceReadiness: 85,
+  },
+};
+
 export function getShieldConfig(category: string): ShieldCategoryConfig {
   return SHIELD_REQUIREMENTS[category] ?? DEFAULT_CONFIG;
+}
+
+export function getVerificationConfig(category: string): VerificationConfig {
+  return VERIFICATION_REQUIREMENTS[category] ?? DEFAULT_VERIFICATION;
 }

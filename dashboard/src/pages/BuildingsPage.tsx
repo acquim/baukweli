@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Building2, Pencil, Check, X, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { Building2, Pencil, Check, X, TrendingUp, TrendingDown, Minus, ShieldCheck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
 import { ErrorFallback } from '@/components/ErrorFallback';
@@ -40,6 +40,11 @@ export function BuildingsPage() {
   const caretakersQ = useQuery({
     queryKey: ['caretakers', scopeOrgId],
     queryFn: () => api.getCaretakers(scopeOrgId),
+  });
+
+  const warrantyQ = useQuery({
+    queryKey: ['warranty-certificates', scopeOrgId],
+    queryFn: () => api.getWarrantyCertificates({ status: 'active', scopeOrgId }),
   });
 
   const saveMutation = useMutation({
@@ -102,6 +107,14 @@ export function BuildingsPage() {
     }
   }
 
+  // Build warranty map
+  const warrantyMap = new Map<string, { certificate_number: string; expires_at: string }>();
+  if (warrantyQ.data) {
+    for (const c of warrantyQ.data.certificates) {
+      warrantyMap.set(c.building_id, { certificate_number: c.certificate_number, expires_at: c.expires_at });
+    }
+  }
+
   if (buildings.length === 0) {
     return (
       <div className="space-y-6">
@@ -140,6 +153,7 @@ export function BuildingsPage() {
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>ERP ID</th>
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Risk Score</th>
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Trend</th>
+              <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Warranty</th>
               <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Caretakers</th>
               {!isPlatformUser && <th className="text-right px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Actions</th>}
             </tr>
@@ -178,6 +192,23 @@ export function BuildingsPage() {
                     const Icon = traj === 'rising' ? TrendingUp : traj === 'declining' ? TrendingDown : Minus;
                     const color = traj === 'rising' ? '#FF3B30' : traj === 'declining' ? '#00C853' : 'var(--text-muted)';
                     return <Icon size={14} style={{ color }} />;
+                  })()}
+                </td>
+                <td className="px-4 py-3">
+                  {(() => {
+                    const w = warrantyMap.get(b.id);
+                    if (!w) return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>--</span>;
+                    const exp = new Date(w.expires_at);
+                    return (
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold"
+                        style={{ color: '#00C853', backgroundColor: '#00C85318' }}
+                        title={`${w.certificate_number} — Expires ${exp.toLocaleDateString()}`}
+                      >
+                        <ShieldCheck size={12} />
+                        Certified
+                      </span>
+                    );
                   })()}
                 </td>
                 <td className="px-4 py-3">

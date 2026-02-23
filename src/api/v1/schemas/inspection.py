@@ -16,6 +16,7 @@ class InspectionCreateRequest(BaseModel):
     latitude: float | None = None
     longitude: float | None = None
     geotag_accuracy: float | None = None
+    inspection_type: str = "baseline"
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -34,6 +35,7 @@ class InspectionResponse(BaseModel):
     latitude: float | None = None
     longitude: float | None = None
     geotag_accuracy: float | None = None
+    inspection_type: str = "baseline"
     created_at: datetime
     updated_at: datetime
 

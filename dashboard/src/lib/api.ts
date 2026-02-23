@@ -60,6 +60,9 @@ import type {
   ComplianceOverviewResponse,
   AuditActivityResponse,
   ComplianceGapsResponse,
+  WarrantyListResponse,
+  WarrantyEligibilityResponse,
+  WarrantyCertificate,
 } from '@/types/api';
 
 const BASE_URL = '/api/v1';
@@ -653,5 +656,53 @@ export const api = {
       throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
     }
     return res.json() as Promise<OrgListItem>;
+  },
+
+  // --- Warranty Certificates ---
+
+  getWarrantyCertificates: (params?: { status?: string; page?: number; page_size?: number; scopeOrgId?: string | null }): Promise<WarrantyListResponse> => {
+    const qp = new URLSearchParams();
+    if (params?.status) qp.set('status', params.status);
+    if (params?.page) qp.set('page', String(params.page));
+    if (params?.page_size) qp.set('page_size', String(params.page_size));
+    const qs = qp.toString();
+    return fetchJSON<WarrantyListResponse>(withScope(`${DASH}/warranty-certificates${qs ? `?${qs}` : ''}`, params?.scopeOrgId));
+  },
+  getBuildingWarrantyEligibility: (buildingId: string, scopeOrgId?: string | null): Promise<WarrantyEligibilityResponse> => {
+    return fetchJSON<WarrantyEligibilityResponse>(withScope(`${DASH}/buildings/${buildingId}/warranty/eligibility`, scopeOrgId));
+  },
+  issueBuildingWarranty: async (buildingId: string, scopeOrgId?: string | null): Promise<WarrantyCertificate> => {
+    const authHeaders = await getAuthHeaders();
+    const url = withScope(`${DASH}/buildings/${buildingId}/warranty/issue`, scopeOrgId);
+    const res = await fetch(url, { method: 'POST', headers: { ...authHeaders } });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<WarrantyCertificate>;
+  },
+  revokeCertificate: async (certId: string, reason: string, scopeOrgId?: string | null): Promise<WarrantyCertificate> => {
+    const authHeaders = await getAuthHeaders();
+    const url = withScope(`${DASH}/warranty-certificates/${certId}/revoke`, scopeOrgId);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<WarrantyCertificate>;
+  },
+  downloadWarrantyPdf: async (buildingId: string, scopeOrgId?: string | null): Promise<Blob> => {
+    const authHeaders = await getAuthHeaders();
+    const url = withScope(`${DASH}/buildings/${buildingId}/warranty/pdf`, scopeOrgId);
+    const res = await fetch(url, { headers: { ...authHeaders } });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.blob();
   },
 };

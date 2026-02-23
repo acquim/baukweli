@@ -252,7 +252,7 @@ async def update_ticket_status(
     ticket_id: UUID,
     status: TicketStatusEnum,
 ) -> TicketResponse:
-    """Update a ticket's status."""
+    """Update a ticket's status with transition validation."""
     require_tenant_user(current_user)
     query = select(Ticket).where(
         Ticket.id == ticket_id, Ticket.org_id == current_user.org_id
@@ -263,11 +263,37 @@ async def update_ticket_status(
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
 
-    ticket.status = TicketStatus(status.value)
+    new_status = TicketStatus(status.value)
 
-    # Resolve ghost cluster when status moves to INSPECTED or RESOLVED
-    if ticket.is_ghost and status.value in ("inspected", "resolved"):
+    # Validate status transition
+    from src.services.verification import VALID_TRANSITIONS
+    allowed = VALID_TRANSITIONS.get(ticket.status, set())
+    if new_status not in allowed:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid transition: {ticket.status.value} → {new_status.value}",
+        )
+
+    ticket.status = new_status
+
+    # Auto-create verification task when moving to WORK_DONE
+    if new_status == TicketStatus.WORK_DONE:
+        try:
+            from src.services.verification import create_verification_task
+            await create_verification_task(session, ticket, current_user.org_id, current_user.id)
+        except Exception:
+            pass  # Task creation failure must not block status update
+
+    # Resolve ghost cluster when status moves to INSPECTED, VERIFIED, or RESOLVED
+    if ticket.is_ghost and status.value in ("inspected", "verified", "resolved"):
         await resolve_ghost_cluster_if_complete(session, ticket, current_user.org_id)
+
+    # Refresh building risk score
+    try:
+        from src.services.risk_predictor import refresh_building_risk
+        await refresh_building_risk(session, ticket.building_id)
+    except Exception:
+        pass  # Risk refresh failure must not block status update
 
     await session.commit()
     await session.refresh(ticket)
@@ -382,6 +408,17 @@ async def bulk_update_status(
             details={"new_status": request.status.value, "bulk": True},
         ))
         updated += 1
+
+    # Refresh risk scores for affected buildings
+    try:
+        from src.services.risk_predictor import refresh_building_risk
+        for bid in {t.building_id for t in tickets.values()}:
+            try:
+                await refresh_building_risk(session, bid)
+            except Exception:
+                pass
+    except Exception:
+        pass  # Risk refresh failure must not block bulk update
 
     await session.flush()
     return BulkStatusUpdateResponse(updated_count=updated, errors=errors)

@@ -211,6 +211,81 @@ async def _run_compliance_nudge(session: AsyncSession, org: Organization):
         logger.info("Compliance nudge sent for ticket %s in org %s", ticket.id, org.id)
 
 
+async def _run_warranty_check(session: AsyncSession, org: Organization):
+    """Check for newly eligible buildings and issue warranty certificates.
+
+    Also expires stale certificates past their expiry date.
+    """
+    from src.models.user import UserRole
+    from src.services.notification_service import create_notification_for_role
+    from src.services.warranty import check_and_issue_for_org, expire_stale_certificates
+
+    # Issue new certificates for eligible buildings
+    newly_issued = await check_and_issue_for_org(session, org.id)
+    for cert in newly_issued:
+        address = cert.building.address if cert.building else "Unknown"
+        await create_notification_for_role(
+            session,
+            org_id=org.id,
+            role=UserRole.PM,
+            type="warranty_issued",
+            title=f"Warranty certificate issued: {address}",
+            body=f"Certificate {cert.certificate_number} — valid until {cert.expires_at.strftime('%Y-%m-%d')}",
+            data={
+                "certificate_id": str(cert.id),
+                "building_id": str(cert.building_id),
+                "certificate_number": cert.certificate_number,
+            },
+        )
+        logger.info("Warranty issued notification for cert %s in org %s", cert.certificate_number, org.id)
+
+        # Fire webhook if configured
+        try:
+            webhooks = (org.settings or {}).get("webhooks", {})
+            config = webhooks.get("warranty_issued", {})
+            if config.get("enabled") and config.get("url"):
+                from src.services.webhook_sender import send_webhook
+                await send_webhook(
+                    url=config["url"],
+                    secret=config.get("secret", ""),
+                    event="warranty_issued",
+                    payload={
+                        "org_name": org.name,
+                        "building_address": address,
+                        "certificate_number": cert.certificate_number,
+                        "expires_at": cert.expires_at.isoformat(),
+                    },
+                )
+        except Exception:
+            logger.exception("Failed to fire warranty webhook for org %s", org.id)
+
+    # Expire stale certificates
+    expired = await expire_stale_certificates(session, org.id)
+    for cert in expired:
+        address = cert.building.address if cert.building else "Unknown"
+        await create_notification_for_role(
+            session,
+            org_id=org.id,
+            role=UserRole.PM,
+            type="warranty_expired",
+            title=f"Warranty certificate expired: {address}",
+            body=f"Certificate {cert.certificate_number} has expired. Re-inspect to renew.",
+            data={
+                "certificate_id": str(cert.id),
+                "building_id": str(cert.building_id),
+            },
+        )
+        logger.info("Warranty expired notification for cert %s in org %s", cert.certificate_number, org.id)
+
+
+async def _run_risk_refresh(session: AsyncSession, org: Organization):
+    """Refresh risk scores for all buildings in an org."""
+    from src.services.risk_predictor import refresh_org_building_risks
+    count = await refresh_org_building_risks(session, org.id)
+    if count:
+        logger.info("Risk refresh: updated %d building(s) for org %s (%s)", count, org.id, org.name)
+
+
 async def sla_check_loop():
     """Periodically check for SLA breaches and create notifications."""
     from src.config import get_settings
@@ -300,6 +375,18 @@ async def sentinel_loop():
                         await _run_compliance_nudge(session, org)
                     except Exception:
                         logger.exception("Compliance nudge failed for org %s", org.id)
+
+                    # Warranty certificate check
+                    try:
+                        await _run_warranty_check(session, org)
+                    except Exception:
+                        logger.exception("Warranty check failed for org %s", org.id)
+
+                    # Periodic risk score refresh
+                    try:
+                        await _run_risk_refresh(session, org)
+                    except Exception:
+                        logger.exception("Risk refresh failed for org %s", org.id)
 
                 await session.commit()
         except Exception:

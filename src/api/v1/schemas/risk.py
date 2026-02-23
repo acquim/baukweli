@@ -14,6 +14,7 @@ class RiskPredictionBuilding(BaseModel):
     trajectory: str  # rising, stable, declining
     confidence: float
     contributing_factors: list[str]
+    factor_breakdown: dict[str, float] | None = None
 
 
 class RiskPredictionResponse(BaseModel):

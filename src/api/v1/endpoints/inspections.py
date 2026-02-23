@@ -36,12 +36,14 @@ async def create_inspection(
     latitude: float | None = Form(None, description="GPS latitude"),
     longitude: float | None = Form(None, description="GPS longitude"),
     geotag_accuracy: float | None = Form(None, description="GPS accuracy in meters"),
+    inspection_type: str = Form("baseline", description="baseline or verification"),
     photos: list[UploadFile] = File(default=[], description="Inspection photos"),
 ) -> InspectionUploadResponse:
     """
     Create a new inspection with optional photo uploads.
 
     Supports multipart form data for file uploads.
+    For verification inspections, computes delta against baseline.
     """
     require_tenant_user(current_user)
 
@@ -54,6 +56,13 @@ async def create_inspection(
 
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
+
+    # Validate inspection type
+    if inspection_type == "verification" and ticket.status != TicketStatus.WORK_DONE:
+        raise HTTPException(
+            status_code=422,
+            detail="Verification inspections require ticket to be at WORK_DONE status",
+        )
 
     # Parse metadata JSON
     try:
@@ -70,6 +79,7 @@ async def create_inspection(
         latitude=latitude,
         longitude=longitude,
         geotag_accuracy=geotag_accuracy,
+        inspection_type=inspection_type,
         org_id=current_user.org_id,
     )
     session.add(inspection)
@@ -100,12 +110,47 @@ async def create_inspection(
     inspection.photo_urls = uploaded_urls
     inspection.photo_hashes = photo_hashes or None
 
-    # Update ticket status to INSPECTED
-    ticket.status = TicketStatus.INSPECTED
+    # Handle status update based on inspection type
+    re_repair_required = False
+    if inspection_type == "verification":
+        # Fetch baseline inspections for delta computation
+        baseline_result = await session.execute(
+            select(Inspection).where(
+                Inspection.ticket_id == ticket_id,
+                Inspection.inspection_type == "baseline",
+            )
+        )
+        baseline_inspections = list(baseline_result.scalars().all())
 
-    # Resolve ghost cluster if all members are now inspected/resolved
-    if ticket.is_ghost:
+        from src.services.verification import compute_inspection_delta, create_re_repair_task
+        delta = compute_inspection_delta(baseline_inspections, [inspection], ticket.category)
+
+        if delta["meets_threshold"]:
+            ticket.status = TicketStatus.VERIFIED
+        else:
+            # Keep at WORK_DONE, create re-repair task
+            re_repair_required = True
+            reason = f"Verification failed: {delta['delta']['verdict']}"
+            if delta["delta"].get("moisture_change_pct") is not None:
+                reason += f" (moisture change: {delta['delta']['moisture_change_pct']}%)"
+            try:
+                await create_re_repair_task(session, ticket, current_user.org_id, reason)
+            except Exception:
+                pass
+    else:
+        # Baseline inspection: move to INSPECTED
+        ticket.status = TicketStatus.INSPECTED
+
+    # Resolve ghost cluster if all members are now inspected/verified/resolved
+    if ticket.is_ghost and ticket.status.value in ("inspected", "verified", "resolved"):
         await resolve_ghost_cluster_if_complete(session, ticket, current_user.org_id)
+
+    # Refresh building risk score
+    try:
+        from src.services.risk_predictor import refresh_building_risk
+        await refresh_building_risk(session, ticket.building_id)
+    except Exception:
+        pass  # Risk refresh failure must not block inspection creation
 
     await session.commit()
     await session.refresh(inspection)
@@ -118,10 +163,14 @@ async def create_inspection(
     except Exception:
         pass  # Vault failure must not break inspection creation
 
+    message = f"Inspection created with {len(uploaded_urls)} photos"
+    if re_repair_required:
+        message += " — re-repair required (verification failed)"
+
     return InspectionUploadResponse(
         inspection=InspectionResponse.model_validate(inspection),
         uploaded_photos=len(uploaded_urls),
-        message=f"Inspection created with {len(uploaded_urls)} photos",
+        message=message,
     )
 
 
@@ -133,6 +182,8 @@ async def create_inspection_json(
 ) -> InspectionResponse:
     """
     Create a new inspection via JSON body (without file upload).
+
+    For verification inspections, computes delta against baseline.
     """
     require_tenant_user(current_user)
 
@@ -146,6 +197,14 @@ async def create_inspection_json(
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
 
+    # Validate inspection type
+    inspection_type = request.inspection_type
+    if inspection_type == "verification" and ticket.status != TicketStatus.WORK_DONE:
+        raise HTTPException(
+            status_code=422,
+            detail="Verification inspections require ticket to be at WORK_DONE status",
+        )
+
     inspection = Inspection(
         ticket_id=request.ticket_id,
         inspector_id=request.inspector_id,
@@ -154,16 +213,49 @@ async def create_inspection_json(
         latitude=request.latitude,
         longitude=request.longitude,
         geotag_accuracy=request.geotag_accuracy,
+        inspection_type=inspection_type,
         org_id=current_user.org_id,
     )
     session.add(inspection)
 
-    # Update ticket status
-    ticket.status = TicketStatus.INSPECTED
+    # Handle status update based on inspection type
+    if inspection_type == "verification":
+        await session.flush()
+        baseline_result = await session.execute(
+            select(Inspection).where(
+                Inspection.ticket_id == request.ticket_id,
+                Inspection.inspection_type == "baseline",
+            )
+        )
+        baseline_inspections = list(baseline_result.scalars().all())
 
-    # Resolve ghost cluster if all members are now inspected/resolved
-    if ticket.is_ghost:
+        from src.services.verification import compute_inspection_delta, create_re_repair_task
+        delta = compute_inspection_delta(baseline_inspections, [inspection], ticket.category)
+
+        if delta["meets_threshold"]:
+            ticket.status = TicketStatus.VERIFIED
+        else:
+            reason = f"Verification failed: {delta['delta']['verdict']}"
+            if delta["delta"].get("moisture_change_pct") is not None:
+                reason += f" (moisture change: {delta['delta']['moisture_change_pct']}%)"
+            try:
+                await create_re_repair_task(session, ticket, current_user.org_id, reason)
+            except Exception:
+                pass
+    else:
+        # Baseline inspection
+        ticket.status = TicketStatus.INSPECTED
+
+    # Resolve ghost cluster if all members are now inspected/verified/resolved
+    if ticket.is_ghost and ticket.status.value in ("inspected", "verified", "resolved"):
         await resolve_ghost_cluster_if_complete(session, ticket, current_user.org_id)
+
+    # Refresh building risk score
+    try:
+        from src.services.risk_predictor import refresh_building_risk
+        await refresh_building_risk(session, ticket.building_id)
+    except Exception:
+        pass  # Risk refresh failure must not block inspection creation
 
     await session.commit()
     await session.refresh(inspection)

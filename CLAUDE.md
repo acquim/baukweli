@@ -102,18 +102,19 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │   │   │   ├── buildings.py    # Building list, detail, heatmap
 │   │   │   ├── inspections.py  # CRUD with multipart upload + GPS geotag
 │   │   │   ├── briefing.py     # Morning briefing priorities
-│   │   │   ├── dashboard.py    # KPIs, map, liability, vendors, risk trend, evidence dossier, PDF report
-│   │   │   ├── organization.py # Admin org settings (GET/PATCH)
+│   │   │   ├── dashboard.py    # KPIs, map, liability, vendors, risk trend, evidence dossier, PDF report, SLA, risk prediction, compliance, sentinel
+│   │   │   ├── organization.py # Admin org settings, vendor governance thresholds, webhooks, SLA settings, digest settings
 │   │   │   ├── auth.py         # Identifier-first tenant discovery + /me
 │   │   │   ├── dispatch.py     # Task dispatch to caretakers + building assignments
 │   │   │   ├── notifications.py # Expo push token registration
+│   │   │   ├── notification_center.py # In-app notification CRUD (list, mark read, unread count)
 │   │   │   ├── ws.py           # WebSocket real-time push
 │   │   │   ├── role_mappings.py # Per-tenant IdP group → role mapping CRUD
 │   │   │   ├── field_mapping.py # Fuzzy CSV column matching + custom mapping CRUD
 │   │   │   ├── scim_admin.py   # SCIM token management
 │   │   │   ├── scim.py         # SCIM 2.0 user provisioning + RFC 7643 discovery
 │   │   │   └── platform_admin.py # Platform super-admin org CRUD (list, create, update, suspend, activate)
-│   │   └── schemas/            # Pydantic models
+│   │   └── schemas/            # Pydantic models (notification, sla, bulk, risk, digest, compliance, vendor governance)
 │   ├── core/
 │   │   ├── database.py         # SQLAlchemy async engine
 │   │   ├── auth.py             # Auth0 JWT + RBAC role dependencies + suspended org enforcement
@@ -123,13 +124,15 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │   │   ├── ticket.py           # Ticket with vendor_id FK
 │   │   ├── inspection.py       # Inspection with GPS geotag fields
 │   │   ├── raw_ticket.py       # Immutable original data
-│   │   ├── vendor.py           # Vendor entity
+│   │   ├── vendor.py           # Vendor with governance fields (status, blocked_categories, reliability)
+│   │   ├── vendor_appeal.py    # Vendor appeal workflow (pending/approved/rejected)
+│   │   ├── notification.py     # Persistent in-app notification records
 │   │   ├── organization.py     # Organization with tenant_status, is_platform flag
 │   │   ├── user.py             # User with expanded RBAC roles + expo_push_token
 │   │   ├── scim_token.py       # SCIM provisioning tokens
 │   │   ├── dispatch_task.py    # Dispatch tasks (PM → caretaker)
 │   │   ├── building_assignment.py # Building ↔ user (caretaker) join table
-│   │   ├── audit_log.py        # Chain-of-custody audit log
+│   │   ├── audit_log.py        # Chain-of-custody audit log (with org_id)
 │   │   ├── role_mapping.py     # IdP group → Baukweli role mapping
 │   │   ├── custom_column_mapping.py # Fuzzy-matched ERP column mappings
 │   │   └── inspector.py        # Legacy inspector entity
@@ -143,21 +146,33 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │   │   ├── ingestion/          # Pipeline orchestration
 │   │   ├── sso/                # SSO configuration service
 │   │   ├── ws_manager.py       # WebSocket connection manager (per-user, multi-device)
-│   │   └── push_notification.py # Expo push notification sender
+│   │   ├── push_notification.py # Expo push notification sender
+│   │   ├── sentinel_scheduler.py # Background vendor governance + SLA breach monitoring loops
+│   │   ├── webhook_sender.py   # Fire-and-forget HMAC-signed webhook dispatcher
+│   │   ├── email_sender.py     # SMTP email notifications for vendor status changes
+│   │   ├── notification_service.py # In-app notification creation + WebSocket broadcast
+│   │   ├── sla.py              # SLA config, status computation, breach detection
+│   │   ├── risk_predictor.py   # Predictive risk scoring per building (frequency, ghost rate, severity, recency)
+│   │   └── digest.py           # Scheduled digest computation, HTML rendering, background loop
 │   └── utils/
 │
 ├── dashboard/                  # Management Dashboard (Vite + React + TypeScript)
 │   └── src/
 │       ├── components/
-│       │   ├── DashboardLayout.tsx  # Sidebar nav + header + alerts feed + suspension overlay
+│       │   ├── DashboardLayout.tsx  # Sidebar nav + header + notification bell + alerts feed + suspension overlay
 │       │   ├── KpiCard.tsx          # KPI metric card
 │       │   ├── PortfolioMap.tsx     # Leaflet map with risk-colored markers
 │       │   ├── LiabilityShield.tsx  # Evidence completion ring + case table
-│       │   ├── VendorTable.tsx      # Sortable vendor accountability table
+│       │   ├── VendorTable.tsx      # Sortable vendor table with governance status, reliability, trends
+│       │   ├── VendorGhostHeatmap.tsx # SVG grid showing ghost concentration by unit (floor × position)
 │       │   ├── AlertsFeed.tsx       # Contextual dispatch alerts from building data
 │       │   ├── QuickTaskModal.tsx   # Quick dispatch task to caretakers
 │       │   ├── RiskTrendOverlay.tsx # Monthly risk trend chart overlay
-│       │   ├── VendorDeepDivePanel.tsx # Slide-in vendor analytics panel
+│       │   ├── VendorDeepDivePanel.tsx # Slide-in vendor analytics (reliability, benchmarks, ghost cost, alternatives)
+│       │   ├── NotificationBell.tsx # Bell icon dropdown with unread badge, notification list, mark-read
+│       │   ├── SlaWidget.tsx        # Donut chart showing SLA compliance (on-track/at-risk/breached)
+│       │   ├── RiskPredictionWidget.tsx # Expandable building list sorted by predicted risk with trajectories
+│       │   ├── BulkActionBar.tsx    # Fixed bottom bar for bulk ticket status changes
 │       │   ├── EmptyState.tsx       # Reusable empty state
 │       │   ├── ErrorFallback.tsx    # React error boundary fallback
 │       │   ├── Skeleton.tsx         # Loading skeleton components
@@ -174,11 +189,13 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │       │       ├── ChainOfCustody.tsx      # Audit log chain-of-custody
 │       │       └── PhotoCompareModal.tsx   # Side-by-side photo comparison
 │       ├── pages/
-│       │   ├── DashboardPage.tsx    # KPIs + map + status/category charts
+│       │   ├── DashboardPage.tsx    # KPIs + map + status/category charts + SLA widget + risk prediction widget
 │       │   ├── LiabilityPage.tsx    # LEGAL_MOLD evidence tracker
-│       │   ├── VendorPage.tsx       # Vendor ghost rate analysis
-│       │   ├── SettingsPage.tsx     # Org settings, SSO status, SCIM tokens
-│       │   ├── BuildingsPage.tsx    # Building list with caretaker assignment
+│       │   ├── VendorPage.tsx       # Vendor ghost rate analysis + CSV export
+│       │   ├── TicketsPage.tsx      # Full ticket list with filters, bulk select, bulk actions, CSV export
+│       │   ├── CompliancePage.tsx   # Auditor compliance dashboard (evidence, SLA, governance, audit activity)
+│       │   ├── SettingsPage.tsx     # Org settings, SSO, SCIM, vendor governance, webhooks, SLA settings, digests
+│       │   ├── BuildingsPage.tsx    # Building list with caretaker assignment + risk trajectory
 │       │   ├── TicketDetailPage.tsx # Full ticket detail (evidence, ghost, audit)
 │       │   ├── OrganizationsPage.tsx # Platform admin org management
 │       │   └── LoginPage.tsx        # Identifier-first Auth0 login
@@ -229,9 +246,9 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │       ├── utils/inspection.ts # computeShieldState() pure function
 │       └── types/
 │
-├── alembic/                    # Database migrations (001–017)
+├── alembic/                    # Database migrations (001–021)
 ├── scripts/seed_data.py        # Seed script with buildings, vendors, tickets, inspections
-└── tests/                      # Backend tests (413 tests across 31 unit + 1 integration files)
+└── tests/                      # Backend tests (510 tests across 40 unit + 1 integration files)
     ├── conftest.py             # SQLite test DB with PG type adapters
     ├── unit/
     │   ├── test_normalizer.py
@@ -264,7 +281,16 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
     │   ├── test_push_notification.py
     │   ├── test_audit_vault.py
     │   ├── test_fact_sheet.py
-    │   └── test_platform_admin.py
+    │   ├── test_platform_admin.py
+    │   ├── test_vendor_governance.py   # Sentinel checks, governance thresholds, status triggers
+    │   ├── test_vendor_appeals.py      # Appeal create, list, review (approve/reject)
+    │   ├── test_vendor_assignment.py   # Vendor-to-ticket assignment, blocked category validation
+    │   ├── test_notification_center.py # Notification CRUD, mark-read, unread count
+    │   ├── test_sla.py                 # SLA config, status computation, overview, breach detection
+    │   ├── test_bulk_operations.py     # Bulk status update, vendor reassign, CSV export
+    │   ├── test_risk_predictor.py      # Risk prediction algorithm, trajectory, confidence
+    │   ├── test_digest.py              # Digest data computation, HTML rendering
+    │   └── test_compliance_api.py      # Compliance overview, audit activity, RBAC
     └── integration/
         └── test_csv_ingestion.py
 ```
@@ -310,7 +336,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 
 16. **Accessibility / Fat-Finger**: All interactive elements ≥ 48dp minHeight. Submit button pinned to bottom viewport on inspection screen with shadow separator. Photo buttons ≥ 64dp, remove buttons 32x32.
 
-17. **Organization Settings**: Admin-only Settings page with three sections: SSO & Domain (view/edit org name + domain, computed `sso_enabled` badge from `auth0_org_id`), SCIM Tokens (generate, one-time display, copy, revoke with confirmation), and Audit Logs (placeholder).
+17. **Organization Settings**: Admin-only Settings page with sections: SSO & Domain (view/edit org name + domain, computed `sso_enabled` badge from `auth0_org_id`), SCIM Tokens (generate, one-time display, copy, revoke with confirmation), Vendor Governance (threshold sliders for warning/probation/block ghost rates), Webhooks (URL, secret, enable/disable per event type, test button), SLA Settings (editable table of category → response_hours, resolution_days), Reports & Digests (frequency toggle, day-of-week selector, preview button), and Audit Logs.
 
 18. **Auth & RBAC**: Auth0 JWT authentication with dev-mode bypass (`auth_enabled=False`). Three-tier auth dependency chain: `_get_current_user_core` (JWT decode, user lookup/provision, role sync) → `get_current_user` (adds tenant status enforcement — 403 for suspended/pending non-platform users) → `get_current_user_any_status` (no tenant check, used only by `/auth/me`). Type aliases: `CurrentUser`, `CurrentUserAnyStatus`, `AdminUser`, `PMUser`, `CaretakerUser`, `AuditorUser`. Role hierarchy: ADMIN > PM > CARETAKER > AUDITOR > VIEWER. Legacy aliases: `ManagerUser = PMUser`, `InspectorUser = CaretakerUser`. Identifier-first login flow (email → tenant discovery → Auth0 org redirect). Auto-provisioning on first login.
 
@@ -338,19 +364,37 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 
 30. **Platform Tenancy**: One org is designated as the platform org (`Organization.is_platform=True`). Platform users (`is_platform_user()`) can read data across all orgs via `scope_org_id` query param but cannot mutate tenant data (dispatch, ingest, vendor create → 403 via `require_tenant_user`). `OrgScope` dataclass + `resolve_org_scope` dependency resolves effective org filter; platform users default to own org when no `scope_org_id` is provided. Dashboard enforces read-only via `readOnly={isPlatformUser}` prop pattern on mutating components (reminders, dispatch, status changes). `PlatformContext` provides `scopeOrgId`, `scopeOrgName`, `scopeOrgStatus`, `isPlatformUser`. `OrgSelector` dropdown allows platform admins to scope into any tenant. `OrganizationsPage` provides CRUD for managing tenant orgs (create, rename, suspend, activate). Status-aware banners in `DashboardLayout` (red for suspended, amber for pending, teal for active read-only).
 
+31. **Vendor Governance**: Automated vendor status management (active/warning/probation/blocked) based on ghost rate thresholds. `sentinel_scheduler.py` runs periodic checks per org. Thresholds configurable per org via `settings["vendor_governance"]` (defaults: warning 25%, probation 40%, block 60%). High-liability categories (LEGAL_MOLD, SAFETY_FIRE) apply a multiplier (1.5×) to lower thresholds. Status changes trigger email notifications (SMTP), webhooks (HMAC-SHA256 signed via `webhook_sender.py`), and in-app notifications. Blocked vendors have `blocked_categories` enforced on ticket assignment. `VendorTable` shows status badges, reliability index (0-100), health badge (CRITICAL/WARNING/HEALTHY), and ghost rate trends. `VendorGhostHeatmap` renders SVG grid of ghost concentration by unit with riser concentration detection.
+
+32. **Vendor Appeals**: Vendors in probation/blocked status can have appeals filed (`POST /dashboard/vendors/{id}/appeals`). Appeals go through pending → approved/rejected workflow. Admin-only review endpoint sets reviewer, notes, and decision. `VendorAppealResponse` includes full audit trail.
+
+33. **Notification Center**: Persistent in-app notification system. `notification_service.py` creates DB records + fires WebSocket push to user (`ws_manager.send_to_user()`). `create_notification_for_role()` broadcasts to all users of a given role in an org. Types: `sla_breach`, `sentinel_alert`, `appeal_decision`, `dispatch_created`, `vendor_status_changed`, `digest_ready`. Dashboard `NotificationBell` polls unread count every 30s, shows dropdown with scrollable list, mark-read on click, mark-all-read button.
+
+34. **SLA Tracking & Auto-Escalation**: Stateless SLA computation from `ticket.ticket_created_at` + category + current time — no new columns. `sla.py` provides `DEFAULT_SLA` config per category (response_hours, resolution_days), org-level overrides via `settings["sla"]`, and `compute_sla_status()` returning on_track/at_risk/breached with deadlines. `sla_check_loop()` runs every N hours, finds breached tickets, creates notifications for PM users. Dashboard `SlaWidget` shows donut chart (Recharts PieChart). Settings page has editable SLA table per category.
+
+35. **Predictive Risk Scoring**: `risk_predictor.py` computes per-building risk using: ticket frequency (weighted moving avg, recent 3 months 2×), ghost rate (last 90 days), category severity (LEGAL_MOLD/SAFETY_FIRE 1.5×), inspection recency. Weights: freq 0.35, ghost 0.25, severity 0.25, recency 0.15. Trajectory (rising/stable/declining) compares last 3 months to prior 3 months. Dashboard `RiskPredictionWidget` shows expandable building list sorted by predicted risk. `BuildingsPage` shows trajectory arrows per building row.
+
+36. **Bulk Operations & CSV Export**: `POST /tickets/bulk/status` (max 100 per request) and `POST /tickets/bulk/vendor` for batch updates. `GET /tickets/export` streams CSV via `StreamingResponse`. `GET /dashboard/vendor-accountability/export` for vendor CSV. Dashboard `TicketsPage` has checkbox selection, filter toolbar, and `BulkActionBar` (fixed bottom floating bar). `VendorPage` has Export CSV button.
+
+37. **Scheduled Reports & Digests**: `digest.py` computes KPIs, SLA overview, vendor changes, ticket aging, high-risk buildings per org. `render_digest_html()` generates HTML email. `digest_loop()` checks org settings for frequency (weekly/monthly/disabled) and sends when due. Settings page has frequency toggle, day-of-week selector, preview button.
+
+38. **Auditor Compliance Dashboard**: Read-only `CompliancePage` for AUDITOR and ADMIN roles. Shows evidence completion per category, SLA compliance, vendor governance summary (active/warning/probation/blocked counts), paginated audit activity feed with ticket/building/user context. `audit_log.org_id` column enables efficient portfolio-level queries. CSV export available.
+
 ### Database Schema
 
 - **buildings**: Property registry with erp_id, floor_count, units_per_floor, latitude, longitude
 - **tickets**: Normalized tickets with ghost detection flags, human_flagged, vendor_id FK
 - **raw_tickets**: Immutable original data for audit trail
 - **inspections**: Follow-up data with inspector_id, metadata (JSONB), photo_urls, notes, latitude, longitude, geotag_accuracy
-- **vendors**: Service providers with name, contact_email, phone, specializations
-- **organizations**: Multi-tenant orgs with slug, auth0_org_id, domain, settings (JSONB), tenant_status, is_platform
+- **vendors**: Service providers with name, contact_email, phone, specializations, vendor_status (active/warning/probation/blocked), blocked_categories (JSONB), status_reason, status_changed_at/by
+- **vendor_appeals**: Appeal workflow for blocked/probation vendors — appeal_reason, status (pending/approved/rejected), reviewer_id, reviewer_notes, reviewed_at
+- **notifications**: Persistent in-app notifications — user_id, org_id, type, title, body, data (JSONB), is_read, created_at
+- **organizations**: Multi-tenant orgs with slug, auth0_org_id, domain, settings (JSONB for vendor_governance, webhooks, sla, digest), tenant_status, is_platform
 - **users**: Auth0-backed users with role (ADMIN/PM/CARETAKER/AUDITOR/VIEWER), org_id FK, expo_push_token
 - **scim_tokens**: SCIM bearer tokens with hash, is_active, optional expires_at, last_used_at
 - **dispatch_tasks**: Tasks from PM to caretakers with status (pending/acknowledged/in_progress/completed/cancelled), priority (urgent/normal), ticket_ids (ARRAY), acknowledged_at, completed_at
 - **building_assignments**: Many-to-many join between buildings and caretaker users
-- **audit_log**: Chain-of-custody entries with ticket_id, user_id, action, details (JSONB)
+- **audit_log**: Chain-of-custody entries with ticket_id, user_id, action, details (JSONB), org_id
 - **role_mappings**: Per-tenant IdP group → Baukweli role mappings (versioned)
 - **custom_column_mappings**: User-confirmed fuzzy-matched ERP column mappings with confidence score
 - **inspectors**: Legacy inspector entity (dispatch system now uses users directly)
@@ -374,6 +418,10 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 - `015_audit_log.py` — audit_log table
 - `016_inspection_geotag.py` — latitude, longitude, geotag_accuracy on inspections
 - `017_platform_org.py` — is_platform flag on organizations, platform org seed
+- `018_vendor_governance.py` — vendor_status, blocked_categories, status_reason, status_changed_at/by on vendors
+- `019_vendor_appeals.py` — vendor_appeals table
+- `020_notifications.py` — notifications table
+- `021_audit_log_org_id.py` — org_id column on audit_log
 
 ### API Endpoints
 
@@ -386,6 +434,10 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 - `GET /api/v1/tickets` - Query tickets with filters
 - `GET /api/v1/tickets/{id}` - Get ticket details
 - `PATCH /api/v1/tickets/{id}/status` - Update ticket status
+- `PATCH /api/v1/tickets/{id}/vendor` - Assign vendor to ticket (validates blocked categories)
+- `POST /api/v1/tickets/bulk/status` - Batch status update (max 100)
+- `POST /api/v1/tickets/bulk/vendor` - Batch vendor reassign (with blocked-vendor warnings)
+- `GET /api/v1/tickets/export` - CSV export with same filter params as list
 
 **Buildings:**
 - `GET /api/v1/buildings` - List buildings (paginated, includes assigned caretakers)
@@ -415,6 +467,23 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 - `GET /api/v1/dashboard/tickets/{ticket_id}/evidence` - Full evidence dossier
 - `GET /api/v1/dashboard/tickets/{ticket_id}/audit-log` - Chain-of-custody log
 - `GET/POST /api/v1/dashboard/tickets/{ticket_id}/report` - Generate branded PDF evidence dossier
+- `GET /api/v1/dashboard/vendor-accountability/export` - CSV export of vendor data
+- `PATCH /api/v1/dashboard/vendors/{vendor_id}/status` - Update vendor governance status (Admin)
+- `GET /api/v1/dashboard/vendors/sentinel` - On-demand sentinel governance check
+- `POST /api/v1/dashboard/vendors/{vendor_id}/appeals` - File vendor appeal (PM/Admin)
+- `GET /api/v1/dashboard/vendors/{vendor_id}/appeals` - List vendor appeals
+- `PATCH /api/v1/dashboard/vendors/appeals/{appeal_id}/review` - Review appeal (Admin)
+- `GET /api/v1/dashboard/sla-overview` - SLA compliance across unresolved tickets
+- `GET /api/v1/dashboard/risk-prediction` - Predictive risk scores per building
+- `GET /api/v1/dashboard/compliance-overview` - Aggregated compliance metrics (Auditor/Admin)
+- `GET /api/v1/dashboard/audit-activity` - Paginated portfolio-wide audit log (Auditor/Admin)
+- `GET /api/v1/dashboard/compliance-export` - CSV compliance report (Auditor/Admin)
+
+**Notification Center:**
+- `GET /api/v1/notifications` - Paginated notification list for current user (filter by type, is_read)
+- `PATCH /api/v1/notifications/{id}/read` - Mark single notification as read
+- `PATCH /api/v1/notifications/read-all` - Mark all as read for current user
+- `GET /api/v1/notifications/unread-count` - Unread notification count
 
 **Auth:**
 - `POST /api/v1/auth/discover` - Identifier-first tenant discovery by email domain
@@ -439,6 +508,16 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 **Organization:**
 - `GET /api/v1/organization` - Get current org details (Admin only)
 - `PATCH /api/v1/organization` - Update org name/domain (Admin only)
+- `GET /api/v1/organization/vendor-governance` - Get vendor governance thresholds
+- `PATCH /api/v1/organization/vendor-governance` - Update governance thresholds (Admin)
+- `GET /api/v1/organization/webhooks` - Get webhook configs
+- `PATCH /api/v1/organization/webhooks` - Update webhook configs (Admin)
+- `POST /api/v1/organization/webhooks/test` - Test a webhook event
+- `GET /api/v1/organization/sla-settings` - Get merged SLA config
+- `PATCH /api/v1/organization/sla-settings` - Update SLA settings (Admin)
+- `GET /api/v1/organization/digest-settings` - Get digest config
+- `PATCH /api/v1/organization/digest-settings` - Update digest settings (Admin)
+- `POST /api/v1/organization/digest-preview` - Preview digest HTML (Admin)
 
 **Role Mappings:**
 - `GET /api/v1/role-mappings` - List IdP group → role mappings

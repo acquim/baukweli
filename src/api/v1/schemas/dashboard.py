@@ -13,6 +13,8 @@ class StatusBreakdown(BaseModel):
     detected: int = 0
     assigned: int = 0
     inspected: int = 0
+    work_done: int = 0
+    verified: int = 0
     resolved: int = 0
 
 
@@ -363,3 +365,28 @@ class VendorAppealResponse(BaseModel):
 
 class VendorAppealListResponse(BaseModel):
     appeals: list[VendorAppealResponse]
+
+
+# --- Delta View (Verification) ---
+
+
+class DeltaPhase(BaseModel):
+    moisture_readings: dict[str, Any] | None = None
+    photo_urls: list[str] = []
+    inspector_id: UUID | None = None
+    inspector_name: str | None = None
+    created_at: datetime | None = None
+
+
+class DeltaResult(BaseModel):
+    moisture_change_pct: float | None = None
+    verdict: str  # "success", "critical", "improved", "no_data"
+    meets_threshold: bool
+
+
+class DeltaViewResponse(BaseModel):
+    ticket_id: UUID
+    category: str
+    pre_fix: DeltaPhase
+    post_fix: DeltaPhase
+    delta: DeltaResult

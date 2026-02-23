@@ -2,8 +2,9 @@
  * Survey manifests loader
  */
 
-import type { SurveyManifest } from '@/types';
+import type { InspectionType, SurveyManifest } from '@/types';
 import { legalMoldManifest } from './legalMold';
+import { legalMoldVerificationManifest } from './legalMoldVerification';
 import { mepPlumbingManifest } from './mepPlumbing';
 import { safetyFireManifest } from './safetyFire';
 import { mepHeatingManifest } from './mepHeating';
@@ -18,12 +19,23 @@ const manifests: Record<string, SurveyManifest> = {
   MEP_ELECTRIC: mepElectricManifest,
 };
 
-export function getSurveyManifest(category: string): SurveyManifest | null {
+const verificationManifests: Record<string, SurveyManifest> = {
+  LEGAL_MOLD: legalMoldVerificationManifest,
+};
+
+export function getSurveyManifest(
+  category: string,
+  inspectionType: InspectionType = 'baseline'
+): SurveyManifest | null {
+  if (inspectionType === 'verification') {
+    return verificationManifests[category] || manifests[category] || generalManifest;
+  }
   return manifests[category] || generalManifest;
 }
 
 export {
   legalMoldManifest,
+  legalMoldVerificationManifest,
   mepPlumbingManifest,
   safetyFireManifest,
   mepHeatingManifest,

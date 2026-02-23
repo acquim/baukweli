@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Camera, Droplets, MessageSquare, X, Bell, ShieldCheck, MapPin } from 'lucide-react';
+import { Camera, Droplets, MessageSquare, X, Bell, ShieldCheck, MapPin, ArrowDown, CheckCircle, AlertTriangle } from 'lucide-react';
 import { MapContainer, TileLayer, CircleMarker } from 'react-leaflet';
 import type { InspectionEvidence } from '@/types/api';
 import { parseUTC } from '@/lib/utils';
@@ -440,6 +440,141 @@ function TenantSummary({ inspections }: { inspections: InspectionEvidence[] }) {
   );
 }
 
+function DeltaComparison({ inspections }: { inspections: InspectionEvidence[] }) {
+  const baselines = inspections.filter(
+    (i) => (i.inspection_type || 'baseline') === 'baseline'
+  );
+  const verifications = inspections.filter(
+    (i) => i.inspection_type === 'verification'
+  );
+
+  if (verifications.length === 0) {
+    if (baselines.length > 0) {
+      return (
+        <div
+          className="flex items-center gap-3 px-4 py-4 rounded-lg"
+          style={{ backgroundColor: 'rgba(255,214,0,0.08)', borderLeft: '3px solid #FFD600' }}
+        >
+          <AlertTriangle size={18} style={{ color: '#FFD600' }} />
+          <span className="text-sm font-medium" style={{ color: '#FFD600' }}>
+            Awaiting Post-Fix Verification
+          </span>
+        </div>
+      );
+    }
+    return null;
+  }
+
+  // Extract moisture readings for comparison
+  const getReadings = (insp: InspectionEvidence): Record<string, number> => {
+    if (!insp.metadata_) return {};
+    const raw = (insp.metadata_.readings ?? insp.metadata_.moisture_scan ?? insp.metadata_.moisture_reading) as Record<string, unknown> | undefined;
+    if (!raw || typeof raw !== 'object') return {};
+    const result: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const n = typeof v === 'number' ? v : parseFloat(String(v));
+      if (!isNaN(n)) result[k] = n;
+    }
+    return result;
+  };
+
+  const latestBaseline = baselines.length > 0 ? baselines[baselines.length - 1] : null;
+  const latestVerification = verifications[verifications.length - 1];
+  const preReadings = latestBaseline ? getReadings(latestBaseline) : {};
+  const postReadings = getReadings(latestVerification);
+
+  const allZones = [...new Set([...Object.keys(preReadings), ...Object.keys(postReadings)])];
+
+  // Compute average delta
+  let totalDelta = 0;
+  let deltaCount = 0;
+  for (const zone of allZones) {
+    if (preReadings[zone] != null && postReadings[zone] != null) {
+      totalDelta += postReadings[zone] - preReadings[zone];
+      deltaCount++;
+    }
+  }
+  const avgDelta = deltaCount > 0 ? totalDelta / deltaCount : null;
+  const allBelowThreshold = Object.values(postReadings).every((v) => v <= 15);
+  const verdict = avgDelta !== null && avgDelta < 0 && allBelowThreshold ? 'success' : avgDelta !== null && avgDelta < 0 ? 'improved' : 'critical';
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <h4 className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
+          Pre-Fix vs Post-Fix Delta
+        </h4>
+        <span
+          className="px-2 py-0.5 rounded-full text-xs font-semibold"
+          style={{
+            backgroundColor: verdict === 'success' ? 'rgba(0,200,83,0.15)' : verdict === 'improved' ? 'rgba(255,171,0,0.15)' : 'rgba(255,59,48,0.15)',
+            color: verdict === 'success' ? 'var(--success)' : verdict === 'improved' ? 'var(--warning)' : 'var(--danger)',
+          }}
+        >
+          {verdict === 'success' ? 'Passed' : verdict === 'improved' ? 'Improved' : 'Critical'}
+        </span>
+      </div>
+
+      <div className="rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+        {/* Header */}
+        <div className="grid grid-cols-4 px-3 py-2 text-xs font-medium" style={{ backgroundColor: 'rgba(255,255,255,0.03)', color: 'var(--text-muted)' }}>
+          <span>Zone</span>
+          <span className="text-right">Pre-Fix</span>
+          <span className="text-right">Post-Fix</span>
+          <span className="text-right">Delta</span>
+        </div>
+
+        {/* Rows */}
+        {allZones.map((zone) => {
+          const pre = preReadings[zone];
+          const post = postReadings[zone];
+          const delta = pre != null && post != null ? post - pre : null;
+          const label = ZONE_LABELS[zone] || zone;
+
+          return (
+            <div key={zone} className="grid grid-cols-4 px-3 py-2 border-t text-sm" style={{ borderColor: 'var(--border)' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
+              <span className="text-right font-mono" style={{ color: pre != null ? moistureColor(pre) : 'var(--text-muted)' }}>
+                {pre != null ? `${pre}%` : '--'}
+              </span>
+              <span className="text-right font-mono" style={{ color: post != null ? moistureColor(post) : 'var(--text-muted)' }}>
+                {post != null ? `${post}%` : '--'}
+              </span>
+              <span className="text-right font-mono font-semibold" style={{
+                color: delta == null ? 'var(--text-muted)' : delta < 0 ? 'var(--success)' : 'var(--danger)',
+              }}>
+                {delta != null ? `${delta > 0 ? '+' : ''}${delta.toFixed(0)}%` : '--'}
+              </span>
+            </div>
+          );
+        })}
+
+        {/* Summary row */}
+        {avgDelta !== null && (
+          <div className="grid grid-cols-4 px-3 py-2 border-t text-sm font-semibold" style={{ borderColor: 'var(--border)', backgroundColor: 'rgba(255,255,255,0.02)' }}>
+            <span style={{ color: 'var(--text-secondary)' }}>Average</span>
+            <span />
+            <span />
+            <span className="text-right flex items-center justify-end gap-1" style={{
+              color: avgDelta < 0 ? 'var(--success)' : 'var(--danger)',
+            }}>
+              {avgDelta < 0 ? <CheckCircle size={12} /> : <AlertTriangle size={12} />}
+              <ArrowDown size={12} style={{ transform: avgDelta > 0 ? 'rotate(180deg)' : undefined }} />
+              {Math.abs(avgDelta).toFixed(0)}%
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Timestamps */}
+      <div className="flex justify-between text-xs" style={{ color: 'var(--text-muted)', fontFamily: "'JetBrains Mono', monospace" }}>
+        {latestBaseline && <span>Baseline: {formatUTCTimestamp(latestBaseline.created_at)}</span>}
+        <span>Verification: {formatUTCTimestamp(latestVerification.created_at)}</span>
+      </div>
+    </div>
+  );
+}
+
 export function EvidenceVault({ inspections, buildingId, buildingAddress, ticketContext, buildingLatitude, buildingLongitude, readOnly }: EvidenceVaultProps) {
   return (
     <div
@@ -483,6 +618,9 @@ export function EvidenceVault({ inspections, buildingId, buildingAddress, ticket
         </h4>
         <SensorLogsTable inspections={inspections} />
       </div>
+
+      {/* Delta Comparison (shows when both baseline and verification exist) */}
+      <DeltaComparison inspections={inspections} />
 
       <div id="tenant-statements" className="space-y-2">
         <h4

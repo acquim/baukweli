@@ -13,7 +13,7 @@ import { RiskScoreMeter } from '@/components/ticket-detail/RiskScoreMeter';
 import { DecisionLog } from '@/components/ticket-detail/DecisionLog';
 import { ChainOfCustody } from '@/components/ticket-detail/ChainOfCustody';
 
-const STATUS_STEPS = ['detected', 'assigned', 'inspected', 'resolved'] as const;
+const STATUS_STEPS = ['detected', 'assigned', 'inspected', 'work_done', 'verified', 'resolved'] as const;
 
 function SlaCountdown({
   slaStatus,
@@ -98,13 +98,14 @@ function StatusProgression({ currentStatus, createdAt }: { currentStatus: string
       <div className="flex justify-between mt-1.5">
         {STATUS_STEPS.map((step, i) => {
           const isCompleted = i <= currentIdx;
+          const label = step === 'work_done' ? 'work done' : step;
           return (
             <span
               key={step}
               className="text-xs capitalize"
               style={{ color: isCompleted ? 'var(--text-secondary)' : 'var(--text-muted)', fontSize: 10 }}
             >
-              {step}
+              {label}
             </span>
           );
         })}
@@ -187,11 +188,19 @@ export function TicketDetailPage() {
           <span
             className="px-3 py-1 rounded-full text-sm font-medium capitalize"
             style={{
-              backgroundColor: evidence.status === 'resolved' ? 'rgba(0,200,83,0.15)' : 'rgba(0,242,255,0.15)',
-              color: evidence.status === 'resolved' ? 'var(--success)' : 'var(--accent)',
+              backgroundColor:
+                evidence.status === 'resolved' ? 'rgba(0,200,83,0.15)' :
+                evidence.status === 'work_done' ? 'rgba(255,214,0,0.15)' :
+                evidence.status === 'verified' ? 'rgba(0,191,165,0.15)' :
+                'rgba(0,242,255,0.15)',
+              color:
+                evidence.status === 'resolved' ? 'var(--success)' :
+                evidence.status === 'work_done' ? '#FFD600' :
+                evidence.status === 'verified' ? '#00BFA5' :
+                'var(--accent)',
             }}
           >
-            {evidence.status}
+            {evidence.status === 'work_done' ? 'Work Done' : evidence.status}
           </span>
           {evidence.is_ghost && (
             <span className="px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(255,59,48,0.15)', color: 'var(--danger)' }}>

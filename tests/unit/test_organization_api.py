@@ -340,3 +340,81 @@ async def test_sso_full_flow(auth_client, test_org):
     assert data["wizard_step"] == "active"
     assert data["sso_enabled"] is True
     assert data["idp_type"] == "google_workspace"
+
+
+# ======================================================================
+# Digest Settings RBAC Tests
+# ======================================================================
+
+
+@pytest.mark.asyncio
+async def test_pm_can_get_digest_settings(make_auth_client, manager_user):
+    """PM user can GET /organization/digest-settings."""
+    client = await make_auth_client(manager_user)
+    resp = await client.get("/api/v1/organization/digest-settings")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "frequency" in data
+
+
+@pytest.mark.asyncio
+async def test_pm_can_patch_digest_settings(make_auth_client, manager_user):
+    """PM user can PATCH /organization/digest-settings."""
+    client = await make_auth_client(manager_user)
+    resp = await client.patch(
+        "/api/v1/organization/digest-settings",
+        json={"frequency": "weekly"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["frequency"] == "weekly"
+
+
+@pytest.mark.asyncio
+async def test_pm_can_preview_digest(make_auth_client, manager_user):
+    """PM user can POST /organization/digest-preview."""
+    client = await make_auth_client(manager_user)
+    resp = await client.post("/api/v1/organization/digest-preview")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "html" in data
+
+
+@pytest.mark.asyncio
+async def test_pm_forbidden_on_vendor_governance(make_auth_client, manager_user):
+    """PM user gets 403 on GET /organization/vendor-governance."""
+    client = await make_auth_client(manager_user)
+    resp = await client.get("/api/v1/organization/vendor-governance")
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_pm_forbidden_on_webhooks(make_auth_client, manager_user):
+    """PM user gets 403 on GET /organization/webhooks."""
+    client = await make_auth_client(manager_user)
+    resp = await client.get("/api/v1/organization/webhooks")
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_pm_forbidden_on_sla_settings(make_auth_client, manager_user):
+    """PM user gets 403 on GET /organization/sla-settings."""
+    client = await make_auth_client(manager_user)
+    resp = await client.get("/api/v1/organization/sla-settings")
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_viewer_forbidden_on_digest_settings(make_auth_client, viewer_user):
+    """Viewer gets 403 on GET /organization/digest-settings."""
+    client = await make_auth_client(viewer_user)
+    resp = await client.get("/api/v1/organization/digest-settings")
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_caretaker_forbidden_on_digest_settings(make_auth_client, inspector_user):
+    """Caretaker gets 403 on GET /organization/digest-settings."""
+    client = await make_auth_client(inspector_user)
+    resp = await client.get("/api/v1/organization/digest-settings")
+    assert resp.status_code == 403

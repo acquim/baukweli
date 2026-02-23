@@ -26,6 +26,8 @@ export const STATUS_COLORS: Record<string, string> = {
   detected: '#5A7A94',
   assigned: '#FFAB00',
   inspected: '#00F2FF',
+  work_done: '#FFD600',
+  verified: '#00BFA5',
   resolved: '#00C853',
 };
 

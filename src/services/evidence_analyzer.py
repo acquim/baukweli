@@ -115,7 +115,15 @@ def analyze_ticket_gaps(
       - criticality: "critical" | "high" | "medium" | "low"
       - is_ghost: bool
     """
-    requirements = EVIDENCE_REQUIREMENTS.get(ticket.category, _DEFAULT_REQUIREMENTS)
+    requirements = dict(EVIDENCE_REQUIREMENTS.get(ticket.category, _DEFAULT_REQUIREMENTS))
+
+    # For WORK_DONE tickets, add post_fix_verification as required evidence
+    if getattr(ticket, "status", None) == TicketStatus.WORK_DONE:
+        # Re-weight: shrink existing weights proportionally and add verification
+        verification_weight = 0.30
+        scale = 1.0 - verification_weight
+        requirements = {k: v * scale for k, v in requirements.items()}
+        requirements["post_fix_verification"] = verification_weight
 
     # Check which evidence is present
     has_inspection = len(inspections) > 0
@@ -123,6 +131,10 @@ def analyze_ticket_gaps(
     has_photos = any(_check_photos(i) for i in inspections)
     has_gps = any(_check_gps(i) for i in inspections)
     has_tenant = any(_check_tenant_statement(i) for i in inspections)
+    has_verification = any(
+        getattr(i, "inspection_type", "baseline") == "verification"
+        for i in inspections
+    )
 
     evidence_status = {
         "inspection": has_inspection,
@@ -130,6 +142,7 @@ def analyze_ticket_gaps(
         "photos": has_photos,
         "gps_geotag": has_gps,
         "tenant_statement": has_tenant,
+        "post_fix_verification": has_verification,
     }
 
     # Calculate weighted score and missing items

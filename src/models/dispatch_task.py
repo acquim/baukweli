@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ARRAY, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import ARRAY, DateTime, Enum, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -70,6 +70,12 @@ class DispatchTask(Base):
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True
     )
+    task_type: Mapped[str] = mapped_column(
+        String(32), default="manual", server_default="manual", nullable=False
+    )
+    source_ticket_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tickets.id"), nullable=True
+    )
     org_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("organizations.id"),
@@ -89,6 +95,14 @@ class DispatchTask(Base):
     assigned_user: Mapped["User | None"] = relationship(  # noqa: F821
         "User",
         foreign_keys=[assigned_to],
+    )
+    source_ticket: Mapped["Ticket | None"] = relationship(  # noqa: F821
+        "Ticket",
+        foreign_keys=[source_ticket_id],
+    )
+
+    __table_args__ = (
+        Index("ix_dispatch_tasks_source_ticket_id", "source_ticket_id"),
     )
 
     def __repr__(self) -> str:

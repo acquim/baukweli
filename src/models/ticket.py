@@ -17,6 +17,8 @@ class TicketStatus(str, enum.Enum):
     DETECTED = "detected"
     ASSIGNED = "assigned"
     INSPECTED = "inspected"
+    WORK_DONE = "work_done"
+    VERIFIED = "verified"
     RESOLVED = "resolved"
 
 

@@ -1570,13 +1570,35 @@ function SettingsSkeleton() {
 
 export function SettingsPage() {
   const [showReconfigure, setShowReconfigure] = useState(false);
-  const { isPlatformUser, scopeOrgId } = usePlatform();
+  const { isPlatformUser, scopeOrgId, profile } = usePlatform();
   const isViewingOtherOrg = isPlatformUser && !!scopeOrgId;
+  const role = profile?.role;
+  const isAdmin = role === 'admin';
 
+  // Org query only needed for admin sections (SSO, tenant status, etc.)
   const { data: org, isLoading, isError, refetch } = useQuery({
     queryKey: ['organization', scopeOrgId],
     queryFn: () => api.getOrganization(scopeOrgId),
+    enabled: isAdmin,
   });
+
+  // PM users skip the org query — render digest section directly
+  if (!isAdmin) {
+    return (
+      <div className="space-y-6" style={{ animation: 'fadeIn 0.3s ease-out both' }}>
+        <div>
+          <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>
+            <Settings size={22} className="inline-block mr-2 -mt-1" style={{ color: 'var(--accent)' }} />
+            Reports & Digests
+          </h1>
+          <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
+            Configure automated report delivery and digest preferences
+          </p>
+        </div>
+        <DigestSettingsSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
+      </div>
+    );
+  }
 
   if (isLoading) {
     return <SettingsSkeleton />;

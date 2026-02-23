@@ -48,6 +48,9 @@ class Inspection(Base):
     latitude: Mapped[float | None] = mapped_column(nullable=True)
     longitude: Mapped[float | None] = mapped_column(nullable=True)
     geotag_accuracy: Mapped[float | None] = mapped_column(nullable=True)
+    inspection_type: Mapped[str] = mapped_column(
+        String(32), default="baseline", server_default="baseline", nullable=False
+    )
     org_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("organizations.id"),

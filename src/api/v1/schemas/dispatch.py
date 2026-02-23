@@ -60,6 +60,8 @@ class DispatchTaskCreate(BaseModel):
     message: str
     priority: str = "urgent"
     ticket_ids: list[str] | None = None
+    task_type: str = "manual"
+    source_ticket_id: UUID | None = None
 
 
 class DispatchTaskStatusUpdate(BaseModel):
@@ -78,6 +80,8 @@ class DispatchTaskResponse(BaseModel):
     status: str
     ticket_ids: list[str] | None = None
     vendor_warnings: list[str] | None = None
+    task_type: str = "manual"
+    source_ticket_id: UUID | None = None
     acknowledged_at: datetime | None = None
     completed_at: datetime | None = None
     created_at: datetime

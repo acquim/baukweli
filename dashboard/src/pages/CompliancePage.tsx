@@ -109,7 +109,6 @@ export function CompliancePage() {
       }
       return api.getComplianceGaps(params as any);
     },
-    enabled: gapFilter !== null,
     placeholderData: keepPreviousData,
   });
 
@@ -144,6 +143,11 @@ export function CompliancePage() {
   const handleDispatch = useCallback((gap: EvidenceGapItem) => {
     setDispatchTarget({ gap });
   }, []);
+
+  const { data: warrantyCerts } = useQuery({
+    queryKey: ['warranty-certificates-count', scopeOrgId],
+    queryFn: () => api.getWarrantyCertificates({ status: 'active', page_size: 1, scopeOrgId }),
+  });
 
   if (overviewLoading) return <ComplianceSkeleton />;
 
@@ -210,8 +214,8 @@ export function CompliancePage() {
         </div>
       </div>
 
-      {/* Summary cards (Phase 4B: enriched) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      {/* Summary cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-4">
         <ShieldScoreCard
           label="Portfolio Shield Score"
           value={overview.weighted_evidence_avg}
@@ -236,6 +240,13 @@ export function CompliancePage() {
           value={overview.high_liability_gap_count}
           highlight={overview.high_liability_gap_count > 0}
           subtext={`${overview.buildings_below_threshold} buildings < 50%`}
+        />
+        <SummaryCard
+          label="Warranted Buildings"
+          value={warrantyCerts?.total ?? 0}
+          highlight={false}
+          subtext={(warrantyCerts?.total ?? 0) > 0 ? 'Active certificates' : 'No certificates yet'}
+          color="#00C853"
         />
       </div>
 
@@ -377,108 +388,108 @@ export function CompliancePage() {
         </div>
 
         {/* Gap results */}
-        {gapFilter && (
-          <div>
-            {gapsLoading ? (
-              <div className="space-y-2">
-                {[1, 2, 3].map(i => (
-                  <div key={i} className="h-10 rounded" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
-                ))}
+        <div>
+          {gapsLoading ? (
+            <div className="space-y-2">
+              {[1, 2, 3].map(i => (
+                <div key={i} className="h-10 rounded" style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }} />
+              ))}
+            </div>
+          ) : filteredGaps && filteredGaps.length > 0 ? (
+            <>
+              <div className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
+                {gaps?.total ?? 0} tickets with gaps &middot; {gaps?.critical_count ?? 0} critical
               </div>
-            ) : filteredGaps && filteredGaps.length > 0 ? (
-              <>
-                <div className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
-                  {gaps?.total ?? 0} tickets with gaps &middot; {gaps?.critical_count ?? 0} critical
-                </div>
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr>
-                      <th className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Building</th>
-                      <th className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Category</th>
-                      <th className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Missing</th>
-                      <th className="text-center px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Score</th>
-                      <th className="text-center px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Criticality</th>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr>
+                    <th className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Building</th>
+                    <th className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Category</th>
+                    <th className="text-left px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Missing</th>
+                    <th className="text-center px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Score</th>
+                    <th className="text-center px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Criticality</th>
+                    {!isPlatformUser && (
+                      <th className="text-center px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Action</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredGaps.map(gap => (
+                    <tr key={gap.ticket_id} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                      <td className="px-3 py-2 max-w-[180px] truncate" style={{ color: 'var(--text-primary)' }}>
+                        {gap.building_address || '\u2014'}
+                      </td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
+                        {formatCategory(gap.category)}
+                        {gap.is_ghost && (
+                          <span className="ml-1 text-[10px] px-1 rounded" style={{ backgroundColor: 'rgba(255,59,48,0.1)', color: '#FF3B30' }}>ghost</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-muted)' }}>
+                        {gap.missing_items.map(m => m.replace(/_/g, ' ')).join(', ')}
+                      </td>
+                      <td className="px-3 py-2 text-center font-mono" style={{ color: 'var(--text-primary)' }}>
+                        {gap.weighted_score.toFixed(0)}%
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <span
+                          className="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold"
+                          style={{
+                            backgroundColor: (CRITICALITY_COLORS[gap.criticality] ?? '#888') + '20',
+                            color: CRITICALITY_COLORS[gap.criticality] ?? '#888',
+                          }}
+                        >
+                          {gap.criticality}
+                        </span>
+                      </td>
                       {!isPlatformUser && (
-                        <th className="text-center px-3 py-2 font-medium" style={{ color: 'var(--text-muted)' }}>Action</th>
+                        <td className="px-3 py-2 text-center">
+                          <button
+                            onClick={() => handleDispatch(gap)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium cursor-pointer"
+                            style={{ backgroundColor: 'rgba(0,242,255,0.1)', color: 'var(--accent)', border: '1px solid rgba(0,242,255,0.2)' }}
+                          >
+                            <Send size={10} />
+                            Re-inspect
+                          </button>
+                        </td>
                       )}
                     </tr>
-                  </thead>
-                  <tbody>
-                    {filteredGaps.map(gap => (
-                      <tr key={gap.ticket_id} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                        <td className="px-3 py-2 max-w-[180px] truncate" style={{ color: 'var(--text-primary)' }}>
-                          {gap.building_address || '\u2014'}
-                        </td>
-                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
-                          {formatCategory(gap.category)}
-                          {gap.is_ghost && (
-                            <span className="ml-1 text-[10px] px-1 rounded" style={{ backgroundColor: 'rgba(255,59,48,0.1)', color: '#FF3B30' }}>ghost</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2" style={{ color: 'var(--text-muted)' }}>
-                          {gap.missing_items.map(m => m.replace(/_/g, ' ')).join(', ')}
-                        </td>
-                        <td className="px-3 py-2 text-center font-mono" style={{ color: 'var(--text-primary)' }}>
-                          {gap.weighted_score.toFixed(0)}%
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <span
-                            className="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold"
-                            style={{
-                              backgroundColor: (CRITICALITY_COLORS[gap.criticality] ?? '#888') + '20',
-                              color: CRITICALITY_COLORS[gap.criticality] ?? '#888',
-                            }}
-                          >
-                            {gap.criticality}
-                          </span>
-                        </td>
-                        {!isPlatformUser && (
-                          <td className="px-3 py-2 text-center">
-                            <button
-                              onClick={() => handleDispatch(gap)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium cursor-pointer"
-                              style={{ backgroundColor: 'rgba(0,242,255,0.1)', color: 'var(--accent)', border: '1px solid rgba(0,242,255,0.2)' }}
-                            >
-                              <Send size={10} />
-                              Re-inspect
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {(gaps?.total ?? 0) > 10 && (
-                  <div className="flex items-center justify-center gap-2 pt-3">
-                    <button
-                      onClick={() => setGapPage(p => Math.max(1, p - 1))}
-                      disabled={gapPage === 1}
-                      className="p-1 rounded cursor-pointer disabled:opacity-40"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      <ChevronLeft size={14} />
-                    </button>
-                    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {gapPage} / {Math.ceil((gaps?.total ?? 0) / 10)}
-                    </span>
-                    <button
-                      onClick={() => setGapPage(p => p + 1)}
-                      disabled={gapPage >= Math.ceil((gaps?.total ?? 0) / 10)}
-                      className="p-1 rounded cursor-pointer disabled:opacity-40"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      <ChevronRight size={14} />
-                    </button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="py-6 text-center">
-                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No evidence gaps found for this filter</p>
-              </div>
-            )}
-          </div>
-        )}
+                  ))}
+                </tbody>
+              </table>
+              {(gaps?.total ?? 0) > 10 && (
+                <div className="flex items-center justify-center gap-2 pt-3">
+                  <button
+                    onClick={() => setGapPage(p => Math.max(1, p - 1))}
+                    disabled={gapPage === 1}
+                    className="p-1 rounded cursor-pointer disabled:opacity-40"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {gapPage} / {Math.ceil((gaps?.total ?? 0) / 10)}
+                  </span>
+                  <button
+                    onClick={() => setGapPage(p => p + 1)}
+                    disabled={gapPage >= Math.ceil((gaps?.total ?? 0) / 10)}
+                    className="p-1 rounded cursor-pointer disabled:opacity-40"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="py-6 text-center">
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                {gapsLoading ? '' : 'No evidence gaps found'}
+              </p>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Audit activity with filter tabs */}
@@ -624,18 +635,20 @@ function ShieldScoreCard({ label, value }: { label: string; value: number }) {
   );
 }
 
-function SummaryCard({ label, value, highlight, subtext }: { label: string; value: string | number; highlight?: boolean; subtext?: string }) {
+function SummaryCard({ label, value, highlight, subtext, color }: { label: string; value: string | number; highlight?: boolean; subtext?: string; color?: string }) {
+  const borderColor = highlight ? '#FF3B30' : color ? `${color}40` : 'var(--border)';
+  const textColor = highlight ? '#FF3B30' : color || 'var(--text-primary)';
   return (
     <div
       className="rounded-xl border p-4"
       style={{
         backgroundColor: 'var(--bg-card)',
-        borderColor: highlight ? '#FF3B30' : 'var(--border)',
-        borderWidth: highlight ? '1.5px' : '1px',
+        borderColor,
+        borderWidth: (highlight || color) ? '1.5px' : '1px',
       }}
     >
       <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>{label}</p>
-      <p className="text-xl font-bold mt-1" style={{ color: highlight ? '#FF3B30' : 'var(--text-primary)' }}>
+      <p className="text-xl font-bold mt-1" style={{ color: textColor }}>
         {highlight && typeof value === 'number' && value > 0 && (
           <AlertTriangle size={14} className="inline-block mr-1 -mt-0.5" />
         )}

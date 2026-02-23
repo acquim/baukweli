@@ -2,6 +2,8 @@ export interface StatusBreakdown {
   detected: number;
   assigned: number;
   inspected: number;
+  work_done: number;
+  verified: number;
   resolved: number;
 }
 
@@ -174,6 +176,7 @@ export interface Vendor {
 export interface InspectionEvidence {
   id: string;
   inspector_id: string | null;
+  inspection_type: 'baseline' | 'verification';
   metadata_: Record<string, unknown> | null;
   photo_urls: string[] | null;
   notes: string | null;
@@ -833,4 +836,60 @@ export interface ComplianceGapsResponse {
   critical_count: number;
   high_count: number;
   avg_weighted_score: number;
+}
+
+// --- Warranty Certificates ---
+
+export interface WarrantyCertificate {
+  id: string;
+  building_id: string;
+  building_address: string | null;
+  certificate_number: string;
+  status: 'active' | 'expired' | 'revoked';
+  issued_at: string;
+  expires_at: string;
+  evidence_hash: string;
+  evidence_snapshot?: Record<string, unknown> | null;
+}
+
+export interface WarrantyListResponse {
+  certificates: WarrantyCertificate[];
+  total: number;
+}
+
+export interface WarrantyEligibilityCheck {
+  name: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface WarrantyEligibilityResponse {
+  eligible: boolean;
+  checks: WarrantyEligibilityCheck[];
+  building_id: string;
+  building_address: string | null;
+}
+
+// --- Truth Handover: Delta View ---
+
+export interface DeltaPhase {
+  moisture_readings: Record<string, unknown> | null;
+  photo_urls: string[];
+  inspector_id: string | null;
+  inspector_name: string | null;
+  created_at: string | null;
+}
+
+export interface DeltaResult {
+  moisture_change_pct: number | null;
+  verdict: 'success' | 'critical' | 'improved' | 'no_data';
+  meets_threshold: boolean;
+}
+
+export interface DeltaViewResponse {
+  ticket_id: string;
+  category: string;
+  pre_fix: DeltaPhase;
+  post_fix: DeltaPhase;
+  delta: DeltaResult;
 }

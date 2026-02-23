@@ -62,8 +62,16 @@ export default function BriefingScreen() {
     setShowBuildingPicker(false);
   }, [setSelectedBuildingId]);
 
-  const handleTicketPress = useCallback((ticketId: string) => {
-    router.push({ pathname: `/ticket/${ticketId}`, params: { origin: 'Briefing' } });
+  const handleTicketPress = useCallback((ticket: PriorityTicket) => {
+    if (ticket.status === 'work_done') {
+      // Navigate directly to verification inspection for WORK_DONE tickets
+      router.push({
+        pathname: `/inspection/${ticket.id}`,
+        params: { origin: 'Briefing', inspectionType: 'verification' },
+      });
+    } else {
+      router.push({ pathname: `/ticket/${ticket.id}`, params: { origin: 'Briefing' } });
+    }
   }, [router]);
 
   const handleViewHeatmap = useCallback(() => {
@@ -259,7 +267,7 @@ export default function BriefingScreen() {
                       key={ticket.id}
                       ticket={ticket}
                       rank={index + 1}
-                      onPress={() => handleTicketPress(ticket.id)}
+                      onPress={() => handleTicketPress(ticket)}
                     />
                   ))
                 ) : (
@@ -284,7 +292,7 @@ export default function BriefingScreen() {
                       key={ticket.id}
                       ticket={ticket}
                       rank={index + 1}
-                      onPress={() => handleTicketPress(ticket.id)}
+                      onPress={() => handleTicketPress(ticket)}
                       isCompleted
                     />
                   ))}

@@ -1,5 +1,6 @@
 /**
  * Inspection survey screen - logic-gated form based on ticket category
+ * Supports both baseline and verification inspection modes.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -24,13 +25,20 @@ import { getSurveyManifest } from '@/constants/surveyManifests';
 import { GpsIndicator } from '@/components/inspection/GpsIndicator';
 import { ShieldStrengthMeter } from '@/components/inspection/ShieldStrengthMeter';
 import { computeShieldState } from '@/utils/inspection';
-import type { GpsStatus, SurveyManifest } from '@/types';
+import type { GpsStatus, InspectionType, SurveyManifest } from '@/types';
 
 export default function InspectionScreen() {
-  const { ticketId, origin } = useLocalSearchParams<{ ticketId: string; origin?: string }>();
+  const { ticketId, origin, inspectionType: inspectionTypeParam } = useLocalSearchParams<{
+    ticketId: string;
+    origin?: string;
+    inspectionType?: InspectionType;
+  }>();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { inspectorId, isOnline } = useAppStore();
+
+  const inspectionType: InspectionType = inspectionTypeParam === 'verification' ? 'verification' : 'baseline';
+  const isVerification = inspectionType === 'verification';
 
   const [surveyData, setSurveyData] = useState<Record<string, unknown>>({});
   const [photos, setPhotos] = useState<{ uri: string; filename: string; type: string }[]>([]);
@@ -74,9 +82,32 @@ export default function InspectionScreen() {
     enabled: !!ticketId,
   });
 
-  // Get survey manifest for this category
+  // For verification mode: fetch prior baseline inspections
+  const { data: baselineInspections } = useQuery({
+    queryKey: ['ticket-inspections', ticketId, 'baseline'],
+    queryFn: () => apiClient.getInspectionsByTicket(ticketId!),
+    enabled: !!ticketId && isVerification,
+  });
+
+  // Extract baseline moisture readings for display in verification mode
+  const baselineReadings = useMemo(() => {
+    if (!isVerification || !baselineInspections) return null;
+    const baselines = baselineInspections.filter(
+      (i: { inspection_type?: string }) => (i.inspection_type || 'baseline') === 'baseline'
+    );
+    if (baselines.length === 0) return null;
+    const latest = baselines[baselines.length - 1];
+    const meta = latest.metadata as Record<string, unknown> | null;
+    if (!meta) return null;
+    return {
+      moisture: meta.moisture_readings || meta.moisture_scan || meta.moisture || meta.readings || null,
+      inspectedAt: latest.created_at,
+    };
+  }, [isVerification, baselineInspections]);
+
+  // Get survey manifest for this category (passing inspection type)
   const manifest: SurveyManifest | null = ticket
-    ? getSurveyManifest(ticket.category)
+    ? getSurveyManifest(ticket.category, inspectionType)
     : null;
 
   // Compute shield state reactively
@@ -86,9 +117,10 @@ export default function InspectionScreen() {
       ticket.category,
       surveyData,
       photos.length,
-      { status: gpsStatus, accuracy: geoLocation?.accuracy ?? null }
+      { status: gpsStatus, accuracy: geoLocation?.accuracy ?? null },
+      inspectionType
     );
-  }, [ticket, surveyData, photos.length, gpsStatus, geoLocation?.accuracy]);
+  }, [ticket, surveyData, photos.length, gpsStatus, geoLocation?.accuracy, inspectionType]);
 
   const handleDataChange = useCallback((fieldId: string, value: unknown) => {
     setSurveyData((prev) => ({ ...prev, [fieldId]: value }));
@@ -164,12 +196,25 @@ export default function InspectionScreen() {
         const result = await apiClient.createInspectionJson({
           ticket_id: ticketId!,
           inspector_id: inspectorId || undefined,
+          inspection_type: inspectionType,
           metadata: surveyData,
           notes: (surveyData.notes as string) || undefined,
           latitude: geoLocation?.latitude,
           longitude: geoLocation?.longitude,
           geotag_accuracy: geoLocation?.accuracy ?? undefined,
         });
+
+        // Handle re-repair response from verification inspections
+        if (isVerification && result.re_repair_required) {
+          Alert.alert(
+            'Verification Failed',
+            'Moisture readings are still above threshold. A re-repair task has been created. The vendor will be notified.',
+            [{ text: 'OK', onPress: () => router.back() }]
+          );
+          queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] });
+          queryClient.invalidateQueries({ queryKey: ['briefing'] });
+          return;
+        }
 
         // Upload photos if any were captured
         if (photos.length > 0) {
@@ -206,6 +251,7 @@ export default function InspectionScreen() {
             ticketId: ticketId!,
             buildingId: ticket.building_id,
             origin,
+            inspectionType,
             shieldPercentage: String(shieldState?.percentage ?? 0),
             gpsLat: geoLocation?.latitude != null ? String(geoLocation.latitude) : undefined,
             gpsLng: geoLocation?.longitude != null ? String(geoLocation.longitude) : undefined,
@@ -250,6 +296,7 @@ export default function InspectionScreen() {
         data: {
           ticket_id: ticketId,
           inspector_id: inspectorId,
+          inspection_type: inspectionType,
           metadata: surveyData,
           notes: (surveyData.notes as string) || null,
           photos: photos.map((p) => p.uri),
@@ -275,6 +322,7 @@ export default function InspectionScreen() {
           ticketId: ticketId!,
           buildingId: ticket.building_id,
           origin,
+          inspectionType,
           shieldPercentage: String(shieldState?.percentage ?? 0),
           gpsLat: geoLocation?.latitude != null ? String(geoLocation.latitude) : undefined,
           gpsLng: geoLocation?.longitude != null ? String(geoLocation.longitude) : undefined,
@@ -288,7 +336,7 @@ export default function InspectionScreen() {
     } finally {
       setIsSubmitting(false);
     }
-  }, [ticket, manifest, surveyData, photos, ticketId, inspectorId, isOnline, isFieldVisible, queryClient, router, showError, geoLocation, shieldState]);
+  }, [ticket, manifest, surveyData, photos, ticketId, inspectorId, isOnline, isFieldVisible, queryClient, router, showError, geoLocation, shieldState, inspectionType, isVerification]);
 
   if (loadingTicket) {
     return (
@@ -312,11 +360,16 @@ export default function InspectionScreen() {
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerBadges}>
-            <View style={styles.categoryBadge}>
-              <Text style={styles.categoryText}>{ticket.category}</Text>
+            <View style={[styles.categoryBadge, isVerification && styles.verificationBadge]}>
+              <Text style={styles.categoryText}>
+                {isVerification ? 'VERIFICATION' : ticket.category}
+              </Text>
             </View>
             <GpsIndicator status={gpsStatus} accuracy={geoLocation?.accuracy ?? null} />
           </View>
+          {isVerification && (
+            <Text style={styles.verificationLabel}>Post-Fix Verification: {ticket.category}</Text>
+          )}
           <Text style={styles.ticketDescription} numberOfLines={2}>
             {ticket.description_clean}
           </Text>
@@ -325,11 +378,33 @@ export default function InspectionScreen() {
           )}
         </View>
 
+        {/* Verification mode: show baseline reference */}
+        {isVerification && baselineReadings && (
+          <View style={styles.baselineRef}>
+            <Text style={styles.baselineRefTitle}>Pre-Fix Baseline Reference</Text>
+            {baselineReadings.moisture && (
+              <View style={styles.baselineRow}>
+                <Text style={styles.baselineLabel}>Moisture readings:</Text>
+                <Text style={styles.baselineValue}>
+                  {typeof baselineReadings.moisture === 'object'
+                    ? Object.entries(baselineReadings.moisture as Record<string, unknown>)
+                        .map(([k, v]) => `${k}: ${v}%`)
+                        .join(', ')
+                    : String(baselineReadings.moisture)}
+                </Text>
+              </View>
+            )}
+            <Text style={styles.baselineDate}>
+              Captured: {new Date(baselineReadings.inspectedAt).toLocaleDateString()}
+            </Text>
+          </View>
+        )}
+
         {/* Offline indicator */}
         {!isOnline && (
           <View style={styles.offlineBanner}>
             <Text style={styles.offlineText}>
-              📵 Offline - inspection will be saved locally
+              Offline - inspection will be saved locally
             </Text>
           </View>
         )}
@@ -358,7 +433,7 @@ export default function InspectionScreen() {
             <View style={styles.photosGrid}>
               {photos.map((photo, index) => (
                 <View key={index} style={styles.photoThumb}>
-                  <Text style={styles.photoThumbText}>📷</Text>
+                  <Text style={styles.photoThumbText}>{'📷'}</Text>
                 </View>
               ))}
             </View>
@@ -381,6 +456,7 @@ export default function InspectionScreen() {
         <TouchableOpacity
           style={[
             styles.submitButton,
+            isVerification && styles.submitButtonVerification,
             isSubmitting && styles.submitButtonDisabled,
             (shieldState && !shieldState.canSubmit) && styles.submitButtonIncomplete,
           ]}
@@ -392,7 +468,9 @@ export default function InspectionScreen() {
           ) : shieldState && !shieldState.canSubmit ? (
             <Text style={styles.submitButtonText}>Complete Shield Requirements</Text>
           ) : (
-            <Text style={styles.submitButtonText}>Complete Inspection</Text>
+            <Text style={styles.submitButtonText}>
+              {isVerification ? 'Submit Verification' : 'Complete Inspection'}
+            </Text>
           )}
         </TouchableOpacity>
       </View>
@@ -438,10 +516,19 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 6,
   },
+  verificationBadge: {
+    backgroundColor: '#FFAB00',
+  },
   categoryText: {
     color: '#E8EDF2',
     fontSize: 14,
     fontWeight: '600',
+  },
+  verificationLabel: {
+    color: '#FFAB00',
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 8,
   },
   ticketDescription: {
     color: '#E8EDF2',
@@ -452,6 +539,41 @@ const styles = StyleSheet.create({
     color: '#5A7A94',
     fontSize: 14,
     marginTop: 8,
+  },
+  baselineRef: {
+    margin: 16,
+    padding: 14,
+    backgroundColor: 'rgba(0, 242, 255, 0.08)',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 242, 255, 0.2)',
+  },
+  baselineRefTitle: {
+    color: '#00F2FF',
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 8,
+    textTransform: 'uppercase',
+  },
+  baselineRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: 4,
+  },
+  baselineLabel: {
+    color: '#5A7A94',
+    fontSize: 13,
+    marginRight: 6,
+  },
+  baselineValue: {
+    color: '#E8EDF2',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  baselineDate: {
+    color: '#3A5268',
+    fontSize: 11,
+    marginTop: 6,
   },
   offlineBanner: {
     backgroundColor: '#FFAB00',
@@ -514,6 +636,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 56,
     justifyContent: 'center',
+  },
+  submitButtonVerification: {
+    backgroundColor: '#00BFA5',
   },
   submitButtonDisabled: {
     opacity: 0.6,

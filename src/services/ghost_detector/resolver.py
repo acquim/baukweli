@@ -69,7 +69,7 @@ async def resolve_ghost_cluster_if_complete(
 
     # Check if ALL cluster members are INSPECTED or RESOLVED
     # We need to check non-ghost tickets too (they may have been part of the cluster)
-    terminal = {TicketStatus.INSPECTED, TicketStatus.RESOLVED}
+    terminal = {TicketStatus.INSPECTED, TicketStatus.VERIFIED, TicketStatus.RESOLVED}
 
     for tid in cluster:
         if tid in ghost_tickets:
