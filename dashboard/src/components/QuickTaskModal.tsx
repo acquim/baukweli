@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { X, Send, Zap, Minus, AlertTriangle } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -187,7 +188,7 @@ export function QuickTaskModal({ buildingId, buildingAddress, alertType, alertMe
     }
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ animation: 'fadeInBackdrop 0.2s ease-out' }}
@@ -370,6 +371,7 @@ export function QuickTaskModal({ buildingId, buildingAddress, alertType, alertMe
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
