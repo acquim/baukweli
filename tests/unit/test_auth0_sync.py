@@ -1,12 +1,18 @@
-"""Tests for Auth0 → DB sync service."""
+"""Tests for Auth0 → DB sync service + API endpoints."""
 
 import uuid
+from collections.abc import AsyncGenerator
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.auth import _get_current_user_core
+from src.core.database import get_async_session
+from src.main import app
 from src.models.organization import Organization
 from src.models.role_mapping import RoleMapping
 from src.models.user import User, UserRole
@@ -31,17 +37,23 @@ class FakeAuth0Client:
         user_roles: dict[str, list[str]] | None = None,
         organizations: list[dict] | None = None,
         org_members: dict[str, list[str]] | None = None,
+        org_member_roles: dict[str, dict[str, list[str]]] | None = None,
     ) -> None:
         self._users = users or []
         self._user_roles = user_roles or {}
         self._organizations = organizations or []
         self._org_members = org_members or {}
+        # {org_id: {user_id: [role, ...]}}
+        self._org_member_roles = org_member_roles or {}
 
     async def list_users(self) -> list[Auth0User]:
         return list(self._users)
 
     async def get_user_roles(self, user_id: str) -> list[str]:
         return self._user_roles.get(user_id, [])
+
+    async def get_org_member_roles(self, org_id: str, user_id: str) -> list[str]:
+        return self._org_member_roles.get(org_id, {}).get(user_id, [])
 
     async def list_organizations(self) -> list[dict]:
         return list(self._organizations)
@@ -362,6 +374,26 @@ async def test_sync_no_roles_defaults_to_viewer(async_session: AsyncSession, def
 
 
 @pytest.mark.asyncio
+async def test_sync_uses_org_level_roles(async_session: AsyncSession, default_org):
+    """Org-level roles (not just user-level) are used for role resolution."""
+    fake_client = FakeAuth0Client(
+        users=[Auth0User(user_id="auth0|orgadmin", email="orgadmin@example.com", name="Org Admin")],
+        user_roles={},  # no user-level roles
+        organizations=[{"id": "org_auth0_default"}],
+        org_members={"org_auth0_default": ["auth0|orgadmin"]},
+        org_member_roles={"org_auth0_default": {"auth0|orgadmin": ["admin"]}},
+    )
+
+    syncer = Auth0Syncer(client=fake_client, session=async_session)
+    result = await syncer.sync()
+
+    assert result.created == 1
+    res = await async_session.execute(select(User).where(User.auth0_sub == "auth0|orgadmin"))
+    user = res.scalar_one()
+    assert user.role == UserRole.ADMIN
+
+
+@pytest.mark.asyncio
 async def test_sync_skips_user_with_no_org(async_session: AsyncSession):
     """User is skipped when no organization can be determined (no default org)."""
     # Note: no default_org fixture — no orgs in DB at all
@@ -377,3 +409,222 @@ async def test_sync_skips_user_with_no_org(async_session: AsyncSession):
     assert result.created == 0
     res = await async_session.execute(select(User).where(User.auth0_sub == "auth0|orphan"))
     assert res.scalar_one_or_none() is None
+
+
+# ---------------------------------------------------------------------------
+# API endpoint fixtures
+# ---------------------------------------------------------------------------
+
+API_ORG_ID = uuid.UUID("00000000-0000-4000-a000-000000000050")
+
+
+@pytest_asyncio.fixture
+async def api_org(async_session: AsyncSession) -> Organization:
+    org = Organization(
+        id=API_ORG_ID,
+        name="API Org",
+        slug="api-org",
+        auth0_org_id="org_auth0_api",
+        domain="api-org.com",
+        tenant_status="active",
+    )
+    async_session.add(org)
+    await async_session.flush()
+    return org
+
+
+@pytest_asyncio.fixture
+async def admin_user(async_session: AsyncSession, api_org: Organization) -> User:
+    user = User(
+        auth0_sub="auth0|api-admin",
+        email="admin@api-org.com",
+        name="Admin",
+        role=UserRole.ADMIN,
+        org_id=api_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    user.organization = api_org
+    return user
+
+
+@pytest_asyncio.fixture
+async def pm_user(async_session: AsyncSession, api_org: Organization) -> User:
+    user = User(
+        auth0_sub="auth0|api-pm",
+        email="pm@api-org.com",
+        name="PM",
+        role=UserRole.PM,
+        org_id=api_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    user.organization = api_org
+    return user
+
+
+@pytest_asyncio.fixture
+async def caretaker_user(async_session: AsyncSession, api_org: Organization) -> User:
+    user = User(
+        auth0_sub="auth0|api-caretaker",
+        email="caretaker@api-org.com",
+        name="Caretaker",
+        role=UserRole.CARETAKER,
+        org_id=api_org.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    user.organization = api_org
+    return user
+
+
+def _make_client(async_session: AsyncSession, user: User):
+    """Helper: returns an AsyncClient with auth overridden to user."""
+
+    async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
+        yield async_session
+
+    async def override_user():
+        return user
+
+    app.dependency_overrides[get_async_session] = override_get_session
+    app.dependency_overrides[_get_current_user_core] = override_user
+
+    return AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    )
+
+
+# ---------------------------------------------------------------------------
+# API endpoint tests — sync-users
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sync_endpoint_returns_counters(
+    async_session: AsyncSession, admin_user: User, api_org: Organization
+):
+    """POST /organization/sync-users returns sync counters."""
+    fake_client = FakeAuth0Client(
+        users=[
+            Auth0User(user_id="auth0|new1", email="new1@api-org.com", name="New 1"),
+        ],
+        user_roles={"auth0|new1": ["viewer"]},
+    )
+
+    from src.config import Settings
+    fake_settings = Settings(
+        auth0_domain="fake.auth0.com",
+        auth0_client_secret="fake-secret",
+        database_url="sqlite+aiosqlite:///:memory:",
+    )
+
+    with patch("src.config.get_settings", return_value=fake_settings), \
+         patch("src.core.security.get_m2m_token", new_callable=AsyncMock, return_value="fake-token"), \
+         patch("src.sync.auth0_sync.Auth0Client", return_value=fake_client):
+        ac = _make_client(async_session, admin_user)
+        try:
+            resp = await ac.post("/api/v1/organization/sync-users")
+        finally:
+            await ac.aclose()
+            app.dependency_overrides.clear()
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["created"] == 1
+    assert data["errors"] == 0
+
+
+@pytest.mark.asyncio
+async def test_sync_endpoint_403_for_non_admin(
+    async_session: AsyncSession, caretaker_user: User
+):
+    """POST /organization/sync-users returns 403 for non-admin users."""
+    ac = _make_client(async_session, caretaker_user)
+    try:
+        resp = await ac.post("/api/v1/organization/sync-users")
+    finally:
+        await ac.aclose()
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_sync_endpoint_503_when_auth0_not_configured(
+    async_session: AsyncSession, admin_user: User
+):
+    """POST /organization/sync-users returns 503 when Auth0 not configured."""
+    from src.config import Settings
+    fake_settings = Settings(
+        auth0_domain="",
+        auth0_client_secret="",
+        database_url="sqlite+aiosqlite:///:memory:",
+    )
+    with patch("src.config.get_settings", return_value=fake_settings):
+        ac = _make_client(async_session, admin_user)
+        try:
+            resp = await ac.post("/api/v1/organization/sync-users")
+        finally:
+            await ac.aclose()
+            app.dependency_overrides.clear()
+
+    assert resp.status_code == 503
+
+
+# ---------------------------------------------------------------------------
+# API endpoint tests — users list
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_users_list_returns_org_users(
+    async_session: AsyncSession, admin_user: User, pm_user: User, api_org: Organization
+):
+    """GET /organization/users returns users scoped to the org."""
+    ac = _make_client(async_session, admin_user)
+    try:
+        resp = await ac.get("/api/v1/organization/users")
+    finally:
+        await ac.aclose()
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 200
+    data = resp.json()
+    emails = [u["email"] for u in data["users"]]
+    assert "admin@api-org.com" in emails
+    assert "pm@api-org.com" in emails
+
+
+@pytest.mark.asyncio
+async def test_users_list_accessible_by_pm(
+    async_session: AsyncSession, pm_user: User, admin_user: User, api_org: Organization
+):
+    """GET /organization/users is accessible by PM role."""
+    ac = _make_client(async_session, pm_user)
+    try:
+        resp = await ac.get("/api/v1/organization/users")
+    finally:
+        await ac.aclose()
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_users_list_403_for_caretaker(
+    async_session: AsyncSession, caretaker_user: User
+):
+    """GET /organization/users returns 403 for caretaker role."""
+    ac = _make_client(async_session, caretaker_user)
+    try:
+        resp = await ac.get("/api/v1/organization/users")
+    finally:
+        await ac.aclose()
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 403

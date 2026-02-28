@@ -268,7 +268,12 @@ async def seed():
         await session.execute(text("DELETE FROM role_mappings"))
         await session.execute(text("DELETE FROM scim_tokens"))
         await session.execute(text("DELETE FROM custom_column_mappings"))
-        await session.execute(text("DELETE FROM users"))
+        # Preserve Akilitech users — they are auto-provisioned via Auth0 login
+        # and the org is recreated with the same UUID, so FKs stay valid.
+        await session.execute(
+            text("DELETE FROM users WHERE org_id != :keep_org"),
+            {"keep_org": str(AKILITECH_ORG_ID)},
+        )
         await session.execute(
             text("DELETE FROM organizations WHERE is_platform = false")
         )
@@ -292,12 +297,20 @@ async def seed():
             id=AKILITECH_ORG_ID,
             name="Akilitech",
             slug="akilitech",
+            auth0_org_id="org_W4TBMWPfzApCnu0k",
             domain="akilitech.com",
             tenant_status="active",
         )
         session.add(org)
         await session.flush()
         print(f"Created tenant org: {org.name} (slug={org.slug}, domain={org.domain})")
+
+        # Set Auth0 org ID on the Baukweli platform org
+        await session.execute(
+            text("UPDATE organizations SET auth0_org_id = :auth0_id WHERE slug = 'baukweli' AND auth0_org_id IS NULL"),
+            {"auth0_id": "org_ZbKv7fqB8RX8CGBv"},
+        )
+        await session.flush()
 
         org_id = AKILITECH_ORG_ID
 
@@ -401,7 +414,7 @@ async def seed():
         # ------------------------------------------------------------------
         # Summary
         # ------------------------------------------------------------------
-        print("\nNo users created — they will be auto-provisioned on first login.")
+        print("\nAkilitech users preserved (auto-provisioned via Auth0 login).")
         print("\n--- Buildings (Akilitech) ---")
         for i, b in enumerate(building_objs):
             ticket_count = len(TICKETS.get(i, []))
@@ -420,6 +433,7 @@ async def seed():
             )
             print(f"  {v['name']} | {vendor_ticket_count} tickets ({ghost_count} ghost)")
 
+        print("\nTip: run 'python -m src.sync' to pull Auth0 users (or wait for background sync).")
         print("\nSeed complete!")
 
 

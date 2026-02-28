@@ -83,6 +83,7 @@ class Auth0ClientProtocol(Protocol):
 
     async def list_users(self) -> list[Auth0User]: ...
     async def get_user_roles(self, user_id: str) -> list[str]: ...
+    async def get_org_member_roles(self, org_id: str, user_id: str) -> list[str]: ...
     async def list_organizations(self) -> list[dict]: ...
     async def list_org_members(self, org_id: str) -> list[str]: ...
 
@@ -122,10 +123,21 @@ class Auth0Client:
         return users
 
     async def get_user_roles(self, user_id: str) -> list[str]:
-        """Fetch roles for a single user."""
+        """Fetch user-level roles for a single user."""
         async with httpx.AsyncClient() as client:
             resp = await client.get(
                 f"{self._base}/users/{user_id}/roles",
+                headers=self._headers,
+            )
+            if resp.status_code != 200:
+                return []
+            return [r["name"].lower() for r in resp.json() if "name" in r]
+
+    async def get_org_member_roles(self, org_id: str, user_id: str) -> list[str]:
+        """Fetch organization-level roles for a member."""
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._base}/organizations/{org_id}/members/{user_id}/roles",
                 headers=self._headers,
             )
             if resp.status_code != 200:
@@ -208,10 +220,20 @@ class Auth0Syncer:
             for uid in members:
                 org_membership.setdefault(uid, []).append(org_id)
 
-        # 3. Fetch roles for each user
+        # 3. Fetch roles for each user (user-level + org-level)
         for au in auth0_users:
-            au.roles = await self._client.get_user_roles(au.user_id)
+            user_roles = await self._client.get_user_roles(au.user_id)
             au.org_ids = org_membership.get(au.user_id, [])
+
+            # Also fetch org-level roles (Auth0 orgs assign roles per-member)
+            org_roles: list[str] = []
+            for auth0_oid in au.org_ids:
+                org_roles.extend(
+                    await self._client.get_org_member_roles(auth0_oid, au.user_id)
+                )
+
+            # Merge and deduplicate
+            au.roles = list(dict.fromkeys(user_roles + org_roles))
 
         # 4. Load org lookup tables from DB
         orgs_result = await self._session.execute(select(Organization))
@@ -387,3 +409,34 @@ async def run_sync(dry_run: bool = False) -> SyncResult:
 
     await engine.dispose()
     return result
+
+
+async def user_sync_loop() -> None:
+    """Periodically sync Auth0 users into the local database.
+
+    Follows the same pattern as sentinel_loop / sla_check_loop / digest_loop.
+    """
+    import asyncio
+
+    settings = get_settings()
+    interval = settings.user_sync_interval_hours * 3600
+    if interval <= 0:
+        return
+
+    _log.info("User sync loop started (interval: %dh)", settings.user_sync_interval_hours)
+
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            result = await run_sync()
+            _log.info(
+                "User sync completed: created=%d updated=%d deactivated=%d reactivated=%d skipped=%d errors=%d",
+                result.created,
+                result.updated,
+                result.deactivated,
+                result.reactivated,
+                result.skipped,
+                result.errors,
+            )
+        except Exception:
+            _log.exception("User sync loop iteration failed")

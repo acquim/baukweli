@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     auth0_client_id: str = ""
     auth0_client_secret: str = ""
     auth0_claim_namespace: str = ""  # e.g. "https://myapp.com/" — derived from auth0_domain if empty
+    auth0_webhook_secret: str = ""  # Bearer token for Auth0 Log Streaming webhook
     auth_enabled: bool = True
 
     # SCIM
@@ -74,6 +75,9 @@ class Settings(BaseSettings):
 
     # Digest
     digest_check_interval_hours: int = 1  # 0 = disabled
+
+    # User sync (Auth0 → DB)
+    user_sync_interval_hours: int = 6  # 0 = disabled
 
     # S3 (optional, for audit vault)
     s3_bucket_name: str = ""

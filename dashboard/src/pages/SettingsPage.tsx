@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Info, Trash2, Link, RotateCcw, Gauge, Webhook, Eye, EyeOff, Loader2, Clock, Mail } from 'lucide-react';
+import { Settings, Globe, Key, ScrollText, Copy, Check, AlertTriangle, Plus, Pencil, Info, Trash2, Link, RotateCcw, Gauge, Webhook, Eye, EyeOff, Loader2, Clock, Mail, Users, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
 import { formatRelativeTime, parseUTC } from '@/lib/utils';
 import { SsoWizard } from '@/components/SsoWizard';
-import type { OrganizationInfo, ScimTokenInfo, RoleMapping, VendorGovernanceSettings, WebhookSettings, WebhookConfig, SlaSettings, DigestSettings } from '@/types/api';
+import type { OrganizationInfo, ScimTokenInfo, RoleMapping, VendorGovernanceSettings, WebhookSettings, WebhookConfig, SlaSettings, DigestSettings, OrgUserItem, UserSyncResponse } from '@/types/api';
 
 /* ------------------------------------------------------------------ */
 /*  Tenant Status Banner                                               */
@@ -802,6 +802,167 @@ function ScimTokensSection({ scopeOrgId, readOnly }: { scopeOrgId?: string | nul
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Team Members Section                                              */
+/* ------------------------------------------------------------------ */
+
+const ROLE_COLORS: Record<string, { bg: string; color: string }> = {
+  admin: { bg: 'rgba(255, 59, 48, 0.12)', color: '#FF3B30' },
+  pm: { bg: 'rgba(0, 242, 255, 0.12)', color: '#00F2FF' },
+  caretaker: { bg: 'rgba(52, 199, 89, 0.12)', color: '#34C759' },
+  auditor: { bg: 'rgba(255, 171, 0, 0.12)', color: '#FFAB00' },
+  viewer: { bg: 'rgba(142, 142, 147, 0.12)', color: '#8E8E93' },
+};
+
+function TeamMembersSection({ readOnly, scopeOrgId }: { readOnly: boolean; scopeOrgId?: string | null }) {
+  const queryClient = useQueryClient();
+  const [syncResult, setSyncResult] = useState<UserSyncResponse | null>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['org-users', scopeOrgId],
+    queryFn: () => api.getOrgUsers(scopeOrgId),
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: () => api.syncUsers(scopeOrgId),
+    onSuccess: (result) => {
+      setSyncResult(result);
+      queryClient.invalidateQueries({ queryKey: ['org-users'] });
+      setTimeout(() => setSyncResult(null), 8000);
+    },
+  });
+
+  return (
+    <div
+      className="rounded-xl p-5"
+      style={{ backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border)' }}
+    >
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-3">
+          <Users size={18} style={{ color: 'var(--accent)' }} />
+          <div>
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Team Members</h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Users synced from Auth0 into this organization</p>
+          </div>
+        </div>
+        {!readOnly && (
+          <button
+            onClick={() => syncMutation.mutate()}
+            disabled={syncMutation.isPending}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+            style={{
+              backgroundColor: 'rgba(0, 242, 255, 0.1)',
+              color: 'var(--accent)',
+              border: '1px solid rgba(0, 242, 255, 0.2)',
+            }}
+          >
+            {syncMutation.isPending ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : (
+              <RefreshCw size={12} />
+            )}
+            Sync from Auth0
+          </button>
+        )}
+      </div>
+
+      {/* Sync result banner */}
+      {syncResult && (
+        <div
+          className="rounded-lg p-3 mb-4 text-xs"
+          style={{
+            backgroundColor: syncResult.errors > 0 ? 'rgba(255, 59, 48, 0.08)' : 'rgba(52, 199, 89, 0.08)',
+            border: `1px solid ${syncResult.errors > 0 ? 'rgba(255, 59, 48, 0.2)' : 'rgba(52, 199, 89, 0.2)'}`,
+            color: 'var(--text-secondary)',
+          }}
+        >
+          Sync complete: {syncResult.created} created, {syncResult.updated} updated, {syncResult.deactivated} deactivated, {syncResult.reactivated} reactivated
+          {syncResult.errors > 0 && <span style={{ color: '#FF3B30' }}> ({syncResult.errors} errors)</span>}
+        </div>
+      )}
+
+      {syncMutation.isError && (
+        <div
+          className="rounded-lg p-3 mb-4 text-xs flex items-center gap-2"
+          style={{
+            backgroundColor: 'rgba(255, 59, 48, 0.08)',
+            border: '1px solid rgba(255, 59, 48, 0.2)',
+            color: '#FF3B30',
+          }}
+        >
+          <AlertTriangle size={12} />
+          {(syncMutation.error as Error).message}
+        </div>
+      )}
+
+      {/* User table */}
+      {isLoading ? (
+        <div className="space-y-2">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-10 rounded-lg"
+              style={{ backgroundColor: 'var(--border)', animation: 'pulse 1.8s ease-in-out infinite' }}
+            />
+          ))}
+        </div>
+      ) : data && data.users.length > 0 ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" style={{ color: 'var(--text-primary)' }}>
+            <thead>
+              <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
+                <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Name</th>
+                <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Email</th>
+                <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Role</th>
+                <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Status</th>
+                <th className="text-left py-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Last Login</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.users.map((user: OrgUserItem) => {
+                const rc = ROLE_COLORS[user.role] || ROLE_COLORS.viewer;
+                return (
+                  <tr key={user.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
+                    <td className="py-2.5 text-sm">{user.name || '—'}</td>
+                    <td className="py-2.5 text-sm font-mono" style={{ color: 'var(--text-secondary)' }}>{user.email}</td>
+                    <td className="py-2.5">
+                      <span
+                        className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
+                        style={{ backgroundColor: rc.bg, color: rc.color }}
+                      >
+                        {user.role}
+                      </span>
+                    </td>
+                    <td className="py-2.5">
+                      <span
+                        className="inline-flex items-center gap-1 text-xs"
+                        style={{ color: user.is_active ? '#34C759' : 'var(--text-muted)' }}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full inline-block"
+                          style={{ backgroundColor: user.is_active ? '#34C759' : 'var(--text-muted)' }}
+                        />
+                        {user.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {formatRelativeTime(user.last_login_at)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm py-4 text-center" style={{ color: 'var(--text-muted)' }}>
+          No users found. Use "Sync from Auth0" to pull users.
+        </p>
+      )}
     </div>
   );
 }
@@ -1650,6 +1811,7 @@ export function SettingsPage() {
       <SsoSection org={org} onReconfigure={() => setShowReconfigure(true)} readOnly={isViewingOtherOrg} />
       <RoleMappingsSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <ScimTokensSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
+      <TeamMembersSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <VendorGovernanceSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <WebhookSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
       <SlaSettingsSection scopeOrgId={scopeOrgId} readOnly={isViewingOtherOrg} />
