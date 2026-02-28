@@ -63,6 +63,23 @@ import type {
   WarrantyListResponse,
   WarrantyEligibilityResponse,
   WarrantyCertificate,
+  RiskCommandResponse,
+  RiskHeatmapResponse,
+  AnalyzeResponse,
+  ConfirmMappingRequest,
+  CustomMappingResponse,
+  CSVIngestResponse,
+  UnitMasterListResponse,
+  PortfolioListResponse,
+  MasterDataUploadResponse,
+  AliasListResponse,
+  CreateAliasRequest,
+  BuildingErpAliasRecord,
+  MergeBuildingsRequest,
+  MergeBuildingsResponse,
+  SyncPortfolioResponse,
+  DataHealthResponse,
+  OnboardingStatusResponse,
 } from '@/types/api';
 
 const BASE_URL = '/api/v1';
@@ -704,5 +721,208 @@ export const api = {
       throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
     }
     return res.blob();
+  },
+
+  // Risk Command Center
+  getRiskCommand: (params?: {
+    vector?: string;
+    category?: string;
+    criticality?: string;
+    strategic_filter?: string;
+    building_id?: string;
+    vendor_id?: string;
+    page?: number;
+    page_size?: number;
+    sort_by?: string;
+    sort_desc?: boolean;
+    scopeOrgId?: string | null;
+  }) => {
+    const urlParams = new URLSearchParams();
+    if (params?.vector) urlParams.set('vector', params.vector);
+    if (params?.category) urlParams.set('category', params.category);
+    if (params?.criticality) urlParams.set('criticality', params.criticality);
+    if (params?.strategic_filter) urlParams.set('strategic_filter', params.strategic_filter);
+    if (params?.building_id) urlParams.set('building_id', params.building_id);
+    if (params?.vendor_id) urlParams.set('vendor_id', params.vendor_id);
+    if (params?.page !== undefined) urlParams.set('page', String(params.page));
+    if (params?.page_size !== undefined) urlParams.set('page_size', String(params.page_size));
+    if (params?.sort_by) urlParams.set('sort_by', params.sort_by);
+    if (params?.sort_desc !== undefined) urlParams.set('sort_desc', String(params.sort_desc));
+    const qs = urlParams.toString();
+    const url = qs ? `${DASH}/risk-command?${qs}` : `${DASH}/risk-command`;
+    return fetchJSON<RiskCommandResponse>(withScope(url, params?.scopeOrgId));
+  },
+  getRiskHeatmap: (buildingId: string, scopeOrgId?: string | null) =>
+    fetchJSON<RiskHeatmapResponse>(withScope(`${DASH}/risk-command/heatmap/${buildingId}`, scopeOrgId)),
+  generateCorrelationReport: async (params?: { building_id?: string; vector?: string; scopeOrgId?: string | null }): Promise<Blob> => {
+    const authHeaders = await getAuthHeaders();
+    const urlParams = new URLSearchParams();
+    if (params?.building_id) urlParams.set('building_id', params.building_id);
+    if (params?.vector) urlParams.set('vector', params.vector);
+    const qs = urlParams.toString();
+    const url = qs ? `${DASH}/risk-command/correlation-report?${qs}` : `${DASH}/risk-command/correlation-report`;
+    const res = await fetch(withScope(url, params?.scopeOrgId), {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+    return res.blob();
+  },
+
+  // CSV Import / Field Mapping
+  analyzeColumns: async (file: File): Promise<AnalyzeResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`${BASE_URL}/field-mapping/analyze`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+      body: form,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<AnalyzeResponse>;
+  },
+  confirmMappings: async (data: ConfirmMappingRequest): Promise<CustomMappingResponse[]> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/field-mapping/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<CustomMappingResponse[]>;
+  },
+  ingestCsv: async (file: File, forceErp?: string): Promise<CSVIngestResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const form = new FormData();
+    form.append('file', file);
+    if (forceErp) form.append('erp_system', forceErp);
+    const res = await fetch(`${BASE_URL}/ingest/csv`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+      body: form,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<CSVIngestResponse>;
+  },
+
+  // --- Master Data ---
+  uploadMasterData: async (file: File): Promise<MasterDataUploadResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`${BASE_URL}/master-data/upload`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+      body: form,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<MasterDataUploadResponse>;
+  },
+  getMasterDataUnits: (params?: { page?: number; page_size?: number; building_erp_id?: string; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.page_size) qs.set('page_size', String(params.page_size));
+    if (params?.building_erp_id) qs.set('building_erp_id', params.building_erp_id);
+    if (params?.search) qs.set('search', params.search);
+    const q = qs.toString();
+    return fetchJSON<UnitMasterListResponse>(`${BASE_URL}/master-data/units${q ? `?${q}` : ''}`);
+  },
+  deleteMasterDataUnit: async (id: string): Promise<{ success: boolean }> => {
+    return fetchJSON<{ success: boolean }>(`${BASE_URL}/master-data/units/${id}`, { method: 'DELETE' });
+  },
+  getPortfolioBuildings: (params?: { page?: number; page_size?: number; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.page_size) qs.set('page_size', String(params.page_size));
+    if (params?.search) qs.set('search', params.search);
+    const q = qs.toString();
+    return fetchJSON<PortfolioListResponse>(`${BASE_URL}/master-data/portfolio${q ? `?${q}` : ''}`);
+  },
+
+  // --- Building Aliases ---
+  getAliases: (buildingId: string) =>
+    fetchJSON<AliasListResponse>(`${BASE_URL}/master-data/aliases?building_id=${buildingId}`),
+  createAlias: async (data: CreateAliasRequest): Promise<BuildingErpAliasRecord> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/master-data/aliases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<BuildingErpAliasRecord>;
+  },
+  deleteAlias: async (aliasId: string): Promise<void> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/master-data/aliases/${aliasId}`, {
+      method: 'DELETE',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+  },
+  mergeBuildings: async (data: MergeBuildingsRequest): Promise<MergeBuildingsResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/master-data/merge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<MergeBuildingsResponse>;
+  },
+
+  syncPortfolio: async (): Promise<SyncPortfolioResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/master-data/sync-portfolio`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<SyncPortfolioResponse>;
+  },
+
+  // --- Data Health ---
+  getDataHealth: (scopeOrgId?: string | null) =>
+    fetchJSON<DataHealthResponse>(withScope(`${DASH}/data-health`, scopeOrgId)),
+
+  // --- Onboarding ---
+  getOnboardingStatus: (scopeOrgId?: string | null) =>
+    fetchJSON<OnboardingStatusResponse>(withScope(`${DASH}/onboarding-status`, scopeOrgId)),
+
+  // --- Custom Column Mappings ---
+  getCustomMappings: () =>
+    fetchJSON<CustomMappingResponse[]>(`${BASE_URL}/field-mapping/custom`),
+  deleteCustomMapping: async (id: string): Promise<void> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/field-mapping/custom/${id}`, {
+      method: 'DELETE',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
   },
 };

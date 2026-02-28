@@ -15,6 +15,7 @@ class CSVIngestResponse(BaseModel):
     duplicate_tickets: int
     ghost_tickets: int
     new_buildings: int
+    new_vendors: int = 0
     erp_system: str
     errors: list[str] = Field(default_factory=list)
 
@@ -51,6 +52,7 @@ class XMLIngestResponse(BaseModel):
     duplicate_tickets: int
     ghost_tickets: int
     new_buildings: int
+    new_vendors: int = 0
     erp_system: str
     parse_errors: list[str] = Field(default_factory=list)
     pipeline_errors: list[str] = Field(default_factory=list)

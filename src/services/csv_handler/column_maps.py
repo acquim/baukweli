@@ -29,6 +29,8 @@ CANONICAL_FIELDS = {
     "reporter_phone": "reporter_phone",
     "reporter_email": "reporter_email",
     "tenant_id": "tenant_id",
+    "vendor_id": "vendor_id",
+    "cost": "cost",
 }
 
 # Immoware24 column mappings
@@ -151,6 +153,7 @@ AAREON_WODIS_COLUMNS = {
 
 # Domus 4000 column mappings
 DOMUS_4000_COLUMNS = {
+    # Maintenance-order module (Auftragsverwaltung)
     "Auftragsnummer": "ticket_id",
     "Auftrags-Nr": "ticket_id",
     "Vorgangsnr": "ticket_id",
@@ -187,6 +190,25 @@ DOMUS_4000_COLUMNS = {
     "Email": "reporter_email",
     "Mieternr": "tenant_id",
     "Bewohnernr": "tenant_id",
+    # Standard export variant (per Domus 4000 documentation)
+    "Vorgangsnummer": "ticket_id",
+    "Objekt": "building_id",
+    "Einheit": "unit_id",
+    "AdressenLFN": "vendor_id",
+    "Betrag netto": "cost",
+    # Billing module (Belegverwaltung)
+    "ObjektNr": "building_id",
+    "EinheitNr": "unit_id",
+    "BelegText": "description",
+    "GewerkCode": "category",
+    "BelegDatum": "created_at",
+    "ZahlStatus": "status",
+    "ZahlungsStatus": "status",
+    "Zahlungsstatus": "status",
+    "Belegdatum": "created_at",
+    "KreditorNr": "vendor_id",
+    "KreditorLFN": "vendor_id",
+    "BetragNetto": "cost",
 }
 
 # iX-Haus column mappings
@@ -274,7 +296,7 @@ CASAVI_COLUMNS = {
 IMMOWARE24_SIGNATURES = {"Belegnummer", "Vorgangsnummer", "Gewerk", "Objektnr"}
 HAUFE_SIGNATURES = {"Ticket-ID", "Erstellt am", "Kategorie", "Objekt-Nr"}
 AAREON_WODIS_SIGNATURES = {"Wirtschaftseinheit", "Meldungsnr", "Verwaltungseinheit", "Meldungstext"}
-DOMUS_4000_SIGNATURES = {"Auftragsnummer", "Hausnummer", "Auftragstext", "Handwerkerleistung"}
+DOMUS_4000_SIGNATURES = {"Auftragsnummer", "Hausnummer", "Auftragstext", "Handwerkerleistung", "BelegDatum", "Belegdatum", "BelegText", "GewerkCode", "AdressenLFN"}
 IX_HAUS_SIGNATURES = {"Liegenschaft", "Flaeche", "Fachbereich", "Ticketnr"}
 CASAVI_SIGNATURES = {"Vorgang-Nr", "Nachricht", "Absender", "Thema"}
 
@@ -290,10 +312,10 @@ SIGNATURE_MAP = {
 
 # Unique fallback identifiers per ERP system
 UNIQUE_IDENTIFIERS = {
-    ERPSystem.IMMOWARE24: {"Belegnummer", "Gewerk"},
+    ERPSystem.IMMOWARE24: {"Belegnummer"},
     ERPSystem.HAUFE: {"Ticket-ID"},
     ERPSystem.AAREON_WODIS: {"Wirtschaftseinheit", "Meldungsnr"},
-    ERPSystem.DOMUS_4000: {"Auftragsnummer", "Hausnummer", "Objektkennzeichen"},
+    ERPSystem.DOMUS_4000: {"Auftragsnummer", "Hausnummer", "Objektkennzeichen", "BelegDatum", "BelegText", "AdressenLFN"},
     ERPSystem.IX_HAUS: {"Liegenschaft", "Fachbereich"},
     ERPSystem.CASAVI: {"Vorgang-Nr", "Nachricht", "Absender"},
 }

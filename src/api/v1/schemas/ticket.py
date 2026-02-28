@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class TicketStatusEnum(str, Enum):
@@ -31,6 +31,15 @@ class TicketResponse(BaseModel):
     is_ghost: bool
     ghost_related_ids: list | None
     unit_id: str | None
+
+    @field_validator("ghost_related_ids", mode="before")
+    @classmethod
+    def _normalise_ghost_ids(cls, v: object) -> list | None:
+        if v is None:
+            return None
+        if isinstance(v, dict):
+            return v.get("related", [])
+        return v
     status: TicketStatusEnum
     human_flagged: bool
     vendor_id: UUID | None = None

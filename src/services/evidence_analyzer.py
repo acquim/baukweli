@@ -55,6 +55,24 @@ EVIDENCE_REQUIREMENTS: dict[str, dict[str, float]] = {
         "gps_geotag": 0.15,
         "tenant_statement": 0.15,
     },
+    "MEP_ELEVATOR": {
+        "inspection": 0.40,
+        "photos": 0.30,
+        "gps_geotag": 0.15,
+        "tenant_statement": 0.15,
+    },
+    "STRUCTURAL_ROOF": {
+        "inspection": 0.30,
+        "photos": 0.30,
+        "gps_geotag": 0.15,
+        "moisture_reading": 0.25,
+    },
+    "STRUCTURAL_FACADE": {
+        "inspection": 0.35,
+        "photos": 0.35,
+        "gps_geotag": 0.15,
+        "tenant_statement": 0.15,
+    },
 }
 
 # Default for categories not explicitly listed
@@ -170,6 +188,9 @@ def analyze_ticket_gaps(
     else:
         criticality = "low"
 
+    # Build evidence_status dict filtered to only required evidence types
+    req_evidence_status = {k: evidence_status.get(k, False) for k in requirements}
+
     return {
         "ticket_id": ticket.id,
         "building_address": building_address,
@@ -178,6 +199,7 @@ def analyze_ticket_gaps(
         "weighted_score": weighted_score,
         "criticality": criticality,
         "is_ghost": bool(ticket.is_ghost),
+        "evidence_status": req_evidence_status,
     }
 
 

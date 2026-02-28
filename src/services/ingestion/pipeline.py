@@ -10,8 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.building import Building
+from src.models.building_erp_alias import BuildingErpAlias
 from src.models.raw_ticket import RawTicket
 from src.models.ticket import Ticket, TicketStatus
+from src.models.unit_master import UnitMaster
+from src.models.vendor import Vendor
 from src.services.csv_handler.column_maps import ERPSystem
 from src.services.csv_handler.processor import CSVProcessingResult, process_csv
 from src.services.ghost_detector.detector import (
@@ -27,6 +30,11 @@ from src.utils.hashing import compute_content_hash
 _log = logging.getLogger(__name__)
 
 
+def _normalize_address(addr: str) -> str:
+    """Normalize an address for comparison: lowercase, strip, normalize whitespace."""
+    return " ".join(addr.lower().strip().split())
+
+
 @dataclass
 class IngestionStats:
     """Statistics from an ingestion run."""
@@ -37,6 +45,7 @@ class IngestionStats:
     duplicate_tickets: int
     ghost_tickets: int
     new_buildings: int
+    new_vendors: int
     errors: list[str]
     erp_system: str
 
@@ -54,7 +63,50 @@ class ProcessedTicket:
     category_normalized: str
     created_at: datetime
     content_hash: str
+    vendor_erp_id: str | None = None
+    vendor_name: str | None = None
     ghost_result: GhostDetectionResult | None = None
+
+
+async def _lookup_master_address(
+    session: AsyncSession, org_id: uuid.UUID, building_erp_id: str
+) -> str | None:
+    """Look up best address from unit_master for a building."""
+    stmt = (
+        select(UnitMaster)
+        .where(
+            UnitMaster.org_id == org_id,
+            UnitMaster.building_erp_id == building_erp_id,
+        )
+        .limit(1)
+    )
+    result = await session.execute(stmt)
+    master = result.scalar_one_or_none()
+    return master.full_address if master else None
+
+
+async def _get_or_create_vendor(
+    session: AsyncSession,
+    org_id: uuid.UUID,
+    vendor_name: str,
+    vendor_cache: dict[str, uuid.UUID],
+) -> uuid.UUID:
+    """Look up or create a vendor by name within an org. Returns vendor UUID."""
+    cache_key = vendor_name.lower().strip()
+    if cache_key in vendor_cache:
+        return vendor_cache[cache_key]
+
+    stmt = select(Vendor).where(Vendor.org_id == org_id, Vendor.name == vendor_name)
+    result = await session.execute(stmt)
+    vendor = result.scalar_one_or_none()
+
+    if not vendor:
+        vendor = Vendor(name=vendor_name, org_id=org_id)
+        session.add(vendor)
+        await session.flush()
+
+    vendor_cache[cache_key] = vendor.id
+    return vendor.id
 
 
 async def run_ingestion_pipeline(
@@ -128,6 +180,7 @@ async def run_ingestion_pipeline(
             duplicate_tickets=0,
             ghost_tickets=0,
             new_buildings=0,
+            new_vendors=0,
             errors=csv_result.errors or ["No valid rows found"],
             erp_system=csv_result.erp_system.value,
         )
@@ -137,6 +190,7 @@ async def run_ingestion_pipeline(
     new_tickets = 0
     duplicate_tickets = 0
     ghost_tickets = 0
+    new_vendors = 0
 
     # Step 2: Extract descriptions for batch PII redaction
     descriptions = [row.get("description") or "" for row in csv_result.rows]
@@ -145,6 +199,8 @@ async def run_ingestion_pipeline(
     # Step 3: Process each row
     processed_tickets: list[ProcessedTicket] = []
     building_cache: dict[str, uuid.UUID] = {}
+    vendor_cache: dict[str, uuid.UUID] = {}
+    unit_master_cache: set[tuple[str, str]] = set()  # (building_erp_id, unit_id)
 
     for i, row in enumerate(csv_result.rows):
         try:
@@ -155,21 +211,93 @@ async def run_ingestion_pipeline(
                 continue
 
             if building_erp_id not in building_cache:
-                # Look up existing building
-                stmt = select(Building).where(Building.erp_id == building_erp_id)
-                result = await session.execute(stmt)
-                building = result.scalar_one_or_none()
+                building = None
 
-                if not building:
-                    # Create new building
-                    building = Building(
-                        erp_id=building_erp_id,
-                        address=row.get("address") or f"Unknown - {building_erp_id}",
-                        org_id=org_id,
+                # 1) Check alias table first (Golden Record lookup)
+                if org_id:
+                    alias_stmt = select(BuildingErpAlias).where(
+                        BuildingErpAlias.org_id == org_id,
+                        BuildingErpAlias.erp_id == building_erp_id,
                     )
-                    session.add(building)
-                    await session.flush()
-                    new_buildings += 1
+                    alias_result = await session.execute(alias_stmt)
+                    alias = alias_result.scalar_one_or_none()
+                    if alias:
+                        bld_stmt = select(Building).where(Building.id == alias.building_id)
+                        bld_result = await session.execute(bld_stmt)
+                        building = bld_result.scalar_one_or_none()
+
+                # 2) Fall back to direct Building.erp_id lookup
+                if not building:
+                    bld_stmt = select(Building).where(Building.erp_id == building_erp_id)
+                    if org_id:
+                        bld_stmt = bld_stmt.where(Building.org_id == org_id)
+                    result = await session.execute(bld_stmt)
+                    building = result.scalar_one_or_none()
+
+                if building:
+                    # Enrich existing building if it has a placeholder address
+                    if building.address.startswith("Unknown - ") and org_id:
+                        master_addr = await _lookup_master_address(session, org_id, building_erp_id)
+                        if master_addr:
+                            building.address = master_addr
+                else:
+                    # Determine address: row > master data > fallback
+                    address = row.get("address")
+                    if not address and org_id:
+                        address = await _lookup_master_address(session, org_id, building_erp_id)
+                    if not address:
+                        address = f"Unknown - {building_erp_id}"
+
+                    # 3) Address-based merge detection: if the resolved address
+                    # matches an existing building, create an alias instead
+                    if org_id and address and not address.startswith("Unknown - "):
+                        norm_addr = _normalize_address(address)
+                        addr_match_stmt = select(Building).where(
+                            Building.org_id == org_id,
+                        )
+                        addr_match_result = await session.execute(addr_match_stmt)
+                        for candidate in addr_match_result.scalars():
+                            if _normalize_address(candidate.address) == norm_addr:
+                                building = candidate
+                                _log.info(
+                                    "Address-based merge: %s → existing building %s (%s)",
+                                    building_erp_id, candidate.erp_id, norm_addr,
+                                )
+                                break
+
+                    if building:
+                        # Matched existing building by address — create alias only
+                        if org_id:
+                            erp_system_value = csv_result.erp_system.value if csv_result.erp_system != ERPSystem.UNKNOWN else None
+                            alias = BuildingErpAlias(
+                                building_id=building.id,
+                                erp_id=building_erp_id,
+                                erp_system=erp_system_value,
+                                org_id=org_id,
+                            )
+                            session.add(alias)
+                            await session.flush()
+                    else:
+                        building = Building(
+                            erp_id=building_erp_id,
+                            address=address,
+                            org_id=org_id,
+                        )
+                        session.add(building)
+                        await session.flush()
+                        new_buildings += 1
+
+                        # Create alias for the new building
+                        if org_id:
+                            erp_system_value = csv_result.erp_system.value if csv_result.erp_system != ERPSystem.UNKNOWN else None
+                            alias = BuildingErpAlias(
+                                building_id=building.id,
+                                erp_id=building_erp_id,
+                                erp_system=erp_system_value,
+                                org_id=org_id,
+                            )
+                            session.add(alias)
+                            await session.flush()
 
                 building_cache[building_erp_id] = building.id
 
@@ -191,6 +319,10 @@ async def run_ingestion_pipeline(
                 }
             )
 
+            # Extract vendor info (Domus AdressenLFN + reporter_name as vendor name)
+            vendor_erp_id = row.get("vendor_id")
+            vendor_name = row.get("reporter_name") if vendor_erp_id else None
+
             processed_tickets.append(
                 ProcessedTicket(
                     raw_data=dict(row),
@@ -202,6 +334,8 @@ async def run_ingestion_pipeline(
                     category_normalized=category_normalized.value,
                     created_at=created_at,
                     content_hash=content_hash,
+                    vendor_erp_id=vendor_erp_id,
+                    vendor_name=vendor_name,
                 )
             )
 
@@ -257,6 +391,18 @@ async def run_ingestion_pipeline(
             if not building_uuid:
                 continue
 
+            # Resolve vendor if present
+            ticket_vendor_id = None
+            if pt.vendor_erp_id and pt.vendor_name and org_id:
+                vendor_name_clean = pt.vendor_name.strip()
+                if vendor_name_clean:
+                    pre_count = len(vendor_cache)
+                    ticket_vendor_id = await _get_or_create_vendor(
+                        session, org_id, vendor_name_clean, vendor_cache
+                    )
+                    if len(vendor_cache) > pre_count:
+                        new_vendors += 1
+
             # Create new ticket (without ghost info first)
             ticket = Ticket(
                 building_id=building_uuid,
@@ -269,6 +415,7 @@ async def run_ingestion_pipeline(
                 ticket_created_at=pt.created_at,
                 content_hash=pt.content_hash,
                 org_id=org_id,
+                vendor_id=ticket_vendor_id,
             )
             session.add(ticket)
             await session.flush()
@@ -283,6 +430,42 @@ async def run_ingestion_pipeline(
                 org_id=org_id,
             )
             session.add(raw_ticket)
+
+            # Auto-create unit_master entry if ticket has a unit_id
+            if pt.unit_id and org_id:
+                cache_key = (pt.building_id, pt.unit_id)
+                if cache_key not in unit_master_cache:
+                    um_check = select(UnitMaster).where(
+                        UnitMaster.org_id == org_id,
+                        UnitMaster.building_erp_id == pt.building_id,
+                        UnitMaster.unit_id == pt.unit_id,
+                    )
+                    um_result = await session.execute(um_check)
+                    if not um_result.scalar_one_or_none():
+                        # Parse address from building for the unit_master entry
+                        bld_stmt = select(Building).where(Building.id == building_uuid)
+                        bld_r = await session.execute(bld_stmt)
+                        bld_obj = bld_r.scalar_one_or_none()
+                        street, zip_code, city = None, None, None
+                        if bld_obj and bld_obj.address and not bld_obj.address.startswith("Unknown"):
+                            parts = [p.strip() for p in bld_obj.address.split(",", 1)]
+                            street = parts[0] if parts else None
+                            if len(parts) > 1:
+                                tokens = parts[1].strip().split(" ", 1)
+                                if len(tokens) >= 2 and tokens[0].isdigit() and len(tokens[0]) == 5:
+                                    zip_code, city = tokens[0], tokens[1]
+                                else:
+                                    city = parts[1].strip()
+                        um_record = UnitMaster(
+                            building_erp_id=pt.building_id,
+                            unit_id=pt.unit_id,
+                            street_address=street,
+                            city=city,
+                            zip_code=zip_code,
+                            org_id=org_id,
+                        )
+                        session.add(um_record)
+                    unit_master_cache.add(cache_key)
 
             # Detect ghost
             bld_fc, bld_upf = building_meta.get(building_uuid, (5, 4))
@@ -317,6 +500,7 @@ async def run_ingestion_pipeline(
         duplicate_tickets=duplicate_tickets,
         ghost_tickets=ghost_tickets,
         new_buildings=new_buildings,
+        new_vendors=new_vendors,
         errors=errors,
         erp_system=csv_result.erp_system.value,
     )
@@ -351,19 +535,84 @@ async def ingest_single_ticket(
     """
     created_at = created_at or datetime.now(timezone.utc)
 
-    # Get or create building
-    stmt = select(Building).where(Building.erp_id == building_erp_id)
-    result = await session.execute(stmt)
-    building = result.scalar_one_or_none()
+    # Get or create building (alias-first lookup)
+    building = None
 
-    if not building:
-        building = Building(
-            erp_id=building_erp_id,
-            address=address or f"Unknown - {building_erp_id}",
-            org_id=org_id,
+    # 1) Check alias table first
+    if org_id:
+        alias_stmt = select(BuildingErpAlias).where(
+            BuildingErpAlias.org_id == org_id,
+            BuildingErpAlias.erp_id == building_erp_id,
         )
-        session.add(building)
-        await session.flush()
+        alias_result = await session.execute(alias_stmt)
+        alias = alias_result.scalar_one_or_none()
+        if alias:
+            bld_stmt = select(Building).where(Building.id == alias.building_id)
+            bld_result = await session.execute(bld_stmt)
+            building = bld_result.scalar_one_or_none()
+
+    # 2) Fall back to direct Building.erp_id lookup
+    if not building:
+        stmt = select(Building).where(Building.erp_id == building_erp_id)
+        if org_id:
+            stmt = stmt.where(Building.org_id == org_id)
+        result = await session.execute(stmt)
+        building = result.scalar_one_or_none()
+
+    if building:
+        # Enrich existing building if it has a placeholder address
+        if building.address.startswith("Unknown - ") and org_id:
+            master_addr = await _lookup_master_address(session, org_id, building_erp_id)
+            if master_addr:
+                building.address = master_addr
+    else:
+        # Determine address: explicit > master data > fallback
+        resolved_address = address
+        if not resolved_address and org_id:
+            resolved_address = await _lookup_master_address(session, org_id, building_erp_id)
+        if not resolved_address:
+            resolved_address = f"Unknown - {building_erp_id}"
+
+        # 3) Address-based merge detection
+        if org_id and resolved_address and not resolved_address.startswith("Unknown - "):
+            norm_addr = _normalize_address(resolved_address)
+            addr_match_stmt = select(Building).where(Building.org_id == org_id)
+            addr_match_result = await session.execute(addr_match_stmt)
+            for candidate in addr_match_result.scalars():
+                if _normalize_address(candidate.address) == norm_addr:
+                    building = candidate
+                    break
+
+        if building:
+            # Matched by address — create alias only
+            if org_id:
+                new_alias = BuildingErpAlias(
+                    building_id=building.id,
+                    erp_id=building_erp_id,
+                    erp_system=source_system if source_system != "api" else None,
+                    org_id=org_id,
+                )
+                session.add(new_alias)
+                await session.flush()
+        else:
+            building = Building(
+                erp_id=building_erp_id,
+                address=resolved_address,
+                org_id=org_id,
+            )
+            session.add(building)
+            await session.flush()
+
+            # Create alias for the new building
+            if org_id:
+                new_alias = BuildingErpAlias(
+                    building_id=building.id,
+                    erp_id=building_erp_id,
+                    erp_system=source_system if source_system != "api" else None,
+                    org_id=org_id,
+                )
+                session.add(new_alias)
+                await session.flush()
 
     # Compute hash and check for duplicate
     content_hash = compute_content_hash(

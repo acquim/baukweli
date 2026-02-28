@@ -66,6 +66,9 @@ export function NotificationBell() {
   const markReadMutation = useMutation({
     mutationFn: (id: string) => api.markNotificationRead(id),
     onSuccess: () => {
+      queryClient.setQueryData(['unread-count'], (old: { unread_count: number } | undefined) => ({
+        unread_count: Math.max(0, (old?.unread_count ?? 1) - 1),
+      }));
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['unread-count'] });
     },
@@ -74,6 +77,7 @@ export function NotificationBell() {
   const markAllMutation = useMutation({
     mutationFn: () => api.markAllNotificationsRead(),
     onSuccess: () => {
+      queryClient.setQueryData(['unread-count'], { unread_count: 0 });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['unread-count'] });
     },

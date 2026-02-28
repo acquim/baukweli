@@ -79,6 +79,65 @@ class TestDomus4000Detection:
         assert mapped["tenant_id"] == "M100"
 
 
+    def test_detect_domus_4000_standard_export(self):
+        """Domus 4000 standard export with Vorgangsnummer and AdressenLFN."""
+        headers = ["Vorgangsnummer", "Objekt", "Einheit", "Belegdatum", "AdressenLFN", "Name", "Gewerk", "Betrag netto", "BelegText", "Zahlungsstatus"]
+        assert detect_erp_system(headers) == ERPSystem.DOMUS_4000
+
+    def test_domus_4000_standard_column_mapping(self):
+        """Standard export columns map to canonical fields including vendor_id and cost."""
+        row = {
+            "Vorgangsnummer": "RE-2026-001",
+            "Objekt": "102",
+            "Einheit": "502.01",
+            "Belegdatum": "15.01.2026",
+            "AdressenLFN": "50042",
+            "Name": "SchimmelEx Sanierung",
+            "Gewerk": "MALER",
+            "Betrag netto": "1200,00",
+            "BelegText": "Sanierung Schimmel",
+            "Zahlungsstatus": "1",
+        }
+        mapped = map_columns(row, ERPSystem.DOMUS_4000)
+        assert mapped["ticket_id"] == "RE-2026-001"
+        assert mapped["building_id"] == "102"
+        assert mapped["unit_id"] == "502.01"
+        assert mapped["created_at"] == "15.01.2026"
+        assert mapped["category"] == "MALER"
+        assert mapped["description"] == "Sanierung Schimmel"
+        assert mapped["vendor_id"] == "50042"
+        assert mapped["cost"] == "1200,00"
+        assert mapped["status"] == "1"
+
+    def test_detect_domus_4000_billing_module(self):
+        """Domus 4000 billing-module export (Belegverwaltung) uses different column names."""
+        headers = ["ObjektNr", "EinheitNr", "BelegDatum", "KreditorNr", "KreditorName", "GewerkCode", "BetragNetto", "BelegText", "ZahlStatus"]
+        assert detect_erp_system(headers) == ERPSystem.DOMUS_4000
+
+    def test_domus_4000_billing_column_mapping(self):
+        """Billing-module columns should map to canonical fields including vendor_id and cost."""
+        row = {
+            "ObjektNr": "102",
+            "EinheitNr": "502.01",
+            "BelegDatum": "15.01.2026",
+            "KreditorNr": "50042",
+            "KreditorName": "SchimmelEx Sanierung",
+            "GewerkCode": "MALER",
+            "BetragNetto": "1200.00",
+            "BelegText": "Instandsetzung Schimmelbefall",
+            "ZahlStatus": "1",
+        }
+        mapped = map_columns(row, ERPSystem.DOMUS_4000)
+        assert mapped["building_id"] == "102"
+        assert mapped["unit_id"] == "502.01"
+        assert mapped["created_at"] == "15.01.2026"
+        assert mapped["category"] == "MALER"
+        assert mapped["description"] == "Instandsetzung Schimmelbefall"
+        assert mapped["status"] == "1"
+        assert mapped["vendor_id"] == "50042"
+        assert mapped["cost"] == "1200.00"
+
+
 class TestIXHausDetection:
     """Tests for iX-Haus detection."""
 

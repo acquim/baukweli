@@ -90,6 +90,10 @@ def redact_pii(text: str) -> str:
     replacements = []
     for ent in doc.ents:
         if ent.label_ == "PER":  # Person entities
+            # Skip if entity spans the entire text (likely a false positive on
+            # short technical terms like "E-Check")
+            if ent.start_char == 0 and ent.end_char == len(result):
+                continue
             replacements.append((ent.start_char, ent.end_char, REDACTION_MARKERS["PER"]))
 
     # Apply replacements in reverse order
@@ -145,6 +149,8 @@ def redact_pii_batch(texts: list[str]) -> list[str]:
         replacements = []
         for ent in doc.ents:
             if ent.label_ == "PER":
+                if ent.start_char == 0 and ent.end_char == len(result):
+                    continue
                 replacements.append((ent.start_char, ent.end_char, REDACTION_MARKERS["PER"]))
 
         # Apply replacements in reverse order

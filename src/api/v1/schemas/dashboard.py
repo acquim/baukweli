@@ -390,3 +390,159 @@ class DeltaViewResponse(BaseModel):
     pre_fix: DeltaPhase
     post_fix: DeltaPhase
     delta: DeltaResult
+
+
+# ---------------------------------------------------------------------------
+# Risk Command Center
+# ---------------------------------------------------------------------------
+
+LIABILITY_VECTORS: dict[str, set[str]] = {
+    "legal_health":  {"LEGAL_MOLD"},
+    "structural":    {"STRUCTURAL_ROOF", "STRUCTURAL_FACADE"},
+    "life_safety":   {"SAFETY_FIRE", "MEP_ELECTRIC"},
+    "habitability":  {"MEP_PLUMBING", "MEP_HEATING", "MEP_ELEVATOR"},
+}
+
+VECTOR_LABELS: dict[str, str] = {
+    "legal_health": "Legal / Health",
+    "structural":   "Structural Integrity",
+    "life_safety":  "Life Safety",
+    "habitability": "Habitability",
+}
+
+LIABILITY_THREATS: dict[str, str] = {
+    "LEGAL_MOLD":        "BGB §536 — Rent Reduction / Health Hazard",
+    "SAFETY_FIRE":       "Brandschutzverordnung — Life Safety",
+    "MEP_ELECTRIC":      "VDE 0100 — Electrical Safety",
+    "STRUCTURAL_ROOF":   "DIN 18531 — Structural Integrity",
+    "STRUCTURAL_FACADE": "Fassadensicherung — Falling Debris",
+    "MEP_PLUMBING":      "Wasserschaden — Water Damage Liability",
+    "MEP_HEATING":       "HeizKV — Heating Supply Obligation",
+    "MEP_ELEVATOR":      "BetrSichV — Elevator Safety",
+}
+
+# Reverse lookup: category → vector key
+_CATEGORY_TO_VECTOR: dict[str, str] = {}
+for _vec, _cats in LIABILITY_VECTORS.items():
+    for _cat in _cats:
+        _CATEGORY_TO_VECTOR[_cat] = _vec
+
+
+class RiskCommandCase(BaseModel):
+    ticket_id: UUID
+    building_id: UUID
+    building_address: str
+    unit_id: str | None
+    description: str
+    category: str
+    liability_vector: str
+    liability_threat: str
+    status: str
+    is_ghost: bool
+    human_flagged: bool
+    evidence_status: dict[str, bool]
+    evidence_completion_pct: float
+    criticality: str
+    missing_items: list[str]
+    riser_id: str | None
+    ghost_chain_length: int
+    vendor_name: str | None
+    ticket_created_at: datetime
+
+
+class VectorSummary(BaseModel):
+    vector: str
+    label: str
+    total_cases: int
+    critical_count: int
+    avg_completion: float
+    categories: list[str]
+
+
+class RiskCommandResponse(BaseModel):
+    total_cases: int
+    avg_evidence_completion: float
+    global_shield_score: float
+    critical_gap_count: int
+    vectors: list[VectorSummary]
+    cases: list[RiskCommandCase]
+    total_pages: int
+    page: int
+    page_size: int
+
+
+class RiskHeatmapUnit(BaseModel):
+    unit_id: str
+    floor: int
+    position: int
+    risk_level: str
+    ticket_count: int
+    open_ticket_count: int
+    has_ghost: bool
+    categories: list[str]
+    liability_stack_score: float
+    category_breakdown: list[dict]
+
+
+class RiserSummary(BaseModel):
+    riser_id: str
+    position: int
+    avg_risk_score: float
+    total_open_tickets: int
+    ghost_rate: float
+    has_causal_chain: bool
+    categories: list[str]
+
+
+class RiskHeatmapResponse(BaseModel):
+    building_id: UUID
+    address: str
+    floor_count: int
+    units_per_floor: int
+    units: list[RiskHeatmapUnit]
+    risers: list[RiserSummary]
+
+
+# ---------------------------------------------------------------------------
+# Data Health Score
+# ---------------------------------------------------------------------------
+
+
+class BuildingHealthItem(BaseModel):
+    building_id: str
+    building_address: str
+    erp_id: str
+    overall_score: float
+    shield_level: str  # "active" | "pending" | "inactive"
+    metadata_score: float
+    master_data_score: float
+    evidence_score: float
+    operational_score: float
+    action_items: list[str]
+    unit_count: int
+    units_with_master_data: int
+
+
+class DataHealthResponse(BaseModel):
+    portfolio_score: float
+    portfolio_level: str
+    buildings: list[BuildingHealthItem]
+    total_buildings: int
+    active_count: int
+    pending_count: int
+    inactive_count: int
+
+
+# ---------------------------------------------------------------------------
+# Onboarding Status
+# ---------------------------------------------------------------------------
+
+
+class OnboardingStatusResponse(BaseModel):
+    has_buildings: bool
+    has_master_data: bool
+    has_inspections: bool
+    building_count: int
+    unit_count: int
+    tenant_count: int
+    data_health_score: float

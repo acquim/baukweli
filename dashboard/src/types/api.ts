@@ -893,3 +893,256 @@ export interface DeltaViewResponse {
   post_fix: DeltaPhase;
   delta: DeltaResult;
 }
+
+// --- Risk Command Center ---
+
+export interface RiskCommandCase {
+  ticket_id: string;
+  building_id: string;
+  building_address: string;
+  unit_id: string | null;
+  description: string;
+  category: string;
+  liability_vector: string;
+  liability_threat: string;
+  status: string;
+  is_ghost: boolean;
+  human_flagged: boolean;
+  evidence_status: Record<string, boolean>;
+  evidence_completion_pct: number;
+  criticality: 'critical' | 'high' | 'medium' | 'low';
+  missing_items: string[];
+  riser_id: string | null;
+  ghost_chain_length: number;
+  vendor_name: string | null;
+  ticket_created_at: string;
+}
+
+export interface VectorSummary {
+  vector: string;
+  label: string;
+  total_cases: number;
+  critical_count: number;
+  avg_completion: number;
+  categories: string[];
+}
+
+export interface RiskCommandResponse {
+  total_cases: number;
+  avg_evidence_completion: number;
+  global_shield_score: number;
+  critical_gap_count: number;
+  vectors: VectorSummary[];
+  cases: RiskCommandCase[];
+  total_pages: number;
+  page: number;
+  page_size: number;
+}
+
+export interface RiskHeatmapUnit {
+  unit_id: string;
+  floor: number;
+  position: number;
+  risk_level: string;
+  ticket_count: number;
+  open_ticket_count: number;
+  has_ghost: boolean;
+  categories: string[];
+  liability_stack_score: number;
+  category_breakdown: Array<{
+    category: string;
+    ticket_count: number;
+    has_ghost: boolean;
+    evidence_pct: number;
+  }>;
+}
+
+export interface RiserSummary {
+  riser_id: string;
+  position: number;
+  avg_risk_score: number;
+  total_open_tickets: number;
+  ghost_rate: number;
+  has_causal_chain: boolean;
+  categories: string[];
+}
+
+export interface RiskHeatmapResponse {
+  building_id: string;
+  address: string;
+  floor_count: number;
+  units_per_floor: number;
+  units: RiskHeatmapUnit[];
+  risers: RiserSummary[];
+}
+
+// --- ERP CSV Import ---
+
+export interface FuzzyMatchItem {
+  source_column: string;
+  canonical_field: string;
+  confidence: number;
+  matched_reference: string;
+}
+
+export interface AnalyzeResponse {
+  erp_system: string;
+  headers: string[];
+  auto_mapped: FuzzyMatchItem[];
+  needs_confirmation: FuzzyMatchItem[];
+  unmatched: string[];
+}
+
+export interface ConfirmMappingRequest {
+  erp_system_hint: string | null;
+  mappings: { source_column: string; canonical_field: string }[];
+}
+
+export interface CustomMappingResponse {
+  id: string;
+  org_id: string;
+  erp_system_hint: string | null;
+  source_column: string;
+  canonical_field: string;
+  confidence: number;
+  confirmed_by: string | null;
+  created_at: string;
+}
+
+export interface CSVIngestResponse {
+  success: boolean;
+  total_rows: number;
+  valid_rows: number;
+  new_tickets: number;
+  duplicate_tickets: number;
+  ghost_tickets: number;
+  new_buildings: number;
+  new_vendors: number;
+  erp_system: string;
+  errors: string[];
+}
+
+// --- Master Data (Stammdaten) ---
+
+export interface UnitMasterRecord {
+  id: string;
+  building_erp_id: string;
+  unit_id: string;
+  street_address: string | null;
+  city: string | null;
+  zip_code: string | null;
+  full_address: string | null;
+  tenant_id: string | null;
+  tenant_name: string | null;
+  tenant_email: string | null;
+  tenant_phone: string | null;
+}
+
+export interface UnitMasterListResponse {
+  items: UnitMasterRecord[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface BuildingErpAliasRecord {
+  id: string;
+  building_id: string;
+  erp_id: string;
+  erp_system: string | null;
+  created_at: string | null;
+}
+
+export interface PortfolioBuildingRecord {
+  building_id: string;
+  erp_id: string;
+  address: string;
+  unit_count: number;
+  units_with_tenant: number;
+  has_master_data: boolean;
+  erp_aliases: BuildingErpAliasRecord[];
+}
+
+export interface AliasListResponse {
+  aliases: BuildingErpAliasRecord[];
+}
+
+export interface CreateAliasRequest {
+  building_id: string;
+  erp_id: string;
+  erp_system?: string | null;
+}
+
+export interface MergeBuildingsRequest {
+  canonical_building_id: string;
+  duplicate_building_id: string;
+}
+
+export interface MergeBuildingsResponse {
+  success: boolean;
+  tickets_moved: number;
+  aliases_moved: number;
+  units_moved: number;
+}
+
+export interface SyncPortfolioResponse {
+  success: boolean;
+  buildings_synced: number;
+  units_created: number;
+}
+
+export interface PortfolioListResponse {
+  items: PortfolioBuildingRecord[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface MasterDataUploadResponse {
+  success: boolean;
+  total_rows: number;
+  created: number;
+  updated: number;
+  errors: string[];
+  buildings_enriched: number;
+}
+
+// --- Data Health Score ---
+
+export interface BuildingHealthItem {
+  building_id: string;
+  building_address: string;
+  erp_id: string;
+  overall_score: number;
+  shield_level: 'active' | 'pending' | 'inactive';
+  metadata_score: number;
+  master_data_score: number;
+  evidence_score: number;
+  operational_score: number;
+  action_items: string[];
+  unit_count: number;
+  units_with_master_data: number;
+}
+
+export interface DataHealthResponse {
+  portfolio_score: number;
+  portfolio_level: string;
+  buildings: BuildingHealthItem[];
+  total_buildings: number;
+  active_count: number;
+  pending_count: number;
+  inactive_count: number;
+}
+
+// --- Onboarding Status ---
+
+export interface OnboardingStatusResponse {
+  has_buildings: boolean;
+  has_master_data: boolean;
+  has_inspections: boolean;
+  building_count: number;
+  unit_count: number;
+  tenant_count: number;
+  data_health_score: number;
+}
+

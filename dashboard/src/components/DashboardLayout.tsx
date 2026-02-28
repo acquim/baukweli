@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
 import { useQuery } from '@tanstack/react-query';
-import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings, Globe, AlertTriangle, RefreshCw, Ticket, ClipboardCheck } from 'lucide-react';
+import { LayoutDashboard, Shield, Users, Building2, Menu, X, LogOut, Settings, Globe, AlertTriangle, RefreshCw, Ticket, ClipboardCheck, Upload, Compass, GitMerge } from 'lucide-react';
 import { NotificationBell } from '@/components/NotificationBell';
 import { api } from '@/lib/api';
 import { PlatformProvider, usePlatform } from '@/contexts/PlatformContext';
@@ -83,6 +83,12 @@ const baseNavItems = [
   { to: '/liability', icon: Shield, label: 'Liability Shield' },
   { to: '/vendors', icon: Users, label: 'Vendors' },
 ];
+
+const importNavItem = { to: '/import', icon: Upload, label: 'Import' };
+
+const onboardingNavItem = { to: '/onboarding', icon: Compass, label: 'Onboarding' };
+
+const erpMappingNavItem = { to: '/erp-mapping', icon: GitMerge, label: 'ERP Mapping' };
 
 const settingsNavItem = { to: '/settings', icon: Settings, label: 'Settings' };
 
@@ -225,6 +231,7 @@ function DashboardLayoutInner() {
 
   const role = profile?.role;
   const showCompliance = role === 'admin' || role === 'pm' || role === 'auditor';
+  const showImport = role === 'admin' || role === 'pm';
   const showSettings = role === 'admin' || role === 'pm';
 
   // Fetch critical gap count for compliance badge
@@ -241,6 +248,7 @@ function DashboardLayoutInner() {
     ...(isPlatformUser ? [platformNavItem] : []),
     ...baseNavItems,
     ...(showCompliance ? [complianceNavItem] : []),
+    ...(showImport ? [importNavItem, onboardingNavItem, erpMappingNavItem] : []),
     ...(showSettings ? [settingsNavItem] : []),
   ];
 

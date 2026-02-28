@@ -113,8 +113,9 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │   │   │   ├── field_mapping.py # Fuzzy CSV column matching + custom mapping CRUD
 │   │   │   ├── scim_admin.py   # SCIM token management
 │   │   │   ├── scim.py         # SCIM 2.0 user provisioning + RFC 7643 discovery
+│   │   │   ├── master_data.py  # Master data (Stammdaten) CSV upload + unit CRUD
 │   │   │   └── platform_admin.py # Platform super-admin org CRUD (list, create, update, suspend, activate)
-│   │   └── schemas/            # Pydantic models (notification, sla, bulk, risk, digest, compliance, vendor governance)
+│   │   └── schemas/            # Pydantic models (notification, sla, bulk, risk, digest, compliance, vendor governance, master data)
 │   ├── core/
 │   │   ├── database.py         # SQLAlchemy async engine
 │   │   ├── auth.py             # Auth0 JWT + RBAC role dependencies + suspended org enforcement
@@ -135,6 +136,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │   │   ├── audit_log.py        # Chain-of-custody audit log (with org_id)
 │   │   ├── role_mapping.py     # IdP group → Baukweli role mapping
 │   │   ├── custom_column_mapping.py # Fuzzy-matched ERP column mappings
+│   │   ├── unit_master.py      # Master data: ERP building/unit → address + tenant info
 │   │   └── inspector.py        # Legacy inspector entity
 │   ├── services/
 │   │   ├── csv_handler/        # CSV parsing, ERP auto-detection, fuzzy column matching
@@ -194,7 +196,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 │       │   ├── VendorPage.tsx       # Vendor ghost rate analysis + CSV export
 │       │   ├── TicketsPage.tsx      # Full ticket list with filters, bulk select, bulk actions, CSV export
 │       │   ├── CompliancePage.tsx   # Auditor compliance dashboard (evidence, SLA, governance, audit activity)
-│       │   ├── SettingsPage.tsx     # Org settings, SSO, SCIM, vendor governance, webhooks, SLA settings, digests
+│       │   ├── SettingsPage.tsx     # Org settings, SSO, SCIM, vendor governance, webhooks, SLA settings, digests, master data
 │       │   ├── BuildingsPage.tsx    # Building list with caretaker assignment + risk trajectory
 │       │   ├── TicketDetailPage.tsx # Full ticket detail (evidence, ghost, audit)
 │       │   ├── OrganizationsPage.tsx # Platform admin org management
@@ -290,7 +292,8 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
     │   ├── test_bulk_operations.py     # Bulk status update, vendor reassign, CSV export
     │   ├── test_risk_predictor.py      # Risk prediction algorithm, trajectory, confidence
     │   ├── test_digest.py              # Digest data computation, HTML rendering
-    │   └── test_compliance_api.py      # Compliance overview, audit activity, RBAC
+    │   ├── test_compliance_api.py      # Compliance overview, audit activity, RBAC
+    │   └── test_master_data.py         # Master data upload, inference, enrichment, CRUD
     └── integration/
         └── test_csv_ingestion.py
 ```
@@ -380,6 +383,8 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 
 38. **Auditor Compliance Dashboard**: Read-only `CompliancePage` for AUDITOR and ADMIN roles. Shows evidence completion per category, SLA compliance, vendor governance summary (active/warning/probation/blocked counts), paginated audit activity feed with ticket/building/user context. `audit_log.org_id` column enables efficient portfolio-level queries. CSV export available.
 
+39. **Master Data (Stammdaten)**: `unit_master` table stores ERP unit-level data (address, tenant info) per org. Upload via `POST /master-data/upload` accepts CSV with `unit_id` as the only required column. `building_erp_id` is inferred when the column is absent using a 3-step chain: (1) ticket lookup — find existing tickets with matching unit_id → get building's erp_id, (2) address match — compose address from CSV row fields (street_address, zip_code, city) and match against existing building addresses, (3) sibling row — reuse building_erp_id resolved by an earlier CSV row at the same address. Successfully resolved records also enrich buildings that have placeholder "Unknown - X" addresses. Settings page shows master data unit list with search/pagination and upload UI; tenant column falls back to email when name is absent.
+
 ### Database Schema
 
 - **buildings**: Property registry with erp_id, floor_count, units_per_floor, latitude, longitude
@@ -397,6 +402,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 - **audit_log**: Chain-of-custody entries with ticket_id, user_id, action, details (JSONB), org_id
 - **role_mappings**: Per-tenant IdP group → Baukweli role mappings (versioned)
 - **custom_column_mappings**: User-confirmed fuzzy-matched ERP column mappings with confidence score
+- **unit_master**: ERP master data (Stammdaten) — building_erp_id, unit_id, street_address, city, zip_code, tenant_id/name/email/phone, org_id. Unique on (org_id, building_erp_id, unit_id). Used to enrich buildings with real addresses.
 - **inspectors**: Legacy inspector entity (dispatch system now uses users directly)
 
 ### Database Migrations
@@ -422,6 +428,7 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 - `019_vendor_appeals.py` — vendor_appeals table
 - `020_notifications.py` — notifications table
 - `021_audit_log_org_id.py` — org_id column on audit_log
+- `025_unit_master.py` — unit_master table for ERP master data (Stammdaten)
 
 ### API Endpoints
 
@@ -524,6 +531,11 @@ Baukweli is a Property Maintenance Platform with a Python backend, React managem
 - `POST /api/v1/role-mappings` - Create a mapping
 - `PUT /api/v1/role-mappings/{mapping_id}` - Update a mapping
 - `DELETE /api/v1/role-mappings/{mapping_id}` - Delete a mapping
+
+**Master Data:**
+- `POST /api/v1/master-data/upload` - Upload master data CSV (Stammdaten); building_erp_id column optional — inferred from tickets then address match
+- `GET /api/v1/master-data/units` - List master data units (paginated, filterable by building_erp_id, searchable)
+- `DELETE /api/v1/master-data/units/{id}` - Delete a master data record
 
 **Field Mapping:**
 - `POST /api/v1/field-mapping/analyze` - Upload CSV and get fuzzy-matched column suggestions

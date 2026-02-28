@@ -16,21 +16,30 @@ from sqlalchemy.orm import selectinload
 from src.api.v1.schemas.dashboard import (
     AuditLogEntry,
     AuditLogResponse,
+    BuildingHealthItem,
     CategoryBreakdown,
     DashboardMapResponse,
     DashboardSummaryResponse,
+    DataHealthResponse,
     EvidenceReadiness,
     GhostTimelineEntry,
     InspectionEvidence,
     LiabilityCase,
     LiabilityShieldResponse,
     MapBuilding,
+    OnboardingStatusResponse,
+    RiskCommandCase,
+    RiskCommandResponse,
+    RiskHeatmapResponse,
+    RiskHeatmapUnit,
+    RiserSummary,
     RiskTrendPoint,
     RiskTrendResponse,
     SentinelAlert,
     SentinelResponse,
     StatusBreakdown,
     TicketEvidenceResponse,
+    VectorSummary,
     VendorAccountability,
     VendorAccountabilityResponse,
     VendorAppealCreateRequest,
@@ -49,6 +58,10 @@ from src.api.v1.schemas.dashboard import (
     VendorResponse,
     VendorStatusResponse,
     VendorStatusUpdateRequest,
+    LIABILITY_VECTORS,
+    VECTOR_LABELS,
+    LIABILITY_THREATS,
+    _CATEGORY_TO_VECTOR,
 )
 from src.api.v1.schemas.organization import VendorGovernanceSettings
 from src.api.v1.schemas.compliance import (
@@ -3427,4 +3440,651 @@ async def generate_warranty_pdf(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Risk Command Center
+# ---------------------------------------------------------------------------
+
+
+def _unit_to_riser_id(unit_id: str | None) -> str | None:
+    """Derive riser letter from unit_id (e.g. '3-2' → position 2 → 'B')."""
+    if not unit_id:
+        return None
+    parts = unit_id.split("-")
+    if len(parts) >= 2:
+        try:
+            pos = int(parts[1])
+            return chr(ord("A") + pos - 1) if 1 <= pos <= 26 else str(pos)
+        except (ValueError, IndexError):
+            pass
+    return None
+
+
+# All categories tracked by risk command center
+_ALL_RISK_CATEGORIES: set[str] = set()
+for _cats in LIABILITY_VECTORS.values():
+    _ALL_RISK_CATEGORIES.update(_cats)
+
+
+@router.get("/risk-command", response_model=RiskCommandResponse)
+async def get_risk_command(
+    scope: ScopedOrg,
+    session: AsyncSession = Depends(get_async_session),
+    vector: str | None = None,
+    category: str | None = None,
+    criticality: str | None = None,
+    strategic_filter: str | None = None,
+    building_id: UUID | None = None,
+    vendor_id: UUID | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    sort_by: str = "criticality",
+    sort_desc: bool = False,
+):
+    """Risk Command Center: unified liability view across all high-liability categories."""
+    from src.services.evidence_analyzer import analyze_ticket_gaps
+
+    # Determine which categories to include
+    target_categories = set(_ALL_RISK_CATEGORIES)
+    if vector and vector in LIABILITY_VECTORS:
+        target_categories = LIABILITY_VECTORS[vector]
+    if category and category in _ALL_RISK_CATEGORIES:
+        target_categories = {category}
+
+    # Query unresolved tickets
+    stmt = (
+        select(Ticket)
+        .where(
+            Ticket.category.in_(target_categories),
+            Ticket.status != TicketStatus.RESOLVED,
+            *scope.filter_for(Ticket),
+        )
+        .options(
+            selectinload(Ticket.inspections),
+            selectinload(Ticket.building),
+            selectinload(Ticket.vendor),
+        )
+    )
+    if building_id:
+        stmt = stmt.where(Ticket.building_id == building_id)
+    if vendor_id:
+        stmt = stmt.where(Ticket.vendor_id == vendor_id)
+
+    result = await session.execute(stmt)
+    tickets = result.scalars().all()
+
+    # Analyze each ticket
+    all_cases: list[RiskCommandCase] = []
+    for ticket in tickets:
+        inspections = list(ticket.inspections) if ticket.inspections else []
+        address = ticket.building.address if ticket.building else "Unknown"
+        gap = analyze_ticket_gaps(ticket, inspections, address)
+
+        vec_key = _CATEGORY_TO_VECTOR.get(ticket.category, "habitability")
+        threat = LIABILITY_THREATS.get(ticket.category, "")
+        riser = _unit_to_riser_id(ticket.unit_id)
+
+        # Ghost chain length from ghost_related_ids
+        ghost_ids = ticket.ghost_related_ids if isinstance(ticket.ghost_related_ids, list) else []
+        chain_len = len(ghost_ids) if ghost_ids else (1 if ticket.is_ghost else 0)
+
+        case = RiskCommandCase(
+            ticket_id=ticket.id,
+            building_id=ticket.building_id,
+            building_address=address,
+            unit_id=ticket.unit_id,
+            description=ticket.description_clean,
+            category=ticket.category,
+            liability_vector=vec_key,
+            liability_threat=threat,
+            status=ticket.status.value,
+            is_ghost=ticket.is_ghost,
+            human_flagged=ticket.human_flagged,
+            evidence_status=gap["evidence_status"],
+            evidence_completion_pct=gap["weighted_score"],
+            criticality=gap["criticality"],
+            missing_items=gap["missing_items"],
+            riser_id=riser,
+            ghost_chain_length=chain_len,
+            vendor_name=ticket.vendor.name if ticket.vendor else None,
+            ticket_created_at=ticket.ticket_created_at,
+        )
+        all_cases.append(case)
+
+    # Apply strategic filter
+    if strategic_filter == "unshielded":
+        all_cases = [c for c in all_cases if c.evidence_completion_pct < 50]
+    elif strategic_filter == "ghost_alert":
+        all_cases = [c for c in all_cases if c.is_ghost]
+    elif strategic_filter == "verified":
+        all_cases = [c for c in all_cases if c.evidence_completion_pct == 100]
+
+    # Compute vector summaries from full (filtered) set
+    vec_groups: dict[str, list[RiskCommandCase]] = defaultdict(list)
+    for c in all_cases:
+        vec_groups[c.liability_vector].append(c)
+
+    vectors: list[VectorSummary] = []
+    for vec_key_iter, vec_cases in vec_groups.items():
+        avg_comp = round(sum(c.evidence_completion_pct for c in vec_cases) / max(len(vec_cases), 1), 1)
+        cats = sorted({c.category for c in vec_cases})
+        vectors.append(VectorSummary(
+            vector=vec_key_iter,
+            label=VECTOR_LABELS.get(vec_key_iter, vec_key_iter),
+            total_cases=len(vec_cases),
+            critical_count=sum(1 for c in vec_cases if c.criticality == "critical"),
+            avg_completion=avg_comp,
+            categories=cats,
+        ))
+    vectors.sort(key=lambda v: v.vector)
+
+    total_cases = len(all_cases)
+    avg_completion = round(sum(c.evidence_completion_pct for c in all_cases) / max(total_cases, 1), 1)
+    critical_gap_count = sum(1 for c in all_cases if c.criticality == "critical")
+    global_shield = avg_completion  # portfolio-wide weighted avg
+
+    # Sort
+    crit_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    if sort_by == "criticality":
+        all_cases.sort(
+            key=lambda c: (crit_order.get(c.criticality, 4), c.evidence_completion_pct),
+            reverse=sort_desc,
+        )
+    elif sort_by == "evidence_completion_pct":
+        all_cases.sort(key=lambda c: c.evidence_completion_pct, reverse=sort_desc)
+    elif sort_by == "building_address":
+        all_cases.sort(key=lambda c: c.building_address, reverse=sort_desc)
+    elif sort_by == "category":
+        all_cases.sort(key=lambda c: c.category, reverse=sort_desc)
+    elif sort_by == "ticket_created_at":
+        all_cases.sort(key=lambda c: c.ticket_created_at, reverse=sort_desc)
+
+    # Paginate
+    total_pages = max(1, math.ceil(total_cases / page_size))
+    start = (page - 1) * page_size
+    page_cases = all_cases[start : start + page_size]
+
+    return RiskCommandResponse(
+        total_cases=total_cases,
+        avg_evidence_completion=avg_completion,
+        global_shield_score=global_shield,
+        critical_gap_count=critical_gap_count,
+        vectors=vectors,
+        cases=page_cases,
+        total_pages=total_pages,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/risk-command/heatmap/{building_id}", response_model=RiskHeatmapResponse)
+async def get_risk_command_heatmap(
+    building_id: UUID,
+    scope: ScopedOrg,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Risk Command Center heatmap: per-unit risk with category breakdowns and riser summaries."""
+    from src.services.evidence_analyzer import analyze_ticket_gaps
+    from src.services.nlp.taxonomy import CATEGORY_PRIORITY, RELATED_CATEGORIES, MaintenanceCategory
+
+    # Fetch building
+    result = await session.execute(
+        select(Building).where(Building.id == building_id, *scope.filter_for(Building))
+    )
+    building = result.scalar_one_or_none()
+    if not building:
+        raise HTTPException(status_code=404, detail="Building not found")
+
+    # Fetch all tickets for this building (not just unresolved for full heatmap)
+    result = await session.execute(
+        select(Ticket)
+        .where(Ticket.building_id == building_id, *scope.filter_for(Ticket))
+        .options(selectinload(Ticket.inspections))
+    )
+    tickets = result.scalars().all()
+
+    # Group by unit_id
+    unit_tickets: dict[str, list[Ticket]] = defaultdict(list)
+    for t in tickets:
+        uid = t.unit_id or "BLDG"
+        unit_tickets[uid].append(t)
+
+    # Build unit data
+    units: list[RiskHeatmapUnit] = []
+    riser_data: dict[int, dict] = defaultdict(lambda: {
+        "tickets": [], "ghost_count": 0, "total": 0, "categories": set(),
+    })
+
+    for uid, utix in unit_tickets.items():
+        # Parse floor/position from unit_id (e.g. "3-2" → floor=3, position=2)
+        parts = uid.split("-") if uid != "BLDG" else []
+        floor = int(parts[0]) if len(parts) >= 1 and parts[0].isdigit() else 0
+        position = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
+
+        open_tickets = [t for t in utix if t.status != TicketStatus.RESOLVED]
+        categories = sorted({t.category for t in utix})
+        has_ghost = any(t.is_ghost for t in utix)
+
+        # Risk level based on open ticket count
+        oc = len(open_tickets)
+        if oc == 0:
+            risk_level = "none"
+        elif oc <= 1:
+            risk_level = "low"
+        elif oc <= 3:
+            risk_level = "medium"
+        else:
+            risk_level = "high"
+        if has_ghost and risk_level != "none":
+            risk_level = "high"
+
+        # Liability stack score: sum of category priorities for open tickets
+        stack_score = sum(
+            CATEGORY_PRIORITY.get(MaintenanceCategory(t.category), 0)
+            for t in open_tickets
+            if t.category in [mc.value for mc in MaintenanceCategory]
+        )
+
+        # Category breakdown
+        cat_breakdown = []
+        for cat in categories:
+            cat_tix = [t for t in utix if t.category == cat]
+            cat_open = [t for t in cat_tix if t.status != TicketStatus.RESOLVED]
+            cat_ghost = any(t.is_ghost for t in cat_tix)
+            # Evidence pct for this category in this unit
+            epcts = []
+            for t in cat_open:
+                insps = list(t.inspections) if t.inspections else []
+                gap = analyze_ticket_gaps(t, insps)
+                epcts.append(gap["weighted_score"])
+            avg_epct = round(sum(epcts) / max(len(epcts), 1), 1) if epcts else 0.0
+            cat_breakdown.append({
+                "category": cat,
+                "ticket_count": len(cat_tix),
+                "has_ghost": cat_ghost,
+                "evidence_pct": avg_epct,
+            })
+
+        units.append(RiskHeatmapUnit(
+            unit_id=uid,
+            floor=floor,
+            position=position,
+            risk_level=risk_level,
+            ticket_count=len(utix),
+            open_ticket_count=oc,
+            has_ghost=has_ghost,
+            categories=categories,
+            liability_stack_score=float(stack_score),
+            category_breakdown=cat_breakdown,
+        ))
+
+        # Aggregate riser data
+        if position > 0:
+            rd = riser_data[position]
+            rd["tickets"].extend(open_tickets)
+            rd["ghost_count"] += sum(1 for t in utix if t.is_ghost)
+            rd["total"] += len(utix)
+            rd["categories"].update(categories)
+
+    # Build riser summaries
+    risers: list[RiserSummary] = []
+    for pos, rd in sorted(riser_data.items()):
+        riser_id = chr(ord("A") + pos - 1) if 1 <= pos <= 26 else str(pos)
+        total = rd["total"]
+        ghost_count = rd["ghost_count"]
+        ghost_rate = round(ghost_count / total * 100, 1) if total > 0 else 0.0
+
+        # Detect causal chains (e.g. STRUCTURAL→MOLD or PLUMBING→MOLD)
+        cats = rd["categories"]
+        has_causal = False
+        for cat_str in cats:
+            try:
+                mc = MaintenanceCategory(cat_str)
+                related = RELATED_CATEGORIES.get(mc, set())
+                for other_str in cats:
+                    if other_str != cat_str:
+                        try:
+                            other_mc = MaintenanceCategory(other_str)
+                            if other_mc in related:
+                                has_causal = True
+                                break
+                        except ValueError:
+                            pass
+            except ValueError:
+                pass
+            if has_causal:
+                break
+
+        # Avg risk score from open tickets' category priority
+        open_tix = rd["tickets"]
+        if open_tix:
+            avg_risk = round(
+                sum(
+                    CATEGORY_PRIORITY.get(MaintenanceCategory(t.category), 0)
+                    for t in open_tix
+                    if t.category in [mc.value for mc in MaintenanceCategory]
+                ) / len(open_tix),
+                1,
+            )
+        else:
+            avg_risk = 0.0
+
+        risers.append(RiserSummary(
+            riser_id=riser_id,
+            position=pos,
+            avg_risk_score=avg_risk,
+            total_open_tickets=len(open_tix),
+            ghost_rate=ghost_rate,
+            has_causal_chain=has_causal,
+            categories=sorted(cats),
+        ))
+
+    return RiskHeatmapResponse(
+        building_id=building.id,
+        address=building.address,
+        floor_count=building.floor_count,
+        units_per_floor=building.units_per_floor,
+        units=units,
+        risers=risers,
+    )
+
+
+@router.post("/risk-command/correlation-report")
+async def generate_correlation_report(
+    scope: ScopedOrg,
+    session: AsyncSession = Depends(get_async_session),
+    building_id: UUID | None = None,
+    vector: str | None = None,
+):
+    """Generate a Risk Command Center correlation report PDF."""
+    from fpdf import FPDF
+    from src.services.evidence_analyzer import analyze_ticket_gaps
+    from src.services.nlp.taxonomy import CATEGORY_PRIORITY, RELATED_CATEGORIES, MaintenanceCategory
+
+    # Determine categories
+    target_categories = set(_ALL_RISK_CATEGORIES)
+    if vector and vector in LIABILITY_VECTORS:
+        target_categories = LIABILITY_VECTORS[vector]
+
+    # Query tickets
+    stmt = (
+        select(Ticket)
+        .where(
+            Ticket.category.in_(target_categories),
+            Ticket.status != TicketStatus.RESOLVED,
+            *scope.filter_for(Ticket),
+        )
+        .options(
+            selectinload(Ticket.inspections),
+            selectinload(Ticket.building),
+            selectinload(Ticket.vendor),
+        )
+    )
+    if building_id:
+        stmt = stmt.where(Ticket.building_id == building_id)
+
+    result = await session.execute(stmt)
+    tickets = result.scalars().all()
+
+    # Analyze gaps
+    cases = []
+    for ticket in tickets:
+        inspections = list(ticket.inspections) if ticket.inspections else []
+        address = ticket.building.address if ticket.building else "Unknown"
+        gap = analyze_ticket_gaps(ticket, inspections, address)
+        vec_key = _CATEGORY_TO_VECTOR.get(ticket.category, "habitability")
+        cases.append({
+            "ticket": ticket,
+            "gap": gap,
+            "vector": vec_key,
+            "address": address,
+        })
+
+    # Vector summaries
+    vec_summaries: dict[str, dict] = {}
+    for c in cases:
+        vk = c["vector"]
+        if vk not in vec_summaries:
+            vec_summaries[vk] = {"count": 0, "critical": 0, "total_score": 0.0, "categories": set()}
+        vec_summaries[vk]["count"] += 1
+        if c["gap"]["criticality"] == "critical":
+            vec_summaries[vk]["critical"] += 1
+        vec_summaries[vk]["total_score"] += c["gap"]["weighted_score"]
+        vec_summaries[vk]["categories"].add(c["gap"]["category"])
+
+    total = len(cases)
+    global_score = round(sum(c["gap"]["weighted_score"] for c in cases) / max(total, 1), 1)
+    critical_count = sum(1 for c in cases if c["gap"]["criticality"] == "critical")
+
+    # --- Build PDF ---
+    now = datetime.utcnow()
+
+    class CorrelationPDF(FPDF):
+        def header(self):
+            self.set_fill_color(20, 30, 40)
+            self.rect(0, 0, 210, 28, "F")
+            self.set_font("Helvetica", "B", 14)
+            self.set_text_color(255, 255, 255)
+            self.set_y(6)
+            self.cell(0, 10, "BAUKWELI RISK COMMAND CENTER", new_x="LMARGIN", new_y="NEXT")
+            self.set_font("Helvetica", "", 9)
+            self.set_text_color(200, 200, 200)
+            self.cell(0, 5, f"Correlation Report | {now.strftime('%d %B %Y')}", new_x="LMARGIN", new_y="NEXT")
+            self.ln(10)
+
+        def section_title(self, title):
+            self.set_font("Helvetica", "B", 11)
+            self.set_text_color(20, 30, 40)
+            self.set_fill_color(240, 242, 245)
+            self.cell(0, 8, f"  {title}", new_x="LMARGIN", new_y="NEXT", fill=True)
+            self.ln(2)
+
+        def label_value(self, label, value):
+            self.set_font("Helvetica", "B", 9)
+            self.set_text_color(60, 60, 60)
+            self.cell(55, 5, label, new_x="RIGHT")
+            self.set_font("Helvetica", "", 9)
+            self.set_text_color(30, 30, 30)
+            self.cell(0, 5, str(value), new_x="LMARGIN", new_y="NEXT")
+
+    pdf = CorrelationPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    # --- Executive Summary ---
+    pdf.section_title("Executive Summary")
+    pdf.label_value("Global Shield Score:", f"{global_score}%")
+    pdf.label_value("Total Open Cases:", str(total))
+    pdf.label_value("Critical Gaps:", str(critical_count))
+    pdf.ln(3)
+
+    # Vector breakdown
+    pdf.section_title("Vector Breakdown")
+    for vk, vs in sorted(vec_summaries.items()):
+        avg = round(vs["total_score"] / max(vs["count"], 1), 1)
+        label = VECTOR_LABELS.get(vk, vk)
+        pdf.label_value(f"{label}:", f"{vs['count']} cases, {vs['critical']} critical, avg {avg}%")
+    pdf.ln(3)
+
+    # --- Chain of Liability ---
+    pdf.section_title("Chain of Liability")
+    # Group by building for causal chain detection
+    building_cases: dict[str, list] = defaultdict(list)
+    for c in cases:
+        addr = c["address"]
+        building_cases[addr].append(c)
+
+    for addr, bcases in sorted(building_cases.items(), key=lambda x: -len(x[1]))[:10]:
+        cats = {c["gap"]["category"] for c in bcases}
+        # Detect causal chains
+        chains = []
+        for cat_str in cats:
+            try:
+                mc = MaintenanceCategory(cat_str)
+                related = RELATED_CATEGORIES.get(mc, set())
+                for other_str in cats:
+                    if other_str != cat_str:
+                        try:
+                            other_mc = MaintenanceCategory(other_str)
+                            if other_mc in related:
+                                chains.append(f"{cat_str} → {other_str}")
+                        except ValueError:
+                            pass
+            except ValueError:
+                pass
+
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.set_text_color(30, 30, 30)
+        pdf.cell(0, 5, addr[:60], new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", "", 8)
+        pdf.set_text_color(60, 60, 60)
+        if chains:
+            pdf.cell(0, 4, f"  Causal chains: {', '.join(set(chains)[:3])}", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 4, f"  Open cases: {len(bcases)}, Categories: {', '.join(sorted(cats))}", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(1)
+    pdf.ln(3)
+
+    # --- Recommendations ---
+    pdf.section_title("Recommendations")
+    rec_num = 1
+
+    # Riser inspection if causal chains exist
+    for addr, bcases in building_cases.items():
+        cats = {c["gap"]["category"] for c in bcases}
+        if len(cats) > 1:
+            pdf.set_font("Helvetica", "", 9)
+            pdf.set_text_color(30, 30, 30)
+            pdf.cell(0, 5, f"{rec_num}. Schedule riser inspection at {addr[:50]} (multi-category correlation)", new_x="LMARGIN", new_y="NEXT")
+            rec_num += 1
+            if rec_num > 5:
+                break
+
+    # Vendor swap recommendations
+    ghost_vendors: dict[str, int] = defaultdict(int)
+    total_vendors: dict[str, int] = defaultdict(int)
+    for c in cases:
+        vname = c["ticket"].vendor.name if c["ticket"].vendor else None
+        if vname:
+            total_vendors[vname] += 1
+            if c["gap"]["is_ghost"]:
+                ghost_vendors[vname] += 1
+
+    for vname, gc in sorted(ghost_vendors.items(), key=lambda x: -x[1]):
+        tot = total_vendors[vname]
+        rate = round(gc / tot * 100, 1) if tot > 0 else 0
+        if rate > 30:
+            pdf.set_font("Helvetica", "", 9)
+            pdf.set_text_color(30, 30, 30)
+            pdf.cell(0, 5, f"{rec_num}. Review vendor {vname} (ghost rate: {rate}%)", new_x="LMARGIN", new_y="NEXT")
+            rec_num += 1
+            if rec_num > 8:
+                break
+
+    # Shield enforcement
+    low_shield = [c for c in cases if c["gap"]["weighted_score"] < 50]
+    if low_shield:
+        pdf.set_font("Helvetica", "", 9)
+        pdf.set_text_color(30, 30, 30)
+        pdf.cell(0, 5, f"{rec_num}. Enforce evidence collection on {len(low_shield)} cases below 50% shield", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.ln(4)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.set_text_color(90, 122, 148)
+    pdf.multi_cell(0, 5, (
+        "This report was automatically generated by the BAUKWELI Risk Command Center. "
+        "It analyses cross-category liability correlations and provides algorithmic recommendations "
+        "for risk mitigation."
+    ))
+
+    pdf_bytes = pdf.output()
+    filename = f"bkw_risk_correlation_{now.strftime('%Y%m%d_%H%M')}.pdf"
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Data Health Score
+# ---------------------------------------------------------------------------
+
+
+@router.get("/data-health", response_model=DataHealthResponse)
+async def get_data_health(
+    scope: ScopedOrg,
+    current_user: CurrentUser,
+    session: AsyncSession = Depends(get_async_session),
+) -> DataHealthResponse:
+    """Per-building data health scores with action items."""
+    from src.services.data_health import compute_data_health
+
+    data = await compute_data_health(
+        session, current_user.org_id, scope.org_id
+    )
+    return DataHealthResponse(**data)
+
+
+# ---------------------------------------------------------------------------
+# Onboarding Status
+# ---------------------------------------------------------------------------
+
+
+@router.get("/onboarding-status", response_model=OnboardingStatusResponse)
+async def get_onboarding_status(
+    scope: ScopedOrg,
+    current_user: CurrentUser,
+    session: AsyncSession = Depends(get_async_session),
+) -> OnboardingStatusResponse:
+    """Current onboarding progress by checking existing data."""
+    from src.models.unit_master import UnitMaster
+
+    org_id = scope.org_id or current_user.org_id
+
+    building_count = await session.scalar(
+        select(func.count()).select_from(
+            select(Building.id).where(Building.org_id == org_id).subquery()
+        )
+    ) or 0
+
+    unit_count = await session.scalar(
+        select(func.count()).select_from(
+            select(UnitMaster.id).where(UnitMaster.org_id == org_id).subquery()
+        )
+    ) or 0
+
+    tenant_count = await session.scalar(
+        select(func.count()).select_from(
+            select(UnitMaster.id).where(
+                UnitMaster.org_id == org_id,
+                (UnitMaster.tenant_name.isnot(None)) | (UnitMaster.tenant_email.isnot(None)),
+            ).subquery()
+        )
+    ) or 0
+
+    inspection_count = await session.scalar(
+        select(func.count()).select_from(
+            select(Inspection.id)
+            .join(Ticket, Inspection.ticket_id == Ticket.id)
+            .where(Ticket.org_id == org_id)
+            .subquery()
+        )
+    ) or 0
+
+    # Reuse data_health for aggregate score
+    from src.services.data_health import compute_data_health
+
+    health = await compute_data_health(session, org_id)
+    portfolio_score = health["portfolio_score"]
+
+    return OnboardingStatusResponse(
+        has_buildings=building_count > 0,
+        has_master_data=unit_count > 0,
+        has_inspections=inspection_count > 0,
+        building_count=building_count,
+        unit_count=unit_count,
+        tenant_count=tenant_count,
+        data_health_score=portfolio_score,
     )

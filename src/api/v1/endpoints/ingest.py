@@ -84,6 +84,7 @@ async def ingest_csv(
         duplicate_tickets=stats.duplicate_tickets,
         ghost_tickets=stats.ghost_tickets,
         new_buildings=stats.new_buildings,
+        new_vendors=stats.new_vendors,
         erp_system=stats.erp_system,
         errors=stats.errors[:50],  # Limit errors returned
     )
@@ -146,6 +147,7 @@ async def ingest_xml(
         duplicate_tickets=stats.duplicate_tickets,
         ghost_tickets=stats.ghost_tickets,
         new_buildings=stats.new_buildings,
+        new_vendors=stats.new_vendors,
         erp_system=xml_result.erp_system,
         parse_errors=xml_result.errors[:50],
         pipeline_errors=stats.errors[:50],

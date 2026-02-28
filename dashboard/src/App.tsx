@@ -11,6 +11,9 @@ import { TicketsPage } from '@/pages/TicketsPage'
 import { CompliancePage } from '@/pages/CompliancePage'
 import { OrganizationsPage } from '@/pages/OrganizationsPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { ImportPage } from '@/pages/ImportPage'
+import { OnboardingPage } from '@/pages/OnboardingPage'
+import { ERPMappingPage } from '@/pages/ERPMappingPage'
 import { setTokenGetter } from '@/lib/api'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -56,6 +59,9 @@ function App() {
         <Route path="vendors" element={<VendorPage />} />
         <Route path="ticket/:ticketId" element={<TicketDetailPage />} />
         <Route path="compliance" element={<CompliancePage />} />
+        <Route path="import" element={<ImportPage />} />
+        <Route path="onboarding" element={<OnboardingPage />} />
+        <Route path="erp-mapping" element={<ERPMappingPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="organizations" element={<OrganizationsPage />} />
       </Route>

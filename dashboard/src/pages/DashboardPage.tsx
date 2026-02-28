@@ -14,6 +14,7 @@ import { RiskTrendOverlay } from '@/components/RiskTrendOverlay';
 import { KpiCardSkeleton, MapSkeleton, ChartSkeleton } from '@/components/Skeleton';
 import { SlaWidget } from '@/components/SlaWidget';
 import { RiskPredictionWidget } from '@/components/RiskPredictionWidget';
+import { DataHealthWidget } from '@/components/DataHealthWidget';
 import { formatCategory, STATUS_COLORS, CATEGORY_COLORS } from '@/lib/utils';
 
 function DashboardSkeleton() {
@@ -302,8 +303,9 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* SLA + Risk Prediction widgets */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6" style={{ animation: 'fadeIn 0.5s ease-out 0.5s both' }}>
+      {/* Data Health + SLA + Risk Prediction widgets */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6" style={{ animation: 'fadeIn 0.5s ease-out 0.5s both' }}>
+        <DataHealthWidget />
         <SlaWidget />
         <RiskPredictionWidget />
       </div>

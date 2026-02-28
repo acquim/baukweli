@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Float, ForeignKey, Integer, String
+from sqlalchemy import Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -14,6 +14,9 @@ class Building(Base):
     """Building entity representing a property in the system."""
 
     __tablename__ = "buildings"
+    __table_args__ = (
+        UniqueConstraint("org_id", "erp_id", name="uq_building_org_erp"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -22,7 +25,6 @@ class Building(Base):
     )
     erp_id: Mapped[str] = mapped_column(
         String(128),
-        unique=True,
         nullable=False,
         index=True,
     )
@@ -53,6 +55,12 @@ class Building(Base):
     building_assignments: Mapped[list["BuildingAssignment"]] = relationship(  # noqa: F821
         "BuildingAssignment",
         lazy="selectin",
+    )
+    erp_aliases: Mapped[list["BuildingErpAlias"]] = relationship(  # noqa: F821
+        "BuildingErpAlias",
+        back_populates="building",
+        lazy="selectin",
+        cascade="all, delete-orphan",
     )
 
     def __repr__(self) -> str:
