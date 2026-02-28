@@ -48,7 +48,97 @@ _EXPECTED_COLUMNS = {
     "tenant_name",
     "tenant_email",
     "tenant_phone",
+    "floor_level",
+    "position",
+    "portfolio_id",
+    "unit_area_sqm",
 }
+
+# German ERP column names → canonical master data column names
+_COLUMN_ALIASES: dict[str, str] = {
+    "Einheit_ID": "unit_id",
+    "Einheit": "unit_id",
+    "Einheitnr": "unit_id",
+    "Einheit-Nr": "unit_id",
+    "Liegenschaft_Nr": "building_erp_id",
+    "Liegenschaft": "building_erp_id",
+    "Gebaude_Nr": "building_erp_id",
+    "Objektnr": "building_erp_id",
+    "Objekt-Nr": "building_erp_id",
+    "Nutzer_Name": "tenant_name",
+    "Mieter": "tenant_name",
+    "Nutzer_Email": "tenant_email",
+    "Strasse": "street_address",
+    "Straße": "street_address",
+    "PLZ": "zip_code",
+    "Ort": "city",
+    "Nutzer_ID": "tenant_id",
+    "Mieter_ID": "tenant_id",
+    "Nutzer_Telefon": "tenant_phone",
+    "Telefon": "tenant_phone",
+    "Etage": "floor_level",
+    "Stockwerk": "floor_level",
+    "Geschoss": "floor_level",
+    # Aareon Wodis specific aliases
+    "Einheit_Nr": "unit_id",
+    "Verwaltungseinheit": "unit_id",
+    "VE-Nr": "unit_id",
+    "Nutzeinheit": "unit_id",
+    "NE-Nr": "unit_id",
+    "WE_Nr": "portfolio_id",
+    "WE-Nr": "portfolio_id",
+    "Wirtschaftseinheit": "portfolio_id",
+    "Lage": "position",
+    "Mieter_Email": "tenant_email",
+    "Mieter_Name": "tenant_name",
+    "Mieternummer": "tenant_id",
+    "Mieter-Nr": "tenant_id",
+    "Mieter_Telefon": "tenant_phone",
+    # Haufe axera specific aliases
+    "ME_Nummer": "unit_id",
+    "Liegenschaft_ID": "portfolio_id",
+    "Gebaude_ID": "building_erp_id",
+    "Kontakt_Tel": "tenant_phone",
+    "Kontakt_Email": "tenant_email",
+    "Flaeche": "unit_area_sqm",
+    # Casavi specific aliases (English export)
+    "Unit_ID": "unit_id",
+    "Property_ID": "portfolio_id",
+    "Building_Name": "building_erp_id",
+    "Floor": "floor_level",
+    "Position": "position",
+    "Street": "street_address",
+    "Zip": "zip_code",
+    "City": "city",
+    "Tenant_ID": "tenant_id",
+    "Tenant_Name": "tenant_name",
+    "Phone": "tenant_phone",
+    "Email": "tenant_email",
+    # Casavi specific aliases (German export)
+    "Gebaeude_Name": "building_erp_id",
+    "Externe_ID": "unit_id",
+    # ix-Haus (CREM Solutions) specific aliases
+    "WE": "portfolio_id",
+    "Haus": "building_erp_id",
+    "Fläche_m2": "unit_area_sqm",
+}
+
+# Columns where building_erp_id is scoped within a property (portfolio_id)
+# and must be composed as "{portfolio_id}-{building_erp_id}" to be unique.
+_COMPOSITE_BUILDING_COLUMNS = {"Gebaude_ID", "Building_Name", "Gebaeude_Name", "Haus"}
+
+# Placeholder tenant values that should be treated as None
+_VACANT_PLACEHOLDERS = {"VACANT", "N/A", "LEER", "LEERSTAND", "-", "--"}
+
+
+def _clean_tenant_value(val: str | None) -> str | None:
+    """Return None if the value is a vacancy/placeholder string."""
+    if not val:
+        return None
+    stripped = val.strip()
+    if not stripped or stripped.upper() in _VACANT_PLACEHOLDERS:
+        return None
+    return stripped
 
 
 @router.post("/upload", response_model=MasterDataUploadResponse)
@@ -81,6 +171,28 @@ async def upload_master_data(
     reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
     if not reader.fieldnames:
         raise HTTPException(status_code=400, detail="Could not parse CSV headers")
+
+    # Remap German column aliases to canonical names
+    # Track which canonical names are already claimed to avoid duplicates
+    # (e.g. both Liegenschaft_Nr and Gebaude_Nr → building_erp_id)
+    alias_remap: dict[str, str] = {}
+    claimed_canonical: set[str] = set(h for h in reader.fieldnames if h in _EXPECTED_COLUMNS)
+    # Track which original header was remapped to building_erp_id (for composite ID logic)
+    building_erp_source_header: str | None = None
+    for hdr in reader.fieldnames:
+        if hdr not in _EXPECTED_COLUMNS and hdr in _COLUMN_ALIASES:
+            canonical = _COLUMN_ALIASES[hdr]
+            if canonical not in claimed_canonical:
+                alias_remap[hdr] = canonical
+                claimed_canonical.add(canonical)
+                if canonical == "building_erp_id":
+                    building_erp_source_header = hdr
+
+    if alias_remap:
+        _log.info("Remapping German headers: %s", alias_remap)
+        # Rebuild reader with remapped fieldnames; unmapped duplicates keep original name
+        new_fieldnames = [alias_remap.get(h, h) for h in reader.fieldnames]
+        reader.fieldnames = new_fieldnames
 
     # Check required columns
     headers_set = set(reader.fieldnames)
@@ -122,6 +234,16 @@ async def upload_master_data(
             if addr and b_erp:
                 addr_to_building_erp[addr.strip().lower()] = b_erp.strip()
 
+    def _parse_area(raw: str | None) -> float | None:
+        """Parse a unit area value, handling German decimal comma."""
+        if not raw:
+            return None
+        cleaned = raw.strip().replace(",", ".")
+        try:
+            return float(cleaned)
+        except ValueError:
+            return None
+
     def _compose_address(row: dict) -> str | None:
         """Build a comparable address string from CSV row fields."""
         street = (row.get("street_address") or "").strip()
@@ -136,6 +258,9 @@ async def upload_master_data(
             parts.append(city)
         return ", ".join(parts)
 
+    # Track if Hausnummer column exists (Casavi German export splits street + house number)
+    has_hausnummer_col = "Hausnummer" in set(reader.fieldnames or [])
+
     errors: list[str] = []
     created = 0
     updated = 0
@@ -143,14 +268,40 @@ async def upload_master_data(
 
     for i, row in enumerate(reader, start=2):
         total_rows += 1
+
+        # Concatenate Hausnummer onto street_address if both present
+        if has_hausnummer_col:
+            hausnr = (row.get("Hausnummer") or "").strip()
+            street = (row.get("street_address") or "").strip()
+            if street and hausnr:
+                row["street_address"] = f"{street} {hausnr}"
+
         unit_id = (row.get("unit_id") or "").strip()
 
         if not unit_id:
             errors.append(f"Row {i}: missing unit_id")
             continue
 
-        # Resolve building_erp_id: column → alias table → ticket lookup → address match
-        if has_building_erp_id_col:
+        # Resolve building_erp_id: portfolio_id override → column → alias table → ticket lookup → address match
+        # When portfolio_id (e.g. Aareon WE_Nr) is present, it takes priority as the
+        # property-level identifier — consistent with ticket ingestion where
+        # Wirtschaftseinheit → building_id. This prevents sub-building numbers
+        # (like Gebaude_Nr "001") from being used as the building identifier.
+        #
+        # Haufe axera special case: Gebaude_ID is property-scoped (not unique
+        # across properties), so we compose "{portfolio_id}-{building_erp_id}".
+        portfolio_id_val = (row.get("portfolio_id") or "").strip()
+        if portfolio_id_val and has_building_erp_id_col:
+            bld_col_val = (row.get("building_erp_id") or "").strip()
+            if bld_col_val and building_erp_source_header in _COMPOSITE_BUILDING_COLUMNS:
+                # Haufe: compose unique building ID from property + building
+                building_erp_id = f"{portfolio_id_val}-{bld_col_val}"
+            else:
+                # Aareon/others: portfolio_id overrides building_erp_id
+                building_erp_id = portfolio_id_val
+        elif portfolio_id_val:
+            building_erp_id = portfolio_id_val
+        elif has_building_erp_id_col:
             building_erp_id = (row.get("building_erp_id") or "").strip()
             # Also check alias table: if the erp_id is an alias, resolve to canonical
             if building_erp_id:
@@ -196,10 +347,16 @@ async def upload_master_data(
             existing.street_address = (row.get("street_address") or "").strip() or existing.street_address
             existing.city = (row.get("city") or "").strip() or existing.city
             existing.zip_code = (row.get("zip_code") or "").strip() or existing.zip_code
-            existing.tenant_id = (row.get("tenant_id") or "").strip() or existing.tenant_id
-            existing.tenant_name = (row.get("tenant_name") or "").strip() or existing.tenant_name
-            existing.tenant_email = (row.get("tenant_email") or "").strip() or existing.tenant_email
-            existing.tenant_phone = (row.get("tenant_phone") or "").strip() or existing.tenant_phone
+            existing.tenant_id = _clean_tenant_value(row.get("tenant_id")) or existing.tenant_id
+            existing.tenant_name = _clean_tenant_value(row.get("tenant_name")) or existing.tenant_name
+            existing.tenant_email = _clean_tenant_value(row.get("tenant_email")) or existing.tenant_email
+            existing.tenant_phone = _clean_tenant_value(row.get("tenant_phone")) or existing.tenant_phone
+            existing.floor_level = (row.get("floor_level") or "").strip() or existing.floor_level
+            existing.position = (row.get("position") or "").strip() or existing.position
+            existing.portfolio_id = (row.get("portfolio_id") or "").strip() or existing.portfolio_id
+            area_val = _parse_area(row.get("unit_area_sqm"))
+            if area_val is not None:
+                existing.unit_area_sqm = area_val
             updated += 1
         else:
             # Create new record
@@ -209,10 +366,14 @@ async def upload_master_data(
                 street_address=(row.get("street_address") or "").strip() or None,
                 city=(row.get("city") or "").strip() or None,
                 zip_code=(row.get("zip_code") or "").strip() or None,
-                tenant_id=(row.get("tenant_id") or "").strip() or None,
-                tenant_name=(row.get("tenant_name") or "").strip() or None,
-                tenant_email=(row.get("tenant_email") or "").strip() or None,
-                tenant_phone=(row.get("tenant_phone") or "").strip() or None,
+                tenant_id=_clean_tenant_value(row.get("tenant_id")),
+                tenant_name=_clean_tenant_value(row.get("tenant_name")),
+                tenant_email=_clean_tenant_value(row.get("tenant_email")),
+                tenant_phone=_clean_tenant_value(row.get("tenant_phone")),
+                floor_level=(row.get("floor_level") or "").strip() or None,
+                position=(row.get("position") or "").strip() or None,
+                portfolio_id=(row.get("portfolio_id") or "").strip() or None,
+                unit_area_sqm=_parse_area(row.get("unit_area_sqm")),
                 org_id=org_id,
             )
             session.add(record)
@@ -220,9 +381,8 @@ async def upload_master_data(
 
     await session.flush()
 
-    # Enrich buildings that have "Unknown - X" addresses
-    buildings_enriched = 0
-    # Get distinct building_erp_ids from uploaded data
+    # Auto-create buildings for building_erp_ids that don't exist yet
+    buildings_created = 0
     erp_ids_stmt = (
         select(UnitMaster.building_erp_id)
         .where(UnitMaster.org_id == org_id)
@@ -231,6 +391,48 @@ async def upload_master_data(
     erp_ids_result = await session.execute(erp_ids_stmt)
     master_erp_ids = [r[0] for r in erp_ids_result.fetchall()]
 
+    if master_erp_ids:
+        # Find which erp_ids already have buildings (direct or via alias)
+        existing_erp_stmt = select(Building.erp_id).where(
+            Building.org_id == org_id,
+            Building.erp_id.in_(master_erp_ids),
+        )
+        existing_erp_result = await session.execute(existing_erp_stmt)
+        existing_erp_ids = {r[0] for r in existing_erp_result.fetchall()}
+
+        alias_erp_stmt = select(BuildingErpAlias.erp_id).where(
+            BuildingErpAlias.org_id == org_id,
+            BuildingErpAlias.erp_id.in_(master_erp_ids),
+        )
+        alias_erp_result = await session.execute(alias_erp_stmt)
+        existing_erp_ids.update(r[0] for r in alias_erp_result.fetchall())
+
+        missing_erp_ids = [eid for eid in master_erp_ids if eid not in existing_erp_ids]
+
+        for erp_id in missing_erp_ids:
+            # Get address from master data for this building
+            addr_stmt = select(UnitMaster).where(
+                UnitMaster.org_id == org_id,
+                UnitMaster.building_erp_id == erp_id,
+            ).limit(1)
+            addr_result = await session.execute(addr_stmt)
+            master = addr_result.scalar_one_or_none()
+            address = master.full_address if master else None
+            if not address:
+                address = f"Unknown - {erp_id}"
+
+            new_building = Building(
+                erp_id=erp_id,
+                address=address,
+                org_id=org_id,
+            )
+            session.add(new_building)
+            buildings_created += 1
+
+        await session.flush()
+
+    # Enrich buildings that have "Unknown - X" addresses
+    buildings_enriched = 0
     if master_erp_ids:
         # Find buildings with Unknown addresses (direct erp_id match)
         buildings_stmt = select(Building).where(
@@ -291,6 +493,7 @@ async def upload_master_data(
         created=created,
         updated=updated,
         errors=errors[:50],
+        buildings_created=buildings_created,
         buildings_enriched=buildings_enriched,
     )
 
@@ -344,6 +547,10 @@ async def list_master_data_units(
             tenant_name=r.tenant_name,
             tenant_email=r.tenant_email,
             tenant_phone=r.tenant_phone,
+            floor_level=r.floor_level,
+            position=r.position,
+            portfolio_id=r.portfolio_id,
+            unit_area_sqm=r.unit_area_sqm,
         )
         for r in items_result.scalars()
     ]
@@ -417,11 +624,13 @@ async def list_portfolio_buildings(
 
     # Get master data counts using ALL erp_ids (canonical + aliases)
     all_erp_ids = list(erp_to_building.keys())
+    # Count units_with_tenant as any row that has tenant_id OR tenant_name
+    has_tenant = func.coalesce(UnitMaster.tenant_id, UnitMaster.tenant_name, UnitMaster.tenant_email)
     master_stats_stmt = (
         select(
             UnitMaster.building_erp_id,
             func.count(UnitMaster.id).label("unit_count"),
-            func.count(UnitMaster.tenant_id).label("units_with_tenant"),
+            func.count(has_tenant).label("units_with_tenant"),
         )
         .where(UnitMaster.org_id == org_id, UnitMaster.building_erp_id.in_(all_erp_ids))
         .group_by(UnitMaster.building_erp_id)

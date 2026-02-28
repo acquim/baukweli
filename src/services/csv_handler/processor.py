@@ -12,6 +12,10 @@ from src.services.csv_handler.schema_detector import (
     detect_erp_system,
 )
 
+# ERP systems where building_id cannot be inferred from unit_id and must be
+# resolved later (e.g. via unit_master lookup in the ingestion pipeline).
+_DEFER_BUILDING_RESOLUTION = {ERPSystem.HAUFE_AXERA, ERPSystem.CASAVI_TICKETS, ERPSystem.IX_HAUS}
+
 
 @dataclass
 class CSVProcessingResult:
@@ -151,6 +155,17 @@ def process_csv(
             else:
                 mapped = map_columns(row, erp_system)
 
+            # Infer building_id from unit_id if missing
+            # e.g. "10042-01-005" → "10042" (Immoware24 dash format)
+            # e.g. "1020.001.005" → "1020" (Aareon dot format)
+            # Skip for ERPs where unit_id doesn't encode building (e.g. Haufe axera)
+            if not mapped.get("building_id") and mapped.get("unit_id") and erp_system not in _DEFER_BUILDING_RESOLUTION:
+                uid = mapped["unit_id"]  # type: ignore[assignment]
+                sep = "." if "." in uid else "-"
+                parts = uid.split(sep)
+                if len(parts) >= 2:
+                    mapped["building_id"] = parts[0]
+
             # Validate required fields
             if not mapped.get("description") and not mapped.get("ticket_id"):
                 errors.append(f"Row {i}: Missing both description and ticket_id")
@@ -161,18 +176,19 @@ def process_csv(
         except Exception as e:
             errors.append(f"Row {i}: {e!s}")
 
-    # Validate building_id coverage
-    is_valid, building_error = validate_building_id_coverage(rows)
-    if not is_valid:
-        return CSVProcessingResult(
-            rows=[],
-            erp_system=erp_system,
-            encoding=encoding,
-            delimiter=delimiter,
-            total_rows=total_rows,
-            valid_rows=0,
-            errors=errors + [building_error] if building_error else errors,
-        )
+    # Validate building_id coverage (skip for ERPs that defer resolution to pipeline)
+    if erp_system not in _DEFER_BUILDING_RESOLUTION:
+        is_valid, building_error = validate_building_id_coverage(rows)
+        if not is_valid:
+            return CSVProcessingResult(
+                rows=[],
+                erp_system=erp_system,
+                encoding=encoding,
+                delimiter=delimiter,
+                total_rows=total_rows,
+                valid_rows=0,
+                errors=errors + [building_error] if building_error else errors,
+            )
 
     return CSVProcessingResult(
         rows=rows,

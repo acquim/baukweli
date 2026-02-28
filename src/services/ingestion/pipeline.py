@@ -172,6 +172,25 @@ async def run_ingestion_pipeline(
     else:
         csv_result = process_csv(file, force_erp=force_erp, custom_mapping=custom_mapping)
 
+    # Step 1.5: Resolve building_id from unit_master for rows with unit_id.
+    # For rows without building_id, this sets it from unit_master.
+    # For rows with building_id, unit_master may override with a more specific
+    # composite ID (e.g. ix-Haus: WE "0520" → "0520-01" from unit_master).
+    if org_id and csv_result.rows:
+        rows_with_unit_id = [r for r in csv_result.rows if r.get("unit_id")]
+        if rows_with_unit_id:
+            unit_ids = list({r["unit_id"] for r in rows_with_unit_id})
+            um_stmt = select(UnitMaster.unit_id, UnitMaster.building_erp_id).where(
+                UnitMaster.org_id == org_id,
+                UnitMaster.unit_id.in_(unit_ids),
+            )
+            um_result = await session.execute(um_stmt)
+            unit_to_building = {uid: bld for uid, bld in um_result.fetchall()}
+            for row in rows_with_unit_id:
+                uid = row["unit_id"]
+                if uid in unit_to_building:
+                    row["building_id"] = unit_to_building[uid]
+
     if not csv_result.rows:
         return IngestionStats(
             total_rows=csv_result.total_rows,
@@ -319,9 +338,11 @@ async def run_ingestion_pipeline(
                 }
             )
 
-            # Extract vendor info (Domus AdressenLFN + reporter_name as vendor name)
+            # Extract vendor info
+            # vendor_id may contain an ERP vendor ID or a vendor name (e.g. Casavi)
+            # reporter_name sometimes holds vendor name (e.g. Domus/Haufe)
             vendor_erp_id = row.get("vendor_id")
-            vendor_name = row.get("reporter_name") if vendor_erp_id else None
+            vendor_name = row.get("reporter_name") or vendor_erp_id if vendor_erp_id else None
 
             processed_tickets.append(
                 ProcessedTicket(
@@ -414,6 +435,8 @@ async def run_ingestion_pipeline(
                 status=TicketStatus.DETECTED,
                 ticket_created_at=pt.created_at,
                 content_hash=pt.content_hash,
+                source_id=pt.raw_data.get("ticket_id"),
+                source_system=csv_result.erp_system.value,
                 org_id=org_id,
                 vendor_id=ticket_vendor_id,
             )
@@ -492,6 +515,20 @@ async def run_ingestion_pipeline(
             new_tickets += 1
 
     await session.commit()
+
+    # Refresh risk scores for all affected buildings
+    if building_cache and org_id:
+        try:
+            from src.services.risk_predictor import refresh_building_risk
+
+            for bid in set(building_cache.values()):
+                try:
+                    await refresh_building_risk(session, bid)
+                except Exception:
+                    pass
+            await session.commit()
+        except Exception:
+            _log.warning("Risk score refresh after ingestion failed (non-fatal)")
 
     return IngestionStats(
         total_rows=csv_result.total_rows,
@@ -645,6 +682,7 @@ async def ingest_single_ticket(
         status=TicketStatus.DETECTED,
         ticket_created_at=created_at,
         content_hash=content_hash,
+        source_system=source_system,
         org_id=org_id,
     )
     session.add(ticket)

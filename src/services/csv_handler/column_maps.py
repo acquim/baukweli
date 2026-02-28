@@ -12,6 +12,8 @@ class ERPSystem(str, Enum):
     DOMUS_4000 = "domus_4000"
     IX_HAUS = "ix_haus"
     CASAVI = "casavi"
+    HAUFE_AXERA = "haufe_axera"
+    CASAVI_TICKETS = "casavi_tickets"
     UNKNOWN = "unknown"
 
 
@@ -69,6 +71,12 @@ IMMOWARE24_COLUMNS = {
     "E-Mail": "reporter_email",
     "Email": "reporter_email",
     "Mail": "reporter_email",
+    # Underscore variants (common Immoware24 exports)
+    "Vorgang_Nr": "ticket_id",
+    "Einheit_ID": "unit_id",
+    "Betreff": "description",
+    "Kreditor_ID": "vendor_id",
+    "Netto_Betrag": "cost",
 }
 
 # Haufe column mappings
@@ -149,6 +157,16 @@ AAREON_WODIS_COLUMNS = {
     "Email": "reporter_email",
     "Mieternummer": "tenant_id",
     "Mieter-Nr": "tenant_id",
+    # Aareon Instandhaltungsaufträge (maintenance order) columns
+    "Auftrag_Nr": "ticket_id",
+    "Einheit_Nr": "unit_id",
+    "Gewerke_Key": "category",
+    "Kurztext": "description",
+    "Kreditor_ID": "vendor_id",
+    "Netto_Betrag": "cost",
+    "Buchungsdatum": "created_at",
+    "Abrechnungsstatus": "status",
+    "Prioritaet": "priority",
 }
 
 # Domus 4000 column mappings
@@ -250,6 +268,14 @@ IX_HAUS_COLUMNS = {
     "Email": "reporter_email",
     "Mieternr": "tenant_id",
     "Mieter-Nr": "tenant_id",
+    # Instandhaltungsmodul / Buchungsliste export
+    "Vorgang_Nr": "ticket_id",
+    "Einheit": "unit_id",
+    "Kurztext": "description",
+    "Kreditor_ID": "vendor_id",
+    "Betrag_Netto": "cost",
+    "Belegdatum": "created_at",
+    "Prioritaet": "priority",
 }
 
 # Casavi column mappings
@@ -292,13 +318,49 @@ CASAVI_COLUMNS = {
     "Mieter-ID": "tenant_id",
 }
 
+# Haufe axera (Technisches Management) column mappings
+HAUFE_AXERA_COLUMNS = {
+    "Vorgang_ID": "ticket_id",
+    "Belegdatum": "created_at",
+    "ME_Nummer": "unit_id",
+    "Gewerk_Code": "category",
+    "Kurztext": "description",
+    "Kreditor_Nr": "vendor_id",
+    "Netto_Betrag": "cost",
+    "Buchungsstatus": "status",
+    "Prioritaet": "priority",
+}
+
+# Casavi Service-Tickets (unit_id only — no building column)
+CASAVI_TICKETS_COLUMNS = {
+    # English export
+    "Ticket_ID": "ticket_id",
+    "Created_At": "created_at",
+    "Unit_ID": "unit_id",
+    "Category": "category",
+    "Subject": "description",
+    "Vendor_Name": "vendor_id",
+    "Net_Amount": "cost",
+    "Status": "status",
+    # German export (Vorgangs-Export)
+    "Vorgang_ID": "ticket_id",
+    "Erstellt_am": "created_at",
+    "Einheit_ID": "unit_id",
+    "Kategorie": "category",
+    "Betreff": "description",
+    "Dienstleister": "vendor_id",
+    "Netto_Betrag": "cost",
+}
+
 # Header signatures for auto-detection
-IMMOWARE24_SIGNATURES = {"Belegnummer", "Vorgangsnummer", "Gewerk", "Objektnr"}
+IMMOWARE24_SIGNATURES = {"Belegnummer", "Vorgangsnummer", "Vorgang_Nr", "Gewerk", "Objektnr"}
 HAUFE_SIGNATURES = {"Ticket-ID", "Erstellt am", "Kategorie", "Objekt-Nr"}
-AAREON_WODIS_SIGNATURES = {"Wirtschaftseinheit", "Meldungsnr", "Verwaltungseinheit", "Meldungstext"}
+AAREON_WODIS_SIGNATURES = {"Wirtschaftseinheit", "Meldungsnr", "Verwaltungseinheit", "Meldungstext", "Auftrag_Nr", "Einheit_Nr", "Gewerke_Key", "Abrechnungsstatus"}
 DOMUS_4000_SIGNATURES = {"Auftragsnummer", "Hausnummer", "Auftragstext", "Handwerkerleistung", "BelegDatum", "Belegdatum", "BelegText", "GewerkCode", "AdressenLFN"}
-IX_HAUS_SIGNATURES = {"Liegenschaft", "Flaeche", "Fachbereich", "Ticketnr"}
+IX_HAUS_SIGNATURES = {"Liegenschaft", "Flaeche", "Fachbereich", "Ticketnr", "Betrag_Netto", "Einheit", "Kurztext"}
 CASAVI_SIGNATURES = {"Vorgang-Nr", "Nachricht", "Absender", "Thema"}
+HAUFE_AXERA_SIGNATURES = {"Vorgang_ID", "Gewerk_Code", "Buchungsstatus", "Kreditor_Nr", "ME_Nummer"}
+CASAVI_TICKETS_SIGNATURES = {"Ticket_ID", "Unit_ID", "Vendor_Name", "Net_Amount", "Subject", "Source", "Dienstleister", "Betreff", "Quelle", "Erstellt_am"}
 
 # Signature map for iterative detection
 SIGNATURE_MAP = {
@@ -308,16 +370,20 @@ SIGNATURE_MAP = {
     ERPSystem.DOMUS_4000: DOMUS_4000_SIGNATURES,
     ERPSystem.IX_HAUS: IX_HAUS_SIGNATURES,
     ERPSystem.CASAVI: CASAVI_SIGNATURES,
+    ERPSystem.HAUFE_AXERA: HAUFE_AXERA_SIGNATURES,
+    ERPSystem.CASAVI_TICKETS: CASAVI_TICKETS_SIGNATURES,
 }
 
 # Unique fallback identifiers per ERP system
 UNIQUE_IDENTIFIERS = {
     ERPSystem.IMMOWARE24: {"Belegnummer"},
     ERPSystem.HAUFE: {"Ticket-ID"},
-    ERPSystem.AAREON_WODIS: {"Wirtschaftseinheit", "Meldungsnr"},
+    ERPSystem.AAREON_WODIS: {"Wirtschaftseinheit", "Meldungsnr", "Auftrag_Nr", "Einheit_Nr"},
     ERPSystem.DOMUS_4000: {"Auftragsnummer", "Hausnummer", "Objektkennzeichen", "BelegDatum", "BelegText", "AdressenLFN"},
-    ERPSystem.IX_HAUS: {"Liegenschaft", "Fachbereich"},
+    ERPSystem.IX_HAUS: {"Liegenschaft", "Fachbereich", "Betrag_Netto"},
     ERPSystem.CASAVI: {"Vorgang-Nr", "Nachricht", "Absender"},
+    ERPSystem.HAUFE_AXERA: {"Vorgang_ID", "Gewerk_Code"},
+    ERPSystem.CASAVI_TICKETS: {"Ticket_ID", "Vendor_Name", "Source", "Dienstleister", "Quelle", "Betreff"},
 }
 
 # Column mapping registry
@@ -328,6 +394,8 @@ COLUMN_MAP_REGISTRY = {
     ERPSystem.DOMUS_4000: DOMUS_4000_COLUMNS,
     ERPSystem.IX_HAUS: IX_HAUS_COLUMNS,
     ERPSystem.CASAVI: CASAVI_COLUMNS,
+    ERPSystem.HAUFE_AXERA: HAUFE_AXERA_COLUMNS,
+    ERPSystem.CASAVI_TICKETS: CASAVI_TICKETS_COLUMNS,
 }
 
 
