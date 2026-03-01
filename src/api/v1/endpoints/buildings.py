@@ -253,17 +253,26 @@ async def get_building_heatmap(
         if priority > unit_data[unit_key]["max_priority"]:
             unit_data[unit_key]["max_priority"] = priority
 
+    # Collect pre-computed floor/position from tickets
+    ticket_floor_pos: dict[str, tuple[int | None, int | None]] = {}
+    for ticket in tickets:
+        uid = ticket.unit_id or "unassigned"
+        if uid not in ticket_floor_pos and uid != "unassigned":
+            ticket_floor_pos[uid] = (ticket.floor, ticket.position)
+
     # Build unit risk data
     units = []
     for unit_id, data in unit_data.items():
         if unit_id == "unassigned":
             floor, position = 0, 0
         else:
-            floor, position = parse_unit_position(
-                unit_id,
-                building.floor_count,
-                building.units_per_floor
-            )
+            pre = ticket_floor_pos.get(unit_id, (None, None))
+            floor = pre[0] if pre[0] is not None else parse_unit_position(
+                unit_id, building.floor_count, building.units_per_floor
+            )[0]
+            position = pre[1] if pre[1] is not None else parse_unit_position(
+                unit_id, building.floor_count, building.units_per_floor
+            )[1]
 
         all_inspected = (
             data["open_ticket_count"] > 0

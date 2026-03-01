@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, AlertTriangle, Ghost, Link as LinkIcon } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -111,6 +111,13 @@ export function RiskHeatmapOverlay({ buildings }: Props) {
   const [categoryFilter, setCategoryFilter] = useState<Set<string>>(new Set());
   const [hoveredUnit, setHoveredUnit] = useState<RiskHeatmapUnit | null>(null);
 
+  // Sync selected building when buildings load for the first time
+  useEffect(() => {
+    if (!selectedBuildingId && buildings.length > 0) {
+      setSelectedBuildingId(buildings[0].id);
+    }
+  }, [buildings, selectedBuildingId]);
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['risk-heatmap', selectedBuildingId, scopeOrgId],
     queryFn: () => api.getRiskHeatmap(selectedBuildingId, scopeOrgId),
@@ -136,7 +143,7 @@ export function RiskHeatmapOverlay({ buildings }: Props) {
   if (!selectedBuildingId) {
     return (
       <div className="text-center py-12" style={{ color: 'var(--text-muted)' }}>
-        No buildings available
+        {buildings.length === 0 ? 'Loading buildings...' : 'No buildings available'}
       </div>
     );
   }

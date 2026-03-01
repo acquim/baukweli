@@ -26,6 +26,7 @@ from src.services.nlp.normalizer import normalize_category
 from src.services.nlp.pii_redactor import redact_pii_batch
 from src.utils.datetime_parser import parse_datetime_flexible
 from src.utils.hashing import compute_content_hash
+from src.utils.unit_parser import parse_unit_position, update_building_dimensions
 
 _log = logging.getLogger(__name__)
 
@@ -425,6 +426,11 @@ async def run_ingestion_pipeline(
                         new_vendors += 1
 
             # Create new ticket (without ghost info first)
+            # Parse floor/position from unit_id
+            t_floor, t_position = None, None
+            if pt.unit_id:
+                t_floor, t_position = parse_unit_position(pt.unit_id, 99, 99)
+
             ticket = Ticket(
                 building_id=building_uuid,
                 raw_text=pt.description_raw,
@@ -432,6 +438,8 @@ async def run_ingestion_pipeline(
                 category_raw=pt.category_raw,
                 category=pt.category_normalized,
                 unit_id=pt.unit_id,
+                floor=t_floor,
+                position=t_position,
                 status=TicketStatus.DETECTED,
                 ticket_created_at=pt.created_at,
                 content_hash=pt.content_hash,
@@ -479,12 +487,15 @@ async def run_ingestion_pipeline(
                                     zip_code, city = tokens[0], tokens[1]
                                 else:
                                     city = parts[1].strip()
+                        um_floor, um_pos = parse_unit_position(pt.unit_id, 99, 99)
                         um_record = UnitMaster(
                             building_erp_id=pt.building_id,
                             unit_id=pt.unit_id,
                             street_address=street,
                             city=city,
                             zip_code=zip_code,
+                            floor_normalized=um_floor,
+                            position_normalized=um_pos,
                             org_id=org_id,
                         )
                         session.add(um_record)
@@ -515,6 +526,15 @@ async def run_ingestion_pipeline(
             new_tickets += 1
 
     await session.commit()
+
+    # Update building dimensions from actual ticket/unit data
+    if building_cache:
+        try:
+            for bid in set(building_cache.values()):
+                await update_building_dimensions(session, bid)
+            await session.commit()
+        except Exception:
+            _log.warning("Building dimensions update after ingestion failed (non-fatal)")
 
     # Refresh risk scores for all affected buildings
     if building_cache and org_id:
@@ -671,6 +691,11 @@ async def ingest_single_ticket(
     description_clean = redact_pii_batch([description])[0]
     category_normalized = normalize_category(description, category_raw)
 
+    # Parse floor/position from unit_id
+    s_floor, s_position = None, None
+    if unit_id:
+        s_floor, s_position = parse_unit_position(unit_id, 99, 99)
+
     # Create ticket
     ticket = Ticket(
         building_id=building.id,
@@ -679,6 +704,8 @@ async def ingest_single_ticket(
         category_raw=category_raw,
         category=category_normalized.value,
         unit_id=unit_id,
+        floor=s_floor,
+        position=s_position,
         status=TicketStatus.DETECTED,
         ticket_created_at=created_at,
         content_hash=content_hash,

@@ -122,6 +122,37 @@ class TestNormalizeCategory:
         result = normalize_category(text)
         assert result == MaintenanceCategory.LEGAL_MOLD
 
+    def test_echeck_detected_as_electric(self):
+        """E-Check (electrical safety inspection) should map to MEP_ELECTRIC."""
+        assert normalize_category("E-Check") == MaintenanceCategory.MEP_ELECTRIC
+        assert normalize_category("E-Check Leerwohnung", "ELE") == MaintenanceCategory.MEP_ELECTRIC
+        assert normalize_category("E-Check", "ELEK") == MaintenanceCategory.MEP_ELECTRIC
+
+    def test_bautrocknung_detected_as_mold(self):
+        """Construction drying is a mold/water damage follow-up."""
+        assert normalize_category("Bautrocknung (Folge)") == MaintenanceCategory.LEGAL_MOLD
+        assert normalize_category("Bautrockner Miete") == MaintenanceCategory.LEGAL_MOLD
+        assert normalize_category("Trocknungsgerät (Miete)") == MaintenanceCategory.LEGAL_MOLD
+
+    def test_herdanschluss_detected_as_electric(self):
+        """Stove connection is electrical work."""
+        assert normalize_category("Herdanschluss") == MaintenanceCategory.MEP_ELECTRIC
+
+    def test_sturmschaden_detected_as_roof(self):
+        """Storm damage with tiles is a roof issue."""
+        assert normalize_category("Sturmschaden Ziegel") == MaintenanceCategory.STRUCTURAL_ROOF
+
+    def test_anstrich_detected_as_facade(self):
+        """Paint repair maps to structural facade."""
+        assert normalize_category("Anstrich Ausbesserung", "MAL") == MaintenanceCategory.STRUCTURAL_FACADE
+
+    def test_english_casavi_tickets(self):
+        """English-language tickets from Casavi should be classified."""
+        assert normalize_category("Moisture in Bathroom", "Water Damage") == MaintenanceCategory.LEGAL_MOLD
+        assert normalize_category("Outlet Sparking", "Electrical") == MaintenanceCategory.MEP_ELECTRIC
+        assert normalize_category("Radiator cold", "Heating") == MaintenanceCategory.MEP_HEATING
+        assert normalize_category("Touch-up (Follow-up)", "Painting") == MaintenanceCategory.STRUCTURAL_FACADE
+
 
 class TestCategoryConfidence:
     """Tests for get_category_confidence function."""

@@ -903,12 +903,13 @@ async def get_vendor_deep_dive(
         if not bld or bld.floor_count <= 0 or bld.units_per_floor <= 0:
             continue
 
-        # Parse unit positions for ghost tickets
+        # Parse unit positions for ghost tickets (prefer pre-computed values)
         unit_data: dict[str, dict] = {}
         for t in building_all_map[bld_id]:
             uid = t.unit_id or "unassigned"
             if uid not in unit_data:
-                floor, pos = parse_unit_position(uid, bld.floor_count, bld.units_per_floor)
+                floor = t.floor if t.floor is not None else parse_unit_position(uid, bld.floor_count, bld.units_per_floor)[0]
+                pos = t.position if t.position is not None else parse_unit_position(uid, bld.floor_count, bld.units_per_floor)[1]
                 unit_data[uid] = {
                     "floor": floor, "position": pos,
                     "ghost_count": 0, "total_count": 0, "categories": set(),
@@ -3462,17 +3463,17 @@ async def generate_warranty_pdf(
 # ---------------------------------------------------------------------------
 
 
-def _unit_to_riser_id(unit_id: str | None) -> str | None:
-    """Derive riser letter from unit_id (e.g. '3-2' → position 2 → 'B')."""
+def _unit_to_riser_id(unit_id: str | None, floor_count: int = 5, units_per_floor: int = 4, pre_position: int | None = None) -> str | None:
+    """Derive riser letter from unit_id (e.g. '302' → position 2 → 'B')."""
     if not unit_id:
         return None
-    parts = unit_id.split("-")
-    if len(parts) >= 2:
-        try:
-            pos = int(parts[1])
-            return chr(ord("A") + pos - 1) if 1 <= pos <= 26 else str(pos)
-        except (ValueError, IndexError):
-            pass
+    if pre_position is not None:
+        pos = pre_position
+    else:
+        from src.utils.unit_parser import parse_unit_position
+        _, pos = parse_unit_position(unit_id, floor_count, units_per_floor)
+    if pos > 0:
+        return chr(ord("A") + pos - 1) if 1 <= pos <= 26 else str(pos)
     return None
 
 
@@ -3538,7 +3539,7 @@ async def get_risk_command(
 
         vec_key = _CATEGORY_TO_VECTOR.get(ticket.category, "habitability")
         threat = LIABILITY_THREATS.get(ticket.category, "")
-        riser = _unit_to_riser_id(ticket.unit_id)
+        riser = _unit_to_riser_id(ticket.unit_id, pre_position=ticket.position)
 
         # Ghost chain length from ghost_related_ids
         ghost_ids = ticket.ghost_related_ids if isinstance(ticket.ghost_related_ids, list) else []
@@ -3671,11 +3672,16 @@ async def get_risk_command_heatmap(
         "tickets": [], "ghost_count": 0, "total": 0, "categories": set(),
     })
 
+    from src.utils.unit_parser import parse_unit_position
+
     for uid, utix in unit_tickets.items():
-        # Parse floor/position from unit_id (e.g. "3-2" → floor=3, position=2)
-        parts = uid.split("-") if uid != "BLDG" else []
-        floor = int(parts[0]) if len(parts) >= 1 and parts[0].isdigit() else 0
-        position = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
+        # Prefer pre-computed floor/position from ticket, fall back to parser
+        if uid != "BLDG":
+            sample = utix[0]
+            floor = sample.floor if sample.floor is not None else parse_unit_position(uid, building.floor_count or 5, building.units_per_floor or 4)[0]
+            position = sample.position if sample.position is not None else parse_unit_position(uid, building.floor_count or 5, building.units_per_floor or 4)[1]
+        else:
+            floor, position = 0, 0
 
         open_tickets = [t for t in utix if t.status != TicketStatus.RESOLVED]
         categories = sorted({t.category for t in utix})
@@ -3795,11 +3801,17 @@ async def get_risk_command_heatmap(
             categories=sorted(cats),
         ))
 
+    # Use actual max floor/position from data so SVG viewport fits all cells
+    actual_max_floor = max((u.floor for u in units if u.unit_id != "BLDG"), default=building.floor_count or 5)
+    actual_max_pos = max((u.position for u in units if u.unit_id != "BLDG"), default=building.units_per_floor or 4)
+    effective_floor_count = max(building.floor_count or 5, actual_max_floor)
+    effective_units_per_floor = max(building.units_per_floor or 4, actual_max_pos)
+
     return RiskHeatmapResponse(
         building_id=building.id,
         address=building.address,
-        floor_count=building.floor_count,
-        units_per_floor=building.units_per_floor,
+        floor_count=effective_floor_count,
+        units_per_floor=effective_units_per_floor,
         units=units,
         risers=risers,
     )

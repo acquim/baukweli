@@ -39,6 +39,12 @@ from src.models.unit_master import UnitMaster
 from src.models.warranty_certificate import WarrantyCertificate
 from src.services.csv_handler.fuzzy_matcher import fuzzy_match_columns
 from src.services.csv_handler.schema_detector import detect_delimiter, detect_encoding
+from src.utils.unit_parser import (
+    normalize_floor_level,
+    normalize_position,
+    parse_unit_position,
+    update_building_dimensions,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -429,6 +435,7 @@ async def upload_master_data(
     errors: list[str] = []
     created = 0
     updated = 0
+    affected_building_erp_ids: set[str] = set()
     total_rows = 0
 
     for i, row in enumerate(reader, start=2):
@@ -514,6 +521,19 @@ async def upload_master_data(
         result = await session.execute(stmt)
         existing = result.scalar_one_or_none()
 
+        # Compute normalized floor/position
+        raw_floor = (row.get("floor_level") or "").strip() or None
+        raw_pos = (row.get("position") or "").strip() or None
+        floor_n = normalize_floor_level(raw_floor)
+        pos_n = normalize_position(raw_pos)
+        # Fall back to unit_id parsing if either is None
+        if floor_n is None or pos_n is None:
+            fl, ps = parse_unit_position(unit_id, 99, 99)
+            if floor_n is None:
+                floor_n = fl
+            if pos_n is None:
+                pos_n = ps
+
         if existing:
             # Update existing record
             existing.street_address = (row.get("street_address") or "").strip() or existing.street_address
@@ -523,12 +543,15 @@ async def upload_master_data(
             existing.tenant_name = _clean_tenant_value(row.get("tenant_name")) or existing.tenant_name
             existing.tenant_email = _clean_tenant_value(row.get("tenant_email")) or existing.tenant_email
             existing.tenant_phone = _clean_tenant_value(row.get("tenant_phone")) or existing.tenant_phone
-            existing.floor_level = (row.get("floor_level") or "").strip() or existing.floor_level
-            existing.position = (row.get("position") or "").strip() or existing.position
+            existing.floor_level = raw_floor or existing.floor_level
+            existing.position = raw_pos or existing.position
+            existing.floor_normalized = floor_n
+            existing.position_normalized = pos_n
             existing.portfolio_id = (row.get("portfolio_id") or "").strip() or existing.portfolio_id
             area_val = _parse_area(row.get("unit_area_sqm"))
             if area_val is not None:
                 existing.unit_area_sqm = area_val
+            affected_building_erp_ids.add(building_erp_id)
             updated += 1
         else:
             # Create new record
@@ -542,16 +565,30 @@ async def upload_master_data(
                 tenant_name=_clean_tenant_value(row.get("tenant_name")),
                 tenant_email=_clean_tenant_value(row.get("tenant_email")),
                 tenant_phone=_clean_tenant_value(row.get("tenant_phone")),
-                floor_level=(row.get("floor_level") or "").strip() or None,
-                position=(row.get("position") or "").strip() or None,
+                floor_level=raw_floor,
+                position=raw_pos,
+                floor_normalized=floor_n,
+                position_normalized=pos_n,
                 portfolio_id=(row.get("portfolio_id") or "").strip() or None,
                 unit_area_sqm=_parse_area(row.get("unit_area_sqm")),
                 org_id=org_id,
             )
             session.add(record)
+            affected_building_erp_ids.add(building_erp_id)
             created += 1
 
     await session.flush()
+
+    # Update building dimensions for affected buildings
+    for erp_id in affected_building_erp_ids:
+        bld_stmt = select(Building).where(
+            Building.erp_id == erp_id,
+            Building.org_id == org_id,
+        )
+        bld_result = await session.execute(bld_stmt)
+        bld = bld_result.scalar_one_or_none()
+        if bld:
+            await update_building_dimensions(session, bld.id)
 
     # Auto-create buildings for building_erp_ids that don't exist yet
     buildings_created = 0

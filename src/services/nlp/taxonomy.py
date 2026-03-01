@@ -53,6 +53,17 @@ CATEGORY_KEYWORDS: dict[MaintenanceCategory, dict[str, float]] = {
         "nass": 5.0,
         "stockflecken": 10.0,
         "modergeruch": 10.0,
+        # Drying equipment (follow-up to water/mold damage)
+        "bautrocknung": 12.0,
+        "bautrockner": 12.0,
+        "trocknungsgerät": 12.0,
+        "trocknung": 8.0,
+        # English (Casavi)
+        "moisture": 10.0,
+        "mold": 10.0,
+        "mould": 10.0,
+        "damp": 6.0,
+        "water damage": 10.0,
     },
     MaintenanceCategory.MEP_PLUMBING: {
         # Drainage issues
@@ -87,6 +98,13 @@ CATEGORY_KEYWORDS: dict[MaintenanceCategory, dict[str, float]] = {
         "siphon": 7.0,
         # Grundleitung (main drain line)
         "grundleitung": 12.0,
+        # English (Casavi)
+        "plumbing": 10.0,
+        "pipe": 6.0,
+        "drain": 8.0,
+        "leak": 8.0,
+        "toilet": 8.0,
+        "faucet": 8.0,
     },
     MaintenanceCategory.MEP_HEATING: {
         # Heating system
@@ -111,6 +129,11 @@ CATEGORY_KEYWORDS: dict[MaintenanceCategory, dict[str, float]] = {
         "entlüften": 8.0,
         "gluckert": 7.0,
         "gluckern": 7.0,
+        # English (Casavi)
+        "radiator": 10.0,
+        "heating": 8.0,
+        "heat": 5.0,
+        "cold": 4.0,
     },
     MaintenanceCategory.MEP_ELECTRIC: {
         # General electrical
@@ -138,6 +161,22 @@ CATEGORY_KEYWORDS: dict[MaintenanceCategory, dict[str, float]] = {
         "kabelbrand": 12.0,
         "stromschlag": 10.0,
         "lose": 4.0,  # "lose Steckdose"
+        # E-Check (periodic electrical safety inspection)
+        "e-check": 12.0,
+        "echeck": 10.0,
+        # Appliance connections
+        "herdanschluss": 10.0,
+        "herd": 6.0,
+        # ERP raw category codes
+        "elek": 8.0,
+        "ele": 6.0,
+        # English (Casavi)
+        "electrical": 10.0,
+        "outlet": 8.0,
+        "sparking": 10.0,
+        "socket": 8.0,
+        "wiring": 8.0,
+        "circuit": 8.0,
     },
     MaintenanceCategory.MEP_ELEVATOR: {
         "aufzug": 10.0,
@@ -151,6 +190,8 @@ CATEGORY_KEYWORDS: dict[MaintenanceCategory, dict[str, float]] = {
         "etage": 4.0,
         "steckengeblieben": 10.0,
         "eingeschlossen": 8.0,
+        # English (Casavi)
+        "elevator": 10.0,
     },
     MaintenanceCategory.STRUCTURAL_ROOF: {
         # Roof elements
@@ -169,9 +210,16 @@ CATEGORY_KEYWORDS: dict[MaintenanceCategory, dict[str, float]] = {
         "wassereintritt": 10.0,
         "decke": 6.0,  # ceiling - often indicates roof issues
         "regen": 5.0,
+        # Storm damage
+        "sturmschaden": 12.0,
+        "ziegel": 8.0,
         # Insulation
         "dämmung": 8.0,
         "dachdämmung": 12.0,
+        # English (Casavi)
+        "roof": 10.0,
+        "gutter": 10.0,
+        "storm damage": 12.0,
     },
     MaintenanceCategory.STRUCTURAL_FACADE: {
         # Facade elements
@@ -188,9 +236,20 @@ CATEGORY_KEYWORDS: dict[MaintenanceCategory, dict[str, float]] = {
         "abplatzen": 8.0,
         "abblättern": 8.0,
         "absanden": 8.0,
+        # Painting / cosmetic repair (closest structural category)
+        "anstrich": 8.0,
+        "malerarbeit": 10.0,
+        "touch-up": 8.0,
+        "painting": 8.0,
+        # ERP raw category codes
+        "mal": 6.0,
         # Insulation
         "wärmedämmung": 12.0,
         "wdvs": 8.0,  # Wärmedämmverbundsystem
+        # English (Casavi)
+        "facade": 10.0,
+        "plaster": 8.0,
+        "crack": 6.0,
     },
     MaintenanceCategory.SAFETY_FIRE: {
         # Fire safety
@@ -214,6 +273,11 @@ CATEGORY_KEYWORDS: dict[MaintenanceCategory, dict[str, float]] = {
         "kabelbrand": 18.0,  # High priority - immediate fire risk
         "brandgeruch": 14.0,
         "brandgefahr": 16.0,
+        # English (Casavi)
+        "fire": 10.0,
+        "smoke detector": 12.0,
+        "fire extinguisher": 14.0,
+        "emergency exit": 12.0,
     },
 }
 
