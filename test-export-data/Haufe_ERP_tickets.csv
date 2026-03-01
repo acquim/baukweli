@@ -1,0 +1,6 @@
+Vorgang_ID;Belegdatum;ME_Nummer;Gewerk_Code;Kurztext;Kreditor_Nr;Netto_Betrag;Buchungsstatus;Prioritaet
+V-AX-10255;12.01.2026;ME-00101;MAL;Schimmelbeseitigung;K-9901;1240.50;Gebucht;Hoch
+V-AX-10289;15.01.2026;ME-00102;SAN;Heizkörper defekt;K-7742;215.00;Gebucht;Standard
+V-AX-10312;02.02.2026;ME-00201;ELE;Steckdosentausch;K-4409;110.00;Offen;Niedrig
+V-AX-10344;18.02.2026;ME-00101;TRO;Bautrocknung (Folge);K-8812;850.00;In Prüfung;Hoch
+V-AX-10401;25.02.2026;ME-00255;SAN;Spülkasten undicht;K-7742;185.00;Gebucht;Mittel

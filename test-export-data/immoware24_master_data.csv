@@ -1,0 +1,5 @@
+Liegenschaft_Nr;Gebaude_Nr;Einheit_ID;Etage;Lage;Flaeche_qm;Nutzer_Name;Nutzer_Email;Strasse;PLZ;Ort
+10042;01;10042-01-005;2. OG;links;75,50;Max Mustermann;m.mustermann@email.de;Schillerstraße 12;10115;Berlin
+10042;01;10042-01-006;2. OG;rechts;62,00;Petra Probe;p.probe@web.de;Schillerstraße 12;10115;Berlin
+10042;02;10042-02-001;EG;mitte;45,00;Vorgang offen;info@baukweli.io;Schillerstraße 14;10115;Berlin
+20089;01;20089-01-010;4. OG;hinten;110,25;Lukas Schmidt;l.schmidt@gmx.net;Kantstraße 4;10623;Berlin

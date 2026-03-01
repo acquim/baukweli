@@ -1,0 +1,5 @@
+Mandant;WE;Haus;Etage;Lage;Einheit;Strasse;PLZ;Ort;Mieter_Name;Nutzungsart;Fläche_m2
+100;0520;01;02;Links;0520.01.0201;Reeperbahn 120;20359;Hamburg;Klaus Janssen;Wohnen;68,50
+100;0520;02;00;Rechts;0520.02.0002;Große Freiheit 4;22767;Hamburg;Svenja Peters;Gewerbe;112,00
+200;0815;01;05;Voll;0815.01.0501;Jungfernstieg 15;20354;Hamburg;Consulting GmbH;Gewerbe;245,00
+200;0890;01;01;Mitte;0890.01.0102;Mönckebergstraße 1;20095;Hamburg;VACANT;Wohnen;42,15

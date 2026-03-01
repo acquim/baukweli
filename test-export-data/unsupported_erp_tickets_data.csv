@@ -1,0 +1,6 @@
+ID;Datum;Liegenschaft;Einheit_ID;Gewerk_Bezeichnung;Beschreibung;Firmenname;Kosten_Netto;Bearbeitungsstand
+2026-X1;05.01.2026;MUC-01;MUC-01-U05;Dachdecker;Sturmschaden Ziegel;Huber Bedachungen;1850,00;Erledigt
+2026-X2;12.01.2026;MUC-02;MUC-02-U12;Sanitär;Rohrbruch Strang A;Aqua-Install;4200,00;In Bearbeitung
+2026-X3;02.02.2026;MUC-01;MUC-01-U08;Maler;Wasserschaden Folgeschaden;Farbenfroh GmbH;980,00;Neu
+2026-X4;15.02.2026;MUC-03;MUC-03-U01;Elektro;Herdanschluss;Blitz-Fix;150,00;Erledigt
+2026-X5;25.02.2026;MUC-02;MUC-02-U12;Trocknung;Bautrockner Miete;Dry-Tech;750,00;Laufend

@@ -1,0 +1,4 @@
+WE_Nr;Gebaude_Nr;Einheit_Nr;Etage;Lage;Strasse;PLZ;Ort;Mieter_ID;Mieter_Name;Mieter_Telefon;Mieter_Email
+1020;001;1020.001.005;02;links;Schillerstraße 13;10115;Berlin;M-9912;Max Mustermann;+49170111222;m.mustermann@email.de
+1020;001;1020.001.006;02;rechts;Schillerstraße 13;10115;Berlin;M-9915;Petra Probe;+49160999888;p.probe@web.de
+1050;003;1050.003.012;00;mitte;Kantstraße 5;10623;Berlin;M-8821;Lukas Schmidt;+49151000222;l.schmidt@gmx.net

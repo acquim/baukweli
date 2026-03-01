@@ -1,0 +1,6 @@
+Auftrag_Nr;Buchungsdatum;Einheit_Nr;Gewerke_Key;Kurztext;Kreditor_ID;Netto_Betrag;Abrechnungsstatus;Prioritaet
+A-2026-0041;15.01.2026;1020.001.005;MAL;Schimmelbeseitigung Bad;V-50042;1150.00;Abgerechnet;Hoch
+A-2026-0052;18.01.2026;1020.001.012;SAN;Rohrbruch Küche;V-77142;890.00;In Arbeit;Notfall
+A-2026-0105;05.02.2026;1050.003.012;ELE;E-Check Leerwohnung;V-44091;250.00;Abgerechnet;Standard
+A-2026-0118;20.02.2026;1020.001.005;MAL;Anstrich Ausbesserung;V-50042;420.00;Offen;Mittel
+A-2026-0125;24.02.2026;1020.001.008;HKL;Heizungsausfall;V-33012;180.00;Abgerechnet;Hoch

@@ -1,0 +1,6 @@
+Liegenschaft_ID;Gebaeude_Name;Einheit_ID;Etage;Lage;Strasse;Hausnummer;PLZ;Ort;Nutzer_Name;Portal_Status
+C-9920;Vorderhaus;U-9920-01;EG;Links;Prenzlauer Allee;44;10405;Berlin;Thomas Müller;Aktiv
+C-9920;Seitenflügel;U-9920-42;3. OG;Mitte;Prenzlauer Allee;44a;10405;Berlin;Sabine Fischer;Eingeladen
+C-1044;Wohnpark Süd;U-1044-105;1. OG;Rechts;Teltower Damm;12;14169;Berlin;Andreas Schmidt;Aktiv
+C-5531;Gartenhaus;U-5531-002;HP;Links;Sonnenallee;182;12059;Berlin;VACANT;Inaktiv
+C-2288;Loft Office;U-2288-501;4. OG;Vollgeschoss;Oranienstraße;25;10999;Berlin;Büroservice GmbH;Aktiv

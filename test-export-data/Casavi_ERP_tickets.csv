@@ -1,0 +1,6 @@
+Vorgang_ID;Erstellt_am;Einheit_ID;Kategorie;Betreff;Dienstleister;Netto_Betrag;Status;Quelle
+CAS-V-10022;05.01.2026;U-9920-01;Wasserschaden;Leckage Bad (Altbau);Rohr-Fix GmbH;1420.00;Abgeschlossen;App_Mieter
+CAS-V-10048;12.01.2026;U-1044-105;Elektro;Sicherung fällt aus;Licht-Bogen KG;285.50;Abgeschlossen;Telefon_Verwalter
+CAS-V-10061;15.01.2026;U-9920-42;Heizung;Heizkörper bleibt kalt;Wärme-Spezis;180.00;Offen;App_Mieter
+CAS-V-10115;02.02.2026;U-5531-002;Sanitär;Spülkasten undicht;Sanitär-Berlin;240.00;Abgeschlossen;Extern_API
+CAS-V-10144;20.02.2026;U-2288-501;Aufzug;Notruf-Test (Wartung);Lift-Control;450.00;In_Prüfung;System_Auto

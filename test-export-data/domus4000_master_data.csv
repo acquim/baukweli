@@ -1,0 +1,4 @@
+unit_id;street_address;city;zip_code;tenant_id;tenant_email;tenant_phone
+102.01;Schillerstraße 12;Berlin;10115;T-9901;h.mueller@web.de;+49170123456
+502.01;Schillerstraße 12;Berlin;10115;T-8842;s.schmidt@gmail.com;+49160987654
+401.00;Schillerstraße 12;Berlin;10115;T-7721;j.doe@outlook.com;+49150000000

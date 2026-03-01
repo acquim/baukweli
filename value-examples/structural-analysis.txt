@@ -1,0 +1,27 @@
+● The arrow in the Structural Risk Analysis graph represents a causal flow relationship between two tickets in the same vertical riser of the building.
+
+  Here's what's happening for building Schillerstraße 12 (erp_id 01):                                                                                        
+   
+  ┌──────────┬──────────────┬───────┬──────────────────┐                                                                                                     
+  │ Unit ID  │   Category   │ Floor │ Position (Riser) │    
+  ├──────────┼──────────────┼───────┼──────────────────┤
+  │ 401.00   │ MEP_PLUMBING │ 4     │ 1                │
+  ├──────────┼──────────────┼───────┼──────────────────┤
+  │ ME-00101 │ LEGAL_MOLD   │ 1     │ 1                │
+  └──────────┴──────────────┴───────┴──────────────────┘
+
+  The component HeatmapCorrelation.tsx defines CAUSAL_PAIRS — category combinations where one issue type is known to cause the other:
+
+  const CAUSAL_PAIRS: [string, string][] = [
+    ['STRUCTURAL', 'LEGAL_MOLD'],
+    ['STRUCTURAL', 'MEP_PLUMBING'],
+    ['MEP_PLUMBING', 'LEGAL_MOLD'],  // ← this one
+  ];
+
+  The logic scans all tickets in the building, finds pairs where:
+  1. The categories match a causal pair (MEP_PLUMBING → LEGAL_MOLD)
+  2. Both tickets are in the same riser (position 1)
+  3. The "source" category (plumbing) is on a higher floor than the "effect" category (mold)
+
+  Since the plumbing issue is at floor 4 and the mold is at floor 1, it draws a downward arrow from floor 4 → floor 1. The physical intuition: water flows
+  downward through the building's riser — a plumbing leak on the 4th floor can cause moisture damage and mold growth on the 1st floor below.

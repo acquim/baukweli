@@ -1,0 +1,5 @@
+Liegenschaft_ID;Gebaude_ID;ME_Nummer;Etage;Lage;Flaeche;Mieter_ID;Mieter_Name;Kontakt_Tel;Kontakt_Email;Strasse;PLZ;Ort
+H-100;G-01;ME-00101;1. OG;links;65.50;M-5001;Hans Mueller;+49171111111;h.mueller@web.de;Schillerstraße 15;10115;Berlin
+H-100;G-01;ME-00102;1. OG;rechts;82.00;M-5002;Sara Schmidt;+49172222222;s.schmidt@gmail.com;Schillerstraße 15;10115;Berlin
+H-200;G-01;ME-00201;EG;mitte;45.00;M-6004;Lukas Weber;+49173333333;l.weber@outlook.com;Kantstraße 5;10623;Berlin
+H-200;G-02;ME-00255;DG;links;95.00;VACANT;N/A;N/A;N/A;Kantstraße 6;10623;Berlin

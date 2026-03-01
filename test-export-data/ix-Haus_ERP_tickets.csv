@@ -1,0 +1,6 @@
+Vorgang_Nr;Belegdatum;Einheit;Gewerk;Kurztext;Kreditor_ID;Betrag_Netto;Status;Prioritaet
+V-2026-8801;12.01.2026;0520.01.0201;MAL;Malerarbeiten Feuchtraum;K-10442;1.150,00;Gebucht;Hoch
+V-2026-8842;15.01.2026;0520.02.0002;ELE;E-Check Ladeneinheit;K-10991;420,00;Gebucht;Standard
+V-2026-8905;02.02.2026;0815.01.0501;SAN;Rohrbruch Büroetage;K-20233;2.800,00;In_Arbeit;Notfall
+V-2026-8950;18.02.2026;0890.01.0102;REI;Endreinigung Leerwohnung;K-30551;150,00;Gebucht;Standard
+V-2026-9012;25.02.2026;0520.01.0201;TRO;Trocknungsgerät (Miete);K-40882;650,00;Offen;Mittel

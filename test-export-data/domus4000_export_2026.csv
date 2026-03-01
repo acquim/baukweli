@@ -1,0 +1,6 @@
+Vorgangsnummer;Objekt;Einheit;Belegdatum;AdressenLFN;Name;Gewerk;Betrag netto;BelegText;Zahlungsstatus
+RE-2026-001;102;502.01;15.01.2026;50042;SchimmelEx Sanierung;MALER;1200,00;Sanierung Schimmel;1
+RE-2026-004;102;401.00;18.01.2026;50089;Rohrfrei GmbH;SAN;450,00;Rohrreinigung Fallleitung;1
+RE-2026-009;105;102.00;01.02.2026;50112;Bauwerke Fassade;DACH;2800,00;Dachhaut Ausbesserung;0
+RE-2026-015;102;502.01;20.02.2026;50042;SchimmelEx Sanierung;MALER;950,00;Nacharbeit Schimmel;0
+RE-2026-022;108;205.00;24.02.2026;50155;Elektro-Schmidt AG;ELEK;320,00;E-Check;1

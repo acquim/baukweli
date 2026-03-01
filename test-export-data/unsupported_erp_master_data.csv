@@ -1,0 +1,5 @@
+Objekt_Key;Einheit_Code;Strasse;HausNr;PLZ;Ort;Etage;Lage;Flaeche_QM;Nutzer_Anrede;Nutzer_Name;Status
+DUS-101;101-001;Königsallee;10;40212;Düsseldorf;01;Links;145,20;Firma;Modehaus Wagner;Vermietet
+DUS-101;101-002;Königsallee;10;40212;Düsseldorf;01;Rechts;98,00;Herr;Klaus Fischer;Vermietet
+DUS-202;202-501;Schadowstraße;15;40212;Düsseldorf;04;Voll;210,50;Frau;Dr. Anna Meyer;Vermietet
+DUS-305;305-010;Immermannstraße;33;40210;Düsseldorf;EG;Mitte;55,00;N/A;VACANT;Leerstand

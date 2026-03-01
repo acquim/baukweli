@@ -1,0 +1,6 @@
+Vorgang_Nr;Datum;Einheit_ID;Kategorie;Betreff;Kreditor_ID;Netto_Betrag;Status;Gewerk
+V-99201;15.01.2026;10042-01-005;Instandsetzung;Schimmelbefall Bad;K-8802;1200.00;Abgeschlossen;Maler
+V-99245;18.01.2026;10042-01-012;Notdienst;Rohrreinigung;K-7714;450.00;Abgeschlossen;Sanitär
+V-99302;01.02.2026;20089-01-010;Wartung;Dachrinnenreinigung;K-5521;2800.00;Offen;Dachdecker
+V-99388;20.02.2026;10042-01-005;Nacharbeit;Feuchtigkeit erneut;K-8802;950.00;In Prüfung;Maler
+V-99412;24.02.2026;10042-02-001;Wartung;E-Check;K-4409;320.00;Abgeschlossen;Elektro
