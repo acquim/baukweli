@@ -45,6 +45,7 @@ def fuzzy_match_columns(
     unknown_headers: list[str],
     confidence_threshold: int = 60,
     auto_threshold: int = 85,
+    reference_corpus: dict[str, str] | None = None,
 ) -> FuzzyMatchResult:
     """
     Match unknown CSV column headers to canonical fields using fuzzy string matching.
@@ -53,12 +54,15 @@ def fuzzy_match_columns(
         unknown_headers: List of column header names from the unknown CSV
         confidence_threshold: Minimum score to consider a match (default 60)
         auto_threshold: Score at or above which matches are auto-accepted (default 85)
+        reference_corpus: Optional custom corpus {reference_name: canonical_field}.
+            Defaults to the ticket REFERENCE_CORPUS when not provided.
 
     Returns:
         FuzzyMatchResult with auto_mapped, needs_confirmation, and unmatched lists
     """
+    corpus = reference_corpus if reference_corpus is not None else REFERENCE_CORPUS
     result = FuzzyMatchResult()
-    reference_names = list(REFERENCE_CORPUS.keys())
+    reference_names = list(corpus.keys())
 
     if not reference_names:
         result.unmatched = list(unknown_headers)
@@ -82,14 +86,14 @@ def fuzzy_match_columns(
             continue
 
         best_match_name, best_score = matches[0][0], matches[0][1]
-        canonical = REFERENCE_CORPUS[best_match_name]
+        canonical = corpus[best_match_name]
 
         # Skip if this canonical field is already assigned
         if canonical in assigned_canonicals:
             # Try next best match
             found_alt = False
             for match_name, score in matches[1:]:
-                alt_canonical = REFERENCE_CORPUS[match_name]
+                alt_canonical = corpus[match_name]
                 if alt_canonical not in assigned_canonicals and score >= confidence_threshold:
                     canonical = alt_canonical
                     best_match_name = match_name

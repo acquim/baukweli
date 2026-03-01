@@ -43,6 +43,8 @@ class TicketResponse(BaseModel):
     status: TicketStatusEnum
     human_flagged: bool
     vendor_id: UUID | None = None
+    source_id: str | None = None
+    source_system: str | None = None
     ticket_created_at: datetime
     created_at: datetime
     updated_at: datetime

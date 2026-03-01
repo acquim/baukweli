@@ -53,10 +53,18 @@ async def lifespan(app: FastAPI):
         digest_task = asyncio.create_task(digest_loop())
         print(f"Digest loop started (every {settings.digest_check_interval_hours}h)")
 
+    # Start user sync loop if configured
+    user_sync_task = None
+    if settings.user_sync_interval_hours > 0:
+        from src.sync.auth0_sync import user_sync_loop
+
+        user_sync_task = asyncio.create_task(user_sync_loop())
+        print(f"User sync loop started (every {settings.user_sync_interval_hours}h)")
+
     yield
 
     # Shutdown
-    for task in [sentinel_task, sla_task, digest_task]:
+    for task in [sentinel_task, sla_task, digest_task, user_sync_task]:
         if task:
             task.cancel()
             try:

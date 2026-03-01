@@ -299,8 +299,12 @@ function MappingStep({
       // Known ERP — no confirmation needed
       onProceed();
     } else {
-      // Build confirmation payload
+      // Build confirmation payload — include auto-mapped, confirmed, and unmatched
       const mappings: { source_column: string; canonical_field: string }[] = [];
+      // Include auto-mapped columns so they're persisted for ingestion
+      for (const item of analyzeResult.auto_mapped) {
+        mappings.push({ source_column: item.source_column, canonical_field: item.canonical_field });
+      }
       for (const [src, canon] of Object.entries(confirmMappings)) {
         if (canon) mappings.push({ source_column: src, canonical_field: canon });
       }

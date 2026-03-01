@@ -17,6 +17,10 @@ class UnitMasterRecord(BaseModel):
     tenant_name: str | None = None
     tenant_email: str | None = None
     tenant_phone: str | None = None
+    floor_level: str | None = None
+    position: str | None = None
+    portfolio_id: str | None = None
+    unit_area_sqm: float | None = None
 
 
 class UnitMasterListResponse(BaseModel):
@@ -67,6 +71,7 @@ class MasterDataUploadResponse(BaseModel):
     created: int
     updated: int
     errors: list[str] = Field(default_factory=list)
+    buildings_created: int = 0
     buildings_enriched: int
 
 
@@ -115,3 +120,38 @@ class SyncPortfolioResponse(BaseModel):
     success: bool
     buildings_synced: int
     units_created: int
+
+
+# --- Schema Handshake (column mapping for unknown ERPs) ---
+
+
+class MasterDataFuzzyMatchItem(BaseModel):
+    """A single fuzzy match result for master data column mapping."""
+
+    source_column: str
+    canonical_field: str
+    confidence: int
+    matched_reference: str
+
+
+class MasterDataAnalyzeResponse(BaseModel):
+    """Response from master data column analysis."""
+
+    headers: list[str]
+    auto_mapped: list[MasterDataFuzzyMatchItem]
+    needs_confirmation: list[MasterDataFuzzyMatchItem]
+    unmatched: list[str]
+
+
+class MasterDataMappingEntry(BaseModel):
+    """A single column mapping entry."""
+
+    source_column: str
+    canonical_field: str
+
+
+class MasterDataConfirmRequest(BaseModel):
+    """Request to save confirmed master data column mappings."""
+
+    erp_system_hint: str | None = None
+    mappings: list[MasterDataMappingEntry]

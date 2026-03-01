@@ -5,7 +5,9 @@ import io
 import logging
 import uuid
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+import json
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +15,9 @@ from src.api.v1.schemas.master_data import (
     AliasListResponse,
     BuildingErpAliasRecord,
     CreateAliasRequest,
+    MasterDataAnalyzeResponse,
+    MasterDataConfirmRequest,
+    MasterDataFuzzyMatchItem,
     MasterDataUploadResponse,
     MergeBuildingsRequest,
     MergeBuildingsResponse,
@@ -27,10 +32,12 @@ from src.core.dependencies import DbSession
 from src.models.building import Building
 from src.models.building_assignment import BuildingAssignment
 from src.models.building_erp_alias import BuildingErpAlias
+from src.models.custom_column_mapping import CustomColumnMapping
 from src.models.dispatch_task import DispatchTask
 from src.models.ticket import Ticket
 from src.models.unit_master import UnitMaster
 from src.models.warranty_certificate import WarrantyCertificate
+from src.services.csv_handler.fuzzy_matcher import fuzzy_match_columns
 from src.services.csv_handler.schema_detector import detect_delimiter, detect_encoding
 
 _log = logging.getLogger(__name__)
@@ -123,6 +130,42 @@ _COLUMN_ALIASES: dict[str, str] = {
     "Fläche_m2": "unit_area_sqm",
 }
 
+def _build_master_data_corpus() -> dict[str, str]:
+    """Build a reference corpus for master data fuzzy matching.
+
+    Includes:
+    - All _COLUMN_ALIASES keys → their canonical master data field
+    - Canonical field names as identity mappings
+    - Additional legacy sample headers
+    """
+    corpus: dict[str, str] = {}
+    # Identity mappings for canonical field names
+    for field_name in _EXPECTED_COLUMNS:
+        corpus[field_name] = field_name
+    # Also add house_number pseudo-field
+    corpus["house_number"] = "house_number"
+    # All alias keys
+    for alias_key, canonical in _COLUMN_ALIASES.items():
+        if alias_key not in corpus:
+            corpus[alias_key] = canonical
+    # Additional legacy sample headers
+    _LEGACY_HEADERS = {
+        "Objekt_Key": "building_erp_id",
+        "Einheit_Code": "unit_id",
+        "Flaeche_QM": "unit_area_sqm",
+        "Nutzer_Anrede": "tenant_name",
+        "HausNr": "house_number",
+        "Status": "tenant_id",
+    }
+    for legacy_key, canonical in _LEGACY_HEADERS.items():
+        if legacy_key not in corpus:
+            corpus[legacy_key] = canonical
+    return corpus
+
+
+MASTER_DATA_CORPUS = _build_master_data_corpus()
+
+
 # Columns where building_erp_id is scoped within a property (portfolio_id)
 # and must be composed as "{portfolio_id}-{building_erp_id}" to be unique.
 _COMPOSITE_BUILDING_COLUMNS = {"Gebaude_ID", "Building_Name", "Gebaeude_Name", "Haus"}
@@ -141,15 +184,120 @@ def _clean_tenant_value(val: str | None) -> str | None:
     return stripped
 
 
+@router.post("/analyze", response_model=MasterDataAnalyzeResponse)
+async def analyze_master_data_columns(
+    session: DbSession,
+    current_user: AdminUser,
+    file: UploadFile = File(...),
+) -> MasterDataAnalyzeResponse:
+    """Analyze a master data CSV and return fuzzy column mapping suggestions."""
+    require_tenant_user(current_user)
+    org_id = current_user.org_id
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    encoding = detect_encoding(content)
+    try:
+        text = content.decode(encoding)
+    except UnicodeDecodeError:
+        text = content.decode("latin-1")
+
+    lines = text.splitlines()
+    if not lines:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    delimiter = detect_delimiter(lines[:10])
+
+    reader = csv.reader(io.StringIO(lines[0]), delimiter=delimiter)
+    headers = next(reader, [])
+    if not headers:
+        raise HTTPException(status_code=400, detail="No headers found")
+
+    # Check for saved master_data mappings for this org — apply as exact matches
+    saved_stmt = select(CustomColumnMapping).where(
+        CustomColumnMapping.org_id == org_id,
+        CustomColumnMapping.mapping_type == "master_data",
+    )
+    saved_result = await session.execute(saved_stmt)
+    saved_mappings = {m.source_column: m.canonical_field for m in saved_result.scalars()}
+
+    # Build effective corpus: saved mappings override fuzzy corpus
+    corpus = dict(MASTER_DATA_CORPUS)
+    for src_col, canonical in saved_mappings.items():
+        corpus[src_col] = canonical
+
+    result = fuzzy_match_columns(headers, reference_corpus=corpus)
+
+    return MasterDataAnalyzeResponse(
+        headers=headers,
+        auto_mapped=[
+            MasterDataFuzzyMatchItem(
+                source_column=m.source_column,
+                canonical_field=m.canonical_field,
+                confidence=m.confidence,
+                matched_reference=m.matched_reference,
+            )
+            for m in result.auto_mapped
+        ],
+        needs_confirmation=[
+            MasterDataFuzzyMatchItem(
+                source_column=m.source_column,
+                canonical_field=m.canonical_field,
+                confidence=m.confidence,
+                matched_reference=m.matched_reference,
+            )
+            for m in result.needs_confirmation
+        ],
+        unmatched=result.unmatched,
+    )
+
+
+@router.post("/confirm-mapping")
+async def confirm_master_data_mappings(
+    session: DbSession,
+    current_user: AdminUser,
+    request: MasterDataConfirmRequest,
+) -> dict:
+    """Save confirmed column mappings for master data."""
+    require_tenant_user(current_user)
+
+    for entry in request.mappings:
+        mapping = CustomColumnMapping(
+            org_id=current_user.org_id,
+            erp_system_hint=request.erp_system_hint,
+            source_column=entry.source_column,
+            canonical_field=entry.canonical_field,
+            confidence=100,
+            confirmed_by=current_user.id,
+            mapping_type="master_data",
+        )
+        session.add(mapping)
+
+    await session.flush()
+    await session.commit()
+    return {"saved": len(request.mappings)}
+
+
 @router.post("/upload", response_model=MasterDataUploadResponse)
 async def upload_master_data(
     session: DbSession,
     current_user: AdminUser,
     file: UploadFile = File(...),
+    column_mapping: str | None = Form(None),
 ) -> MasterDataUploadResponse:
     """Upload a master data CSV (Stammdaten) to enrich buildings with real addresses."""
     require_tenant_user(current_user)
     org_id = current_user.org_id
+
+    # Parse optional column_mapping JSON
+    col_map: dict[str, str] = {}
+    if column_mapping:
+        try:
+            col_map = json.loads(column_mapping)
+        except (json.JSONDecodeError, TypeError):
+            raise HTTPException(status_code=400, detail="Invalid column_mapping JSON")
 
     content = await file.read()
     if not content:
@@ -172,7 +320,24 @@ async def upload_master_data(
     if not reader.fieldnames:
         raise HTTPException(status_code=400, detail="Could not parse CSV headers")
 
-    # Remap German column aliases to canonical names
+    # Step 0: Apply user-provided column_mapping first (Schema Handshake)
+    # Track whether house_number pseudo-field was mapped
+    has_house_number_mapping = False
+    house_number_source_col: str | None = None
+    if col_map:
+        user_remap: dict[str, str] = {}
+        for src_col, canonical in col_map.items():
+            if src_col in (reader.fieldnames or []):
+                if canonical == "house_number":
+                    has_house_number_mapping = True
+                    house_number_source_col = src_col
+                else:
+                    user_remap[src_col] = canonical
+        if user_remap:
+            _log.info("Applying user column mapping: %s", user_remap)
+            reader.fieldnames = [user_remap.get(h, h) for h in reader.fieldnames]
+
+    # Remap German column aliases to canonical names (runs on remaining unmapped headers)
     # Track which canonical names are already claimed to avoid duplicates
     # (e.g. both Liegenschaft_Nr and Gebaude_Nr → building_erp_id)
     alias_remap: dict[str, str] = {}
@@ -272,6 +437,13 @@ async def upload_master_data(
         # Concatenate Hausnummer onto street_address if both present
         if has_hausnummer_col:
             hausnr = (row.get("Hausnummer") or "").strip()
+            street = (row.get("street_address") or "").strip()
+            if street and hausnr:
+                row["street_address"] = f"{street} {hausnr}"
+
+        # Handle house_number pseudo-field from column_mapping
+        if has_house_number_mapping and house_number_source_col:
+            hausnr = (row.get(house_number_source_col) or "").strip()
             street = (row.get("street_address") or "").strip()
             if street and hausnr:
                 row["street_address"] = f"{street} {hausnr}"

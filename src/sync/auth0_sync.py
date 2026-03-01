@@ -199,14 +199,142 @@ class Auth0Syncer:
         client: Auth0ClientProtocol,
         session: AsyncSession,
         dry_run: bool = False,
+        target_org: Organization | None = None,
     ) -> None:
         self._client = client
         self._session = session
         self._dry_run = dry_run
+        self._target_org = target_org
 
     async def sync(self) -> SyncResult:
         result = SyncResult()
 
+        # When scoped to a single org with an auth0_org_id, only fetch
+        # that org's members instead of all Auth0 users.
+        if self._target_org and self._target_org.auth0_org_id:
+            return await self._sync_single_org(result)
+
+        return await self._sync_all(result)
+
+    async def _sync_single_org(self, result: SyncResult) -> SyncResult:
+        """Sync only members of a single Auth0 organization."""
+        org = self._target_org
+        assert org is not None and org.auth0_org_id is not None
+
+        # 1. Fetch members of this org from Auth0
+        member_ids = await self._client.list_org_members(org.auth0_org_id)
+        _log.info("Fetched %d members for org %s from Auth0", len(member_ids), org.name)
+
+        # 2. Fetch user details for each member
+        all_auth0_users = await self._client.list_users()
+        users_by_id = {u.user_id: u for u in all_auth0_users}
+
+        auth0_members: list[Auth0User] = []
+        for uid in member_ids:
+            au = users_by_id.get(uid)
+            if au:
+                # Fetch org-level roles for this member
+                org_roles = await self._client.get_org_member_roles(org.auth0_org_id, uid)
+                user_roles = await self._client.get_user_roles(uid)
+                au.roles = list(dict.fromkeys(user_roles + org_roles))
+                au.org_ids = [org.auth0_org_id]
+                auth0_members.append(au)
+
+        # 3. Load existing DB users for this org
+        users_result = await self._session.execute(
+            select(User).where(User.org_id == org.id)
+        )
+        db_users_by_sub: dict[str, User] = {
+            u.auth0_sub: u for u in users_result.scalars().all()
+        }
+
+        seen_subs: set[str] = set()
+
+        # 4. Upsert each member
+        for au in auth0_members:
+            seen_subs.add(au.user_id)
+            existing = db_users_by_sub.get(au.user_id)
+
+            role = await resolve_role(
+                self._session,
+                org.id,
+                au.roles,
+                au.roles[0] if au.roles else None,
+            )
+
+            if existing is None:
+                # Check if user exists in another org (cross-org user)
+                cross_result = await self._session.execute(
+                    select(User).where(User.auth0_sub == au.user_id)
+                )
+                cross_user = cross_result.scalar_one_or_none()
+                if cross_user:
+                    # User exists in another org — skip to avoid duplication
+                    _log.debug(
+                        "SKIP user %s (%s): already exists in another org",
+                        au.user_id, au.email,
+                    )
+                    result.skipped += 1
+                    continue
+
+                if not self._dry_run:
+                    user = User(
+                        auth0_sub=au.user_id,
+                        email=au.email,
+                        name=au.name,
+                        role=role,
+                        org_id=org.id,
+                        is_active=True,
+                    )
+                    self._session.add(user)
+                result.created += 1
+                result._org(org.name).created += 1
+                _log.debug("CREATE user %s (%s) role=%s org=%s", au.user_id, au.email, role.value, org.name)
+            else:
+                changed = False
+                if existing.email != au.email and au.email:
+                    if not self._dry_run:
+                        existing.email = au.email
+                    changed = True
+                if existing.name != au.name and au.name:
+                    if not self._dry_run:
+                        existing.name = au.name
+                    changed = True
+                if existing.role != role:
+                    if not self._dry_run:
+                        existing.role = role
+                    changed = True
+                if not existing.is_active:
+                    if not self._dry_run:
+                        existing.is_active = True
+                    result.reactivated += 1
+                    result._org(org.name).reactivated += 1
+                    changed = True
+
+                if changed:
+                    result.updated += 1
+                    result._org(org.name).updated += 1
+
+        # 5. Deactivate org users not in Auth0 org members
+        for sub, user in db_users_by_sub.items():
+            if sub in seen_subs:
+                continue
+            if any(sub.startswith(p) for p in _PROTECTED_SUB_PREFIXES):
+                continue
+            if user.is_active:
+                if not self._dry_run:
+                    user.is_active = False
+                result.deactivated += 1
+                result._org(org.name).deactivated += 1
+                _log.debug("DEACTIVATE user %s (%s)", sub, user.email)
+
+        if not self._dry_run:
+            await self._session.flush()
+
+        return result
+
+    async def _sync_all(self, result: SyncResult) -> SyncResult:
+        """Sync all Auth0 users across all organizations."""
         # 1. Fetch all Auth0 users
         auth0_users = await self._client.list_users()
         _log.info("Fetched %d users from Auth0", len(auth0_users))

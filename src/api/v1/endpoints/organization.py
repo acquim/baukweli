@@ -9,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.v1.schemas.organization import (
     OrganizationResponse,
     OrganizationUpdateRequest,
+    OrgUserItem,
+    OrgUsersResponse,
+    UserSyncResponse,
     VendorGovernanceSettings,
     VendorGovernanceUpdateRequest,
     WebhookConfig,
@@ -371,6 +374,94 @@ async def preview_digest(
     digest_settings = (org.settings or {}).get("digest", {})
     html = render_digest_html(data, org.name, digest_settings.get("frequency", "weekly"))
     return {"html": html}
+
+
+# ---------------------------------------------------------------------------
+# User Sync + User List
+# ---------------------------------------------------------------------------
+
+
+@router.post("/sync-users", response_model=UserSyncResponse)
+async def sync_users(
+    current_user: AdminUser,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Trigger an on-demand Auth0 → DB user sync for the current org."""
+    require_tenant_user(current_user)
+
+    from src.config import get_settings
+
+    settings = get_settings()
+    if not settings.auth0_domain or not settings.auth0_client_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Auth0 credentials not configured",
+        )
+
+    from src.core.security import get_m2m_token
+    from src.sync.auth0_sync import Auth0Client, Auth0Syncer
+
+    token = await get_m2m_token()
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Failed to obtain Auth0 M2M token",
+        )
+
+    # Resolve the calling user's org so sync is scoped to it
+    from src.models.organization import Organization
+
+    org_result = await session.execute(
+        select(Organization).where(Organization.id == current_user.org_id)
+    )
+    target_org = org_result.scalar_one_or_none()
+
+    auth0_client = Auth0Client(domain=settings.auth0_domain, token=token)
+    syncer = Auth0Syncer(client=auth0_client, session=session, target_org=target_org)
+    result = await syncer.sync()
+    await session.flush()
+
+    return UserSyncResponse(
+        created=result.created,
+        updated=result.updated,
+        deactivated=result.deactivated,
+        reactivated=result.reactivated,
+        skipped=result.skipped,
+        errors=result.errors,
+    )
+
+
+@router.get("/users", response_model=OrgUsersResponse)
+async def list_org_users(
+    current_user: PMUser,
+    session: AsyncSession = Depends(get_async_session),
+    scope_org_id: uuid.UUID | None = Query(None, description="View another org (platform users only)"),
+):
+    """List users in the current (or scoped) organization."""
+    from src.models.user import User
+
+    org_id = current_user.org_id
+    if scope_org_id and is_platform_user(current_user):
+        org_id = scope_org_id
+
+    result = await session.execute(
+        select(User).where(User.org_id == org_id).order_by(User.email)
+    )
+    users = result.scalars().all()
+
+    return OrgUsersResponse(
+        users=[
+            OrgUserItem(
+                id=str(u.id),
+                email=u.email,
+                name=u.name,
+                role=u.role.value,
+                is_active=u.is_active,
+                last_login_at=u.last_login_at.isoformat() if u.last_login_at else None,
+            )
+            for u in users
+        ]
+    )
 
 
 # ---------------------------------------------------------------------------

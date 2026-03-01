@@ -130,7 +130,10 @@ async def list_custom_mappings(
     """List all custom column mappings for the current organization."""
     stmt = (
         select(CustomColumnMapping)
-        .where(CustomColumnMapping.org_id == current_user.org_id)
+        .where(
+            CustomColumnMapping.org_id == current_user.org_id,
+            CustomColumnMapping.mapping_type == "ticket",
+        )
         .order_by(CustomColumnMapping.created_at.desc())
     )
     result = await session.execute(stmt)

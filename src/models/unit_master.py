@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, String
+from sqlalchemy import Float, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -38,6 +38,10 @@ class UnitMaster(Base):
     tenant_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     tenant_email: Mapped[str | None] = mapped_column(String(256), nullable=True)
     tenant_phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    floor_level: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    position: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    portfolio_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    unit_area_sqm: Mapped[float | None] = mapped_column(Float, nullable=True)
     org_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("organizations.id"),

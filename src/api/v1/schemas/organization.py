@@ -72,3 +72,36 @@ class WebhookSettingsUpdate(BaseModel):
 
 class WebhookTestRequest(BaseModel):
     event: str  # "vendor_status_changed" or "sentinel_alerts"
+
+
+# --- User Sync ---
+
+
+class UserSyncResponse(BaseModel):
+    """Result counters from an Auth0 user sync run."""
+
+    created: int
+    updated: int
+    deactivated: int
+    reactivated: int
+    skipped: int
+    errors: int
+
+
+class OrgUserItem(BaseModel):
+    """A user belonging to the current organization."""
+
+    id: str
+    email: str
+    name: str | None
+    role: str
+    is_active: bool
+    last_login_at: str | None
+
+    model_config = {"from_attributes": True}
+
+
+class OrgUsersResponse(BaseModel):
+    """List of users in an organization."""
+
+    users: list[OrgUserItem]

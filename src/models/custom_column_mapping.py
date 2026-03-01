@@ -31,6 +31,9 @@ class CustomColumnMapping(Base):
     source_column: Mapped[str] = mapped_column(String(256), nullable=False)
     canonical_field: Mapped[str] = mapped_column(String(64), nullable=False)
     confidence: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    mapping_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="ticket", server_default="ticket"
+    )
     confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id"),

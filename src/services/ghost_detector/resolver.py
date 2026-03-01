@@ -43,7 +43,8 @@ async def resolve_ghost_cluster_if_complete(
     for tid, t in ghost_tickets.items():
         if tid not in adjacency:
             adjacency[tid] = set()
-        related = t.ghost_related_ids or []
+        related_data = t.ghost_related_ids or {}
+        related = related_data.get("related", []) if isinstance(related_data, dict) else related_data
         for rid in related:
             rid_str = str(rid)
             adjacency[tid].add(rid_str)

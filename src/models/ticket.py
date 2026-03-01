@@ -63,6 +63,16 @@ class Ticket(Base):
         nullable=True,
         index=True,
     )
+    source_id: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+        index=True,
+    )
+    source_system: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        index=True,
+    )
     human_flagged: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     vendor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

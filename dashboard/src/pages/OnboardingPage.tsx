@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
-import type { CSVIngestResponse, MasterDataUploadResponse, DataHealthResponse } from '@/types/api';
+import type { CSVIngestResponse, MasterDataUploadResponse, MasterDataAnalyzeResponse, DataHealthResponse } from '@/types/api';
+import { Columns, X } from 'lucide-react';
 
 const STEPS = [
   { key: 'blueprint', label: 'Blueprint', icon: Building2 },
@@ -85,8 +86,10 @@ function StepIndicator({ currentStep }: { currentStep: number }) {
 
 function BlueprintStep({
   onNext,
+  onResult,
 }: {
   onNext: () => void;
+  onResult: (r: CSVIngestResponse) => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<CSVIngestResponse | null>(null);
@@ -105,7 +108,12 @@ function BlueprintStep({
     onSuccess: (data) => {
       setResult(data);
       setError(null);
+      onResult(data);
       queryClient.invalidateQueries({ queryKey: ['onboarding-status'] });
+      queryClient.invalidateQueries({ queryKey: ['summary'] });
+      queryClient.invalidateQueries({ queryKey: ['tickets'] });
+      queryClient.invalidateQueries({ queryKey: ['buildings'] });
+      queryClient.invalidateQueries({ queryKey: ['map'] });
     },
     onError: (err: Error) => {
       setError(err.message);
@@ -122,6 +130,8 @@ function BlueprintStep({
   const handleUpload = () => {
     if (file) ingestMutation.mutate(file);
   };
+
+  const canProceed = !!result;
 
   return (
     <div className="space-y-6">
@@ -202,9 +212,15 @@ function BlueprintStep({
 
       <div className="flex justify-end pt-4">
         <button
-          className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium cursor-pointer"
-          style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+          className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-opacity"
+          style={{
+            backgroundColor: 'var(--accent)',
+            color: '#fff',
+            opacity: canProceed ? 1 : 0.4,
+            cursor: canProceed ? 'pointer' : 'not-allowed',
+          }}
           onClick={onNext}
+          disabled={!canProceed}
         >
           Next: Occupancy <ArrowRight size={14} />
         </button>
@@ -217,12 +233,22 @@ function BlueprintStep({
 /*  Step 2 — Occupancy (Tenants)                                       */
 /* ------------------------------------------------------------------ */
 
+const OB_CANONICAL_OPTIONS = [
+  '', 'unit_id', 'building_erp_id', 'street_address', 'city', 'zip_code',
+  'tenant_id', 'tenant_name', 'tenant_email', 'tenant_phone',
+  'floor_level', 'position', 'portfolio_id', 'unit_area_sqm', 'house_number',
+];
+
+type OBDraft = { source_column: string; canonical_field: string; confidence: number };
+
 function OccupancyStep({
   onNext,
   onBack,
+  onResult,
 }: {
   onNext: () => void;
   onBack: () => void;
+  onResult: (r: MasterDataUploadResponse) => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<MasterDataUploadResponse | null>(null);
@@ -231,9 +257,49 @@ function OccupancyStep({
   const queryClient = useQueryClient();
   const { scopeOrgId } = usePlatform();
 
+  // Schema Handshake state
+  const [analyzeResult, setAnalyzeResult] = useState<MasterDataAnalyzeResponse | null>(null);
+  const [mappingDraft, setMappingDraft] = useState<OBDraft[]>([]);
+
   const { data: status } = useQuery({
     queryKey: ['onboarding-status', scopeOrgId],
     queryFn: () => api.getOnboardingStatus(scopeOrgId),
+  });
+
+  const invalidateAll = () => {
+    queryClient.invalidateQueries({ queryKey: ['onboarding-status'] });
+    queryClient.invalidateQueries({ queryKey: ['summary'] });
+    queryClient.invalidateQueries({ queryKey: ['buildings'] });
+    queryClient.invalidateQueries({ queryKey: ['master-data'] });
+    queryClient.invalidateQueries({ queryKey: ['map'] });
+  };
+
+  const analyzeMutation = useMutation({
+    mutationFn: (f: File) => api.analyzeMasterDataColumns(f),
+    onSuccess: (data) => {
+      setAnalyzeResult(data);
+      setError(null);
+      // If all auto-mapped → upload directly
+      if (data.needs_confirmation.length === 0 && data.unmatched.length === 0 && data.auto_mapped.length > 0) {
+        const mapping: Record<string, string> = {};
+        for (const m of data.auto_mapped) mapping[m.source_column] = m.canonical_field;
+        uploadWithMappingMutation.mutate({ f: file!, mapping });
+        setAnalyzeResult(null);
+        return;
+      }
+      // Build editable draft
+      const rows: OBDraft[] = [
+        ...data.auto_mapped.map((m) => ({ source_column: m.source_column, canonical_field: m.canonical_field, confidence: m.confidence })),
+        ...data.needs_confirmation.map((m) => ({ source_column: m.source_column, canonical_field: m.canonical_field, confidence: m.confidence })),
+        ...data.unmatched.map((col) => ({ source_column: col, canonical_field: '', confidence: 0 })),
+      ];
+      setMappingDraft(rows);
+    },
+    onError: (err: Error) => {
+      setError(err.message);
+      setAnalyzeResult(null);
+      setMappingDraft([]);
+    },
   });
 
   const uploadMutation = useMutation({
@@ -241,7 +307,24 @@ function OccupancyStep({
     onSuccess: (data) => {
       setResult(data);
       setError(null);
-      queryClient.invalidateQueries({ queryKey: ['onboarding-status'] });
+      onResult(data);
+      invalidateAll();
+    },
+    onError: (err: Error) => {
+      setError(err.message);
+    },
+  });
+
+  const uploadWithMappingMutation = useMutation({
+    mutationFn: ({ f, mapping }: { f: File; mapping: Record<string, string> }) =>
+      api.uploadMasterDataWithMapping(f, mapping),
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+      setAnalyzeResult(null);
+      setMappingDraft([]);
+      onResult(data);
+      invalidateAll();
     },
     onError: (err: Error) => {
       setError(err.message);
@@ -253,7 +336,31 @@ function OccupancyStep({
     setFile(f);
     setResult(null);
     setError(null);
+    setAnalyzeResult(null);
+    setMappingDraft([]);
+    if (f) analyzeMutation.mutate(f);
   };
+
+  const handleUploadWithMapping = () => {
+    if (!file) return;
+    const mapping: Record<string, string> = {};
+    for (const d of mappingDraft) {
+      if (d.canonical_field) mapping[d.source_column] = d.canonical_field;
+    }
+    uploadWithMappingMutation.mutate({ f: file, mapping });
+  };
+
+  const updateDraft = (index: number, canonical: string) => {
+    setMappingDraft((prev) => prev.map((d, i) => i === index ? { ...d, canonical_field: canonical, confidence: canonical ? 100 : 0 } : d));
+  };
+
+  const obConfidenceColor = (c: number) => {
+    if (c >= 85) return 'var(--success)';
+    if (c >= 60) return 'var(--warning)';
+    return 'var(--danger)';
+  };
+
+  const canProceed = !!result || (status != null && status.unit_count > 0);
 
   return (
     <div className="space-y-6">
@@ -298,16 +405,81 @@ function OccupancyStep({
         )}
       </div>
 
-      {file && (
-        <button
-          className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium cursor-pointer transition-opacity"
-          style={{ backgroundColor: 'var(--accent)', color: '#fff', opacity: uploadMutation.isPending ? 0.7 : 1 }}
-          onClick={() => uploadMutation.mutate(file)}
-          disabled={uploadMutation.isPending}
-        >
-          {uploadMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-          {uploadMutation.isPending ? 'Uploading...' : 'Upload Master Data'}
-        </button>
+      {analyzeMutation.isPending && (
+        <div className="flex items-center gap-2 p-3 rounded-lg" style={{ backgroundColor: 'rgba(0, 242, 255, 0.05)' }}>
+          <Loader2 size={14} className="animate-spin" style={{ color: 'var(--accent)' }} />
+          <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Analyzing CSV columns...</span>
+        </div>
+      )}
+
+      {/* Schema Handshake — mapping review */}
+      {analyzeResult && mappingDraft.length > 0 && (
+        <div className="rounded-lg border p-4" style={{ borderColor: 'var(--accent)', backgroundColor: 'rgba(0, 242, 255, 0.03)' }}>
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <Columns size={14} style={{ color: 'var(--accent)' }} />
+              <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Map Columns</span>
+            </div>
+            <button className="p-1 cursor-pointer" onClick={() => { setAnalyzeResult(null); setMappingDraft([]); }}>
+              <X size={14} style={{ color: 'var(--text-muted)' }} />
+            </button>
+          </div>
+          <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
+            Some columns could not be auto-detected. Review the mappings below.
+          </p>
+          <div className="space-y-1.5">
+            {mappingDraft.map((d, i) => (
+              <div key={i} className="flex items-center gap-2 text-sm py-1">
+                <span className="w-36 truncate flex-shrink-0 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {d.source_column}
+                </span>
+                <span style={{ color: 'var(--text-muted)' }}>→</span>
+                <select
+                  value={d.canonical_field}
+                  onChange={(e) => updateDraft(i, e.target.value)}
+                  className="flex-1 text-xs py-1.5 px-2 rounded appearance-none"
+                  style={{
+                    backgroundColor: 'var(--bg-primary)',
+                    border: `1px solid ${d.canonical_field ? 'var(--accent)' : 'var(--border)'}`,
+                    color: d.canonical_field ? 'var(--text-primary)' : 'var(--text-muted)',
+                    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E")`,
+                    backgroundRepeat: 'no-repeat',
+                    backgroundPosition: 'right 8px center',
+                    paddingRight: '24px',
+                  }}
+                >
+                  <option value="" style={{ backgroundColor: '#0A1018', color: '#888' }}>— skip —</option>
+                  {OB_CANONICAL_OPTIONS.filter(Boolean).map((opt) => (
+                    <option key={opt} value={opt} style={{ backgroundColor: '#0A1018', color: '#e0e0e0' }}>{opt}</option>
+                  ))}
+                </select>
+                {d.confidence > 0 && (
+                  <span className="text-[10px] font-medium w-8 text-right flex-shrink-0" style={{ color: obConfidenceColor(d.confidence) }}>
+                    {d.confidence.toFixed(0)}%
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-between mt-3 pt-3" style={{ borderTop: '1px solid var(--border)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {mappingDraft.filter((d) => d.canonical_field !== '').length} of {mappingDraft.length} columns mapped
+            </span>
+            <button
+              className="flex items-center gap-1.5 px-4 py-2 text-sm rounded-lg font-medium cursor-pointer transition-opacity"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: '#fff',
+                opacity: uploadWithMappingMutation.isPending || mappingDraft.every((d) => !d.canonical_field) ? 0.5 : 1,
+              }}
+              onClick={handleUploadWithMapping}
+              disabled={uploadWithMappingMutation.isPending || mappingDraft.every((d) => !d.canonical_field)}
+            >
+              {uploadWithMappingMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+              Upload with Mapping
+            </button>
+          </div>
+        </div>
       )}
 
       {error && (
@@ -326,6 +498,7 @@ function OccupancyStep({
           <div className="text-sm space-y-1" style={{ color: 'var(--text-secondary)' }}>
             <p>{result.total_rows} rows processed</p>
             <p>{result.created} created, {result.updated} updated</p>
+            {result.buildings_created > 0 && <p>{result.buildings_created} new buildings added</p>}
             {result.buildings_enriched > 0 && <p>{result.buildings_enriched} building addresses enriched</p>}
             {result.errors.length > 0 && (
               <div className="mt-2">
@@ -350,9 +523,15 @@ function OccupancyStep({
           <ArrowLeft size={14} /> Back
         </button>
         <button
-          className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium cursor-pointer"
-          style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+          className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-opacity"
+          style={{
+            backgroundColor: 'var(--accent)',
+            color: '#fff',
+            opacity: canProceed ? 1 : 0.4,
+            cursor: canProceed ? 'pointer' : 'not-allowed',
+          }}
           onClick={onNext}
+          disabled={!canProceed}
         >
           Next: Verification <ArrowRight size={14} />
         </button>
@@ -365,7 +544,15 @@ function OccupancyStep({
 /*  Step 3 — Verification                                              */
 /* ------------------------------------------------------------------ */
 
-function VerificationStep({ onBack }: { onBack: () => void }) {
+function VerificationStep({
+  onBack,
+  ticketResult,
+  masterDataResult,
+}: {
+  onBack: () => void;
+  ticketResult: CSVIngestResponse | null;
+  masterDataResult: MasterDataUploadResponse | null;
+}) {
   const navigate = useNavigate();
   const { scopeOrgId } = usePlatform();
   const [completing, setCompleting] = useState(false);
@@ -398,6 +585,28 @@ function VerificationStep({ onBack }: { onBack: () => void }) {
           Review your portfolio data quality. Address any issues to strengthen your data foundation.
         </p>
       </div>
+
+      {/* Import Summary */}
+      {(ticketResult || masterDataResult) ? (
+        <div className="rounded-lg border p-4" style={{ borderColor: 'var(--accent)', backgroundColor: 'rgba(0, 242, 255, 0.05)' }}>
+          <div className="flex items-center gap-2 mb-2">
+            <FileText size={14} style={{ color: 'var(--accent)' }} />
+            <span className="text-sm font-medium" style={{ color: 'var(--accent)' }}>Import Summary</span>
+          </div>
+          <div className="text-sm space-y-1" style={{ color: 'var(--text-secondary)' }}>
+            {ticketResult && (
+              <p>{ticketResult.total_rows} rows processed &middot; {ticketResult.new_tickets} new tickets &middot; {ticketResult.new_buildings} new buildings</p>
+            )}
+            {masterDataResult && (
+              <p>{masterDataResult.total_rows} rows processed &middot; {masterDataResult.created} created &middot; {masterDataResult.updated} updated{masterDataResult.buildings_created > 0 ? ` · ${masterDataResult.buildings_created} buildings added` : ''}{masterDataResult.buildings_enriched > 0 ? ` · ${masterDataResult.buildings_enriched} buildings enriched` : ''}</p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }}>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No data imported in this session</p>
+        </div>
+      )}
 
       {/* Portfolio score summary */}
       <div className="rounded-xl border p-6 text-center" style={{ borderColor: levelColor, backgroundColor: 'var(--bg-card)' }}>
@@ -486,6 +695,8 @@ function VerificationStep({ onBack }: { onBack: () => void }) {
 
 export function OnboardingPage() {
   const [step, setStep] = useState(0);
+  const [ticketResult, setTicketResult] = useState<CSVIngestResponse | null>(null);
+  const [masterDataResult, setMasterDataResult] = useState<MasterDataUploadResponse | null>(null);
 
   return (
     <div className="space-y-6" style={{ animation: 'fadeIn 0.3s ease-out both' }}>
@@ -499,9 +710,9 @@ export function OnboardingPage() {
       <StepIndicator currentStep={step} />
 
       <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }}>
-        {step === 0 && <BlueprintStep onNext={() => setStep(1)} />}
-        {step === 1 && <OccupancyStep onNext={() => setStep(2)} onBack={() => setStep(0)} />}
-        {step === 2 && <VerificationStep onBack={() => setStep(1)} />}
+        {step === 0 && <BlueprintStep onNext={() => setStep(1)} onResult={setTicketResult} />}
+        {step === 1 && <OccupancyStep onNext={() => setStep(2)} onBack={() => setStep(0)} onResult={setMasterDataResult} />}
+        {step === 2 && <VerificationStep onBack={() => setStep(1)} ticketResult={ticketResult} masterDataResult={masterDataResult} />}
       </div>
     </div>
   );

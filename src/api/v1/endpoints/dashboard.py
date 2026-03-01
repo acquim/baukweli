@@ -1471,6 +1471,20 @@ async def generate_ticket_report(
         )
     )
     ticket = result.scalar_one_or_none()
+
+    # Fallback: platform users can read any org's tickets
+    if not ticket and scope.is_cross_org:
+        result = await session.execute(
+            select(Ticket)
+            .where(Ticket.id == ticket_id)
+            .options(
+                selectinload(Ticket.building),
+                selectinload(Ticket.inspections),
+                selectinload(Ticket.vendor),
+            )
+        )
+        ticket = result.scalar_one_or_none()
+
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
 

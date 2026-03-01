@@ -72,6 +72,10 @@ import type {
   UnitMasterListResponse,
   PortfolioListResponse,
   MasterDataUploadResponse,
+  MasterDataAnalyzeResponse,
+  MasterDataConfirmMappingRequest,
+  UserSyncResponse,
+  OrgUsersResponse,
   AliasListResponse,
   CreateAliasRequest,
   BuildingErpAliasRecord,
@@ -181,6 +185,8 @@ export const api = {
     unit_id?: string;
     category?: string;
     status?: string;
+    source_system?: string;
+    search?: string;
     page?: number;
     page_size?: number;
     scopeOrgId?: string | null;
@@ -235,6 +241,22 @@ export const api = {
     if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
     return res.json() as Promise<OrganizationInfo>;
   },
+
+  // User sync + user list
+  syncUsers: async (scopeOrgId?: string | null): Promise<UserSyncResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(withScope(`${BASE_URL}/organization/sync-users`, scopeOrgId), {
+      method: 'POST',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<UserSyncResponse>;
+  },
+  getOrgUsers: (scopeOrgId?: string | null) =>
+    fetchJSON<OrgUsersResponse>(withScope(`${BASE_URL}/organization/users`, scopeOrgId)),
 
   // SCIM token management
   getScimTokens: (scopeOrgId?: string | null) =>
@@ -820,6 +842,50 @@ export const api = {
     const authHeaders = await getAuthHeaders();
     const form = new FormData();
     form.append('file', file);
+    const res = await fetch(`${BASE_URL}/master-data/upload`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+      body: form,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<MasterDataUploadResponse>;
+  },
+  analyzeMasterDataColumns: async (file: File): Promise<MasterDataAnalyzeResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`${BASE_URL}/master-data/analyze`, {
+      method: 'POST',
+      headers: { ...authHeaders },
+      body: form,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<MasterDataAnalyzeResponse>;
+  },
+  confirmMasterDataMappings: async (data: MasterDataConfirmMappingRequest): Promise<{ saved: number }> => {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${BASE_URL}/master-data/confirm-mapping`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `API error: ${res.status} ${res.statusText}`);
+    }
+    return res.json() as Promise<{ saved: number }>;
+  },
+  uploadMasterDataWithMapping: async (file: File, columnMapping: Record<string, string>): Promise<MasterDataUploadResponse> => {
+    const authHeaders = await getAuthHeaders();
+    const form = new FormData();
+    form.append('file', file);
+    form.append('column_mapping', JSON.stringify(columnMapping));
     const res = await fetch(`${BASE_URL}/master-data/upload`, {
       method: 'POST',
       headers: { ...authHeaders },

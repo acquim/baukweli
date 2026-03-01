@@ -1,6 +1,7 @@
 """CSV, XML, and API ingestion endpoints."""
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from sqlalchemy import select
 
 from src.api.v1.schemas.ingest import (
     APIIngestRequest,
@@ -10,6 +11,7 @@ from src.api.v1.schemas.ingest import (
 )
 from src.core.auth import AdminUser, PMUser, require_tenant_user
 from src.core.dependencies import DbSession
+from src.models.custom_column_mapping import CustomColumnMapping
 from src.services.csv_handler.column_maps import ERPSystem
 from src.services.ingestion.pipeline import ingest_single_ticket, run_ingestion_pipeline
 from src.services.xml_handler.aareon_parser import parse_aareon_xml
@@ -62,6 +64,18 @@ async def ingest_csv(
                 detail=f"Invalid ERP system: {force_erp}. Valid options: immoware24, haufe, aareon_wodis, domus_4000, ix_haus, casavi",
             )
 
+    # Look up saved custom column mappings for this org (ticket type)
+    custom_mapping: dict[str, str] | None = None
+    if current_user.org_id:
+        stmt = select(CustomColumnMapping).where(
+            CustomColumnMapping.org_id == current_user.org_id,
+            CustomColumnMapping.mapping_type == "ticket",
+        )
+        result = await session.execute(stmt)
+        mappings = result.scalars().all()
+        if mappings:
+            custom_mapping = {m.source_column: m.canonical_field for m in mappings}
+
     # Run ingestion pipeline
     try:
         stats = await run_ingestion_pipeline(
@@ -69,6 +83,7 @@ async def ingest_csv(
             file=content,
             force_erp=erp_override,
             org_id=current_user.org_id,
+            custom_mapping=custom_mapping,
         )
     except Exception as e:
         raise HTTPException(

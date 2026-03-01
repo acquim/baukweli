@@ -287,6 +287,8 @@ export interface TicketListItem {
   status: string;
   human_flagged: boolean;
   vendor_id: string | null;
+  source_id: string | null;
+  source_system: string | null;
   ticket_created_at: string;
   created_at: string;
   updated_at: string;
@@ -1104,7 +1106,20 @@ export interface MasterDataUploadResponse {
   created: number;
   updated: number;
   errors: string[];
+  buildings_created: number;
   buildings_enriched: number;
+}
+
+export interface MasterDataAnalyzeResponse {
+  headers: string[];
+  auto_mapped: FuzzyMatchItem[];
+  needs_confirmation: FuzzyMatchItem[];
+  unmatched: string[];
+}
+
+export interface MasterDataConfirmMappingRequest {
+  erp_system_hint: string | null;
+  mappings: { source_column: string; canonical_field: string }[];
 }
 
 // --- Data Health Score ---
@@ -1132,6 +1147,30 @@ export interface DataHealthResponse {
   active_count: number;
   pending_count: number;
   inactive_count: number;
+}
+
+// --- User Sync ---
+
+export interface UserSyncResponse {
+  created: number;
+  updated: number;
+  deactivated: number;
+  reactivated: number;
+  skipped: number;
+  errors: number;
+}
+
+export interface OrgUserItem {
+  id: string;
+  email: string;
+  name: string | null;
+  role: string;
+  is_active: boolean;
+  last_login_at: string | null;
+}
+
+export interface OrgUsersResponse {
+  users: OrgUserItem[];
 }
 
 // --- Onboarding Status ---

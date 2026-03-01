@@ -164,8 +164,8 @@ async def predict_building_risk(
     recent_count = len(recent_tickets)
     prior_count = len(prior_tickets)
 
-    # Weighted: recent 3 months 2x
-    freq_score = min((recent_count * 2 + prior_count) / 30.0, 1.0)
+    # Weighted: recent 3 months 2x, normalized to 10 (realistic per-building threshold)
+    freq_score = min((recent_count * 2 + prior_count) / 10.0, 1.0)
 
     # 2. Ghost rate (last 90 days) (weight: 0.20)
     ghost_count = sum(1 for t in recent_tickets if t.is_ghost)
@@ -212,6 +212,15 @@ async def predict_building_risk(
         + recency_score * 0.10,
         3,
     )
+
+    # Severity floor: buildings with active high-severity tickets (LEGAL_MOLD,
+    # SAFETY_FIRE) that haven't been resolved must not score below 0.5.
+    active_high_severity = any(
+        t.category in _HIGH_SEVERITY_CATEGORIES and t.status != TicketStatus.RESOLVED
+        for t in recent_tickets
+    )
+    if active_high_severity:
+        predicted_risk = max(predicted_risk, 0.5)
 
     # Current risk (simpler — just based on recent raw count and ghost rate)
     current_risk = round(

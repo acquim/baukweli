@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState, useEffect } from 'react';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Ticket, Download, Search } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -13,6 +13,18 @@ import type { TicketListItem } from '@/types/api';
 
 const STATUS_OPTIONS = ['', 'detected', 'assigned', 'inspected', 'resolved'];
 const CATEGORY_OPTIONS = ['', 'LEGAL_MOLD', 'SAFETY_FIRE', 'MEP_ELECTRIC', 'MEP_PLUMBING', 'MEP_HEATING'];
+const SOURCE_OPTIONS = [
+  { value: '', label: 'All Sources' },
+  { value: 'immoware24', label: 'Immoware24' },
+  { value: 'haufe', label: 'Haufe' },
+  { value: 'haufe_axera', label: 'Haufe Axera' },
+  { value: 'aareon_wodis', label: 'Aareon Wodis' },
+  { value: 'domus_4000', label: 'Domus 4000' },
+  { value: 'ix_haus', label: 'iX-Haus' },
+  { value: 'casavi', label: 'Casavi' },
+  { value: 'casavi_tickets', label: 'Casavi Tickets' },
+  { value: 'api', label: 'API' },
+];
 
 function StatusBadge({ status }: { status: string }) {
   const colors: Record<string, { bg: string; text: string }> = {
@@ -35,20 +47,34 @@ export function TicketsPage() {
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
   const [searchText, setSearchText] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const pageSize = 25;
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['tickets', scopeOrgId, page, statusFilter, categoryFilter],
+  // Debounce search input (300ms)
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setDebouncedSearch(searchText);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(id);
+  }, [searchText]);
+
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
+    queryKey: ['tickets', scopeOrgId, page, statusFilter, categoryFilter, sourceFilter, debouncedSearch],
     queryFn: () =>
       api.getTickets({
         page,
         page_size: pageSize,
         status: statusFilter || undefined,
         category: categoryFilter || undefined,
+        source_system: sourceFilter || undefined,
+        search: debouncedSearch || undefined,
         scopeOrgId,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const toggleSelect = (id: string) => {
@@ -107,11 +133,6 @@ export function TicketsPage() {
   const total = data?.total ?? 0;
   const totalPages = data?.total_pages ?? 1;
 
-  // Client-side text search for description
-  const filtered = searchText
-    ? items.filter(t => t.description_clean.toLowerCase().includes(searchText.toLowerCase()))
-    : items;
-
   return (
     <div className="space-y-6" style={{ animation: 'fadeIn 0.3s ease-out both' }}>
       <div className="flex items-center justify-between">
@@ -141,9 +162,9 @@ export function TicketsPage() {
           <input
             value={searchText}
             onChange={e => setSearchText(e.target.value)}
-            placeholder="Search descriptions..."
+            placeholder="Search descriptions or ERP ID..."
             className="pl-8 pr-3 py-2 rounded-lg text-sm w-64"
-            style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+            style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)', opacity: isFetching ? 0.7 : 1 }}
           />
         </div>
         <select
@@ -168,10 +189,20 @@ export function TicketsPage() {
             <option key={c} value={c}>{formatCategory(c)}</option>
           ))}
         </select>
+        <select
+          value={sourceFilter}
+          onChange={e => { setSourceFilter(e.target.value); setPage(1); }}
+          className="px-3 py-2 rounded-lg text-sm"
+          style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+        >
+          {SOURCE_OPTIONS.map(s => (
+            <option key={s.value} value={s.value}>{s.label}</option>
+          ))}
+        </select>
       </div>
 
       {/* Table */}
-      {filtered.length === 0 ? (
+      {items.length === 0 ? (
         <EmptyState icon={Ticket} title="No tickets found" description="Adjust filters or import data." />
       ) : (
         <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
@@ -182,12 +213,13 @@ export function TicketsPage() {
                   <th className="w-10 px-4 py-3">
                     <input
                       type="checkbox"
-                      checked={filtered.length > 0 && filtered.every(t => selectedIds.includes(t.id))}
+                      checked={items.length > 0 && items.every(t => selectedIds.includes(t.id))}
                       onChange={toggleAll}
                       className="cursor-pointer"
                     />
                   </th>
                 )}
+                <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>ERP ID</th>
                 <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Description</th>
                 <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Category</th>
                 <th className="text-left px-4 py-3 font-medium" style={{ color: 'var(--text-secondary)' }}>Status</th>
@@ -196,7 +228,7 @@ export function TicketsPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((t: TicketListItem) => (
+              {items.map((t: TicketListItem) => (
                 <tr
                   key={t.id}
                   className="border-t cursor-pointer transition-colors"
@@ -213,6 +245,9 @@ export function TicketsPage() {
                       />
                     </td>
                   )}
+                  <td className="px-4 py-3 whitespace-nowrap font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {t.source_id || '—'}
+                  </td>
                   <td className="px-4 py-3 max-w-xs truncate" style={{ color: 'var(--text-primary)' }}>
                     {t.description_clean}
                   </td>

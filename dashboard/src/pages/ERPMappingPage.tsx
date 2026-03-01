@@ -23,12 +23,14 @@ import { api } from '@/lib/api';
 import { usePlatform } from '@/contexts/PlatformContext';
 import type {
   MasterDataUploadResponse,
+  MasterDataAnalyzeResponse,
   PortfolioBuildingRecord,
   BuildingErpAliasRecord,
   MergeBuildingsResponse,
   SyncPortfolioResponse,
   AnalyzeResponse,
   CustomMappingResponse,
+  FuzzyMatchItem,
 } from '@/types/api';
 
 /* ------------------------------------------------------------------ */
@@ -241,6 +243,14 @@ function MergeModal({ buildings, onClose }: { buildings: PortfolioBuildingRecord
 /*  Section 1: Portfolio Master Data                                    */
 /* ------------------------------------------------------------------ */
 
+const MASTER_DATA_CANONICAL_OPTIONS = [
+  '', 'unit_id', 'building_erp_id', 'street_address', 'city', 'zip_code',
+  'tenant_id', 'tenant_name', 'tenant_email', 'tenant_phone',
+  'floor_level', 'position', 'portfolio_id', 'unit_area_sqm', 'house_number',
+];
+
+type MasterDataDraft = { source_column: string; canonical_field: string; confidence: number };
+
 function MasterDataSection({ readOnly }: { readOnly?: boolean }) {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -250,6 +260,12 @@ function MasterDataSection({ readOnly }: { readOnly?: boolean }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showMerge, setShowMerge] = useState(false);
   const [syncResult, setSyncResult] = useState<SyncPortfolioResponse | null>(null);
+
+  // Schema Handshake state
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [analyzeResult, setAnalyzeResult] = useState<MasterDataAnalyzeResponse | null>(null);
+  const [mappingDraft, setMappingDraft] = useState<MasterDataDraft[]>([]);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
   // Debounce search
   useState(() => {
@@ -262,12 +278,96 @@ function MasterDataSection({ readOnly }: { readOnly?: boolean }) {
     queryFn: () => api.getPortfolioBuildings({ page, page_size: 15, search: debouncedSearch || undefined }),
   });
 
+  const analyzeMutation = useMutation({
+    mutationFn: (file: File) => api.analyzeMasterDataColumns(file),
+    onSuccess: (result, file) => {
+      setAnalyzeResult(result);
+      setAnalyzeError(null);
+      // If all columns auto-mapped → upload directly
+      if (result.needs_confirmation.length === 0 && result.unmatched.length === 0 && result.auto_mapped.length > 0) {
+        const mapping: Record<string, string> = {};
+        for (const m of result.auto_mapped) mapping[m.source_column] = m.canonical_field;
+        uploadWithMappingMutation.mutate({ file, mapping });
+        setAnalyzeResult(null);
+        setMappingDraft([]);
+        setPendingFile(null);
+        return;
+      }
+      // Build editable draft
+      const rows: MasterDataDraft[] = [
+        ...result.auto_mapped.map((m) => ({ source_column: m.source_column, canonical_field: m.canonical_field, confidence: m.confidence })),
+        ...result.needs_confirmation.map((m) => ({ source_column: m.source_column, canonical_field: m.canonical_field, confidence: m.confidence })),
+        ...result.unmatched.map((col) => ({ source_column: col, canonical_field: '', confidence: 0 })),
+      ];
+      setMappingDraft(rows);
+    },
+    onError: (err: Error) => {
+      setAnalyzeError(err.message);
+      setAnalyzeResult(null);
+      setMappingDraft([]);
+    },
+  });
+
   const uploadMutation = useMutation({
     mutationFn: api.uploadMasterData,
     onSuccess: (result) => {
       setUploadResult(result);
       queryClient.invalidateQueries({ queryKey: ['portfolio-buildings'] });
       queryClient.invalidateQueries({ queryKey: ['buildings'] });
+      queryClient.invalidateQueries({ queryKey: ['summary'] });
+      queryClient.invalidateQueries({ queryKey: ['master-data'] });
+      queryClient.invalidateQueries({ queryKey: ['map'] });
+    },
+  });
+
+  const uploadWithMappingMutation = useMutation({
+    mutationFn: ({ file, mapping }: { file: File; mapping: Record<string, string> }) =>
+      api.uploadMasterDataWithMapping(file, mapping),
+    onSuccess: (result) => {
+      setUploadResult(result);
+      setAnalyzeResult(null);
+      setMappingDraft([]);
+      setPendingFile(null);
+      queryClient.invalidateQueries({ queryKey: ['portfolio-buildings'] });
+      queryClient.invalidateQueries({ queryKey: ['buildings'] });
+      queryClient.invalidateQueries({ queryKey: ['summary'] });
+      queryClient.invalidateQueries({ queryKey: ['master-data'] });
+      queryClient.invalidateQueries({ queryKey: ['map'] });
+    },
+    onError: (err: Error) => {
+      setAnalyzeError(err.message);
+    },
+  });
+
+  const confirmAndUploadMutation = useMutation({
+    mutationFn: async () => {
+      if (!pendingFile) throw new Error('No file selected');
+      const toSave = mappingDraft.filter((d) => d.canonical_field !== '');
+      // Save mappings for future use
+      if (toSave.length > 0) {
+        await api.confirmMasterDataMappings({
+          erp_system_hint: null,
+          mappings: toSave.map((m) => ({ source_column: m.source_column, canonical_field: m.canonical_field })),
+        });
+      }
+      // Build mapping and upload
+      const mapping: Record<string, string> = {};
+      for (const d of toSave) mapping[d.source_column] = d.canonical_field;
+      return api.uploadMasterDataWithMapping(pendingFile, mapping);
+    },
+    onSuccess: (result) => {
+      setUploadResult(result);
+      setAnalyzeResult(null);
+      setMappingDraft([]);
+      setPendingFile(null);
+      queryClient.invalidateQueries({ queryKey: ['portfolio-buildings'] });
+      queryClient.invalidateQueries({ queryKey: ['buildings'] });
+      queryClient.invalidateQueries({ queryKey: ['summary'] });
+      queryClient.invalidateQueries({ queryKey: ['master-data'] });
+      queryClient.invalidateQueries({ queryKey: ['map'] });
+    },
+    onError: (err: Error) => {
+      setAnalyzeError(err.message);
     },
   });
 
@@ -282,9 +382,31 @@ function MasterDataSection({ readOnly }: { readOnly?: boolean }) {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      uploadMutation.mutate(file);
+      setPendingFile(file);
+      setUploadResult(null);
+      setAnalyzeError(null);
+      analyzeMutation.mutate(file);
       e.target.value = '';
     }
+  };
+
+  const updateMappingDraft = (index: number, canonical: string) => {
+    setMappingDraft((prev) => prev.map((d, i) => i === index ? { ...d, canonical_field: canonical, confidence: canonical ? 100 : 0 } : d));
+  };
+
+  const handleUploadWithoutSaving = () => {
+    if (!pendingFile) return;
+    const mapping: Record<string, string> = {};
+    for (const d of mappingDraft) {
+      if (d.canonical_field) mapping[d.source_column] = d.canonical_field;
+    }
+    uploadWithMappingMutation.mutate({ file: pendingFile, mapping });
+  };
+
+  const mdConfidenceColor = (c: number) => {
+    if (c >= 85) return 'var(--success)';
+    if (c >= 60) return 'var(--warning)';
+    return 'var(--danger)';
   };
 
   const handleDownloadTemplate = () => {
@@ -424,7 +546,9 @@ function MasterDataSection({ readOnly }: { readOnly?: boolean }) {
         >
           <div className="text-xs" style={{ color: 'var(--text-primary)' }}>
             <span className="font-medium">Upload complete:</span>{' '}
-            {uploadResult.created} created, {uploadResult.updated} updated, {uploadResult.buildings_enriched} buildings enriched
+            {uploadResult.created} created, {uploadResult.updated} updated
+            {uploadResult.buildings_created > 0 && <>, {uploadResult.buildings_created} buildings added</>}
+            {uploadResult.buildings_enriched > 0 && <>, {uploadResult.buildings_enriched} buildings enriched</>}
             {uploadResult.errors.length > 0 && (
               <span style={{ color: 'var(--warning)' }}> — {uploadResult.errors.length} error(s)</span>
             )}
@@ -469,6 +593,113 @@ function MasterDataSection({ readOnly }: { readOnly?: boolean }) {
           style={{ backgroundColor: 'rgba(255, 59, 48, 0.1)', border: '1px solid rgba(255, 59, 48, 0.3)', color: 'var(--danger)' }}
         >
           Upload failed: {(uploadMutation.error as Error).message}
+        </div>
+      )}
+
+      {/* Schema Handshake — column mapping UI */}
+      {analyzeResult && mappingDraft.length > 0 && (
+        <div className="rounded-lg border p-4 mb-4" style={{ borderColor: 'var(--accent)', backgroundColor: 'rgba(0, 242, 255, 0.03)' }}>
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Columns size={14} style={{ color: 'var(--accent)' }} />
+              <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                Map Columns
+              </span>
+              {pendingFile && (
+                <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-muted)' }}>
+                  {pendingFile.name}
+                </span>
+              )}
+            </div>
+            <button className="p-1 cursor-pointer" onClick={() => { setAnalyzeResult(null); setMappingDraft([]); setPendingFile(null); }}>
+              <X size={14} style={{ color: 'var(--text-muted)' }} />
+            </button>
+          </div>
+          <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
+            Some columns could not be auto-detected. Review and adjust the mappings below, then upload.
+          </p>
+          <div className="space-y-1.5">
+            {mappingDraft.map((d, i) => (
+              <div key={i} className="flex items-center gap-2 text-sm py-1">
+                <span className="w-36 truncate flex-shrink-0 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {d.source_column}
+                </span>
+                <span style={{ color: 'var(--text-muted)' }}>→</span>
+                <select
+                  value={d.canonical_field}
+                  onChange={(e) => updateMappingDraft(i, e.target.value)}
+                  className="flex-1 text-xs py-1.5 px-2 rounded appearance-none"
+                  style={{
+                    backgroundColor: 'var(--bg-primary)',
+                    border: `1px solid ${d.canonical_field ? 'var(--accent)' : 'var(--border)'}`,
+                    color: d.canonical_field ? 'var(--text-primary)' : 'var(--text-muted)',
+                    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E")`,
+                    backgroundRepeat: 'no-repeat',
+                    backgroundPosition: 'right 8px center',
+                    paddingRight: '24px',
+                  }}
+                >
+                  <option value="" style={{ backgroundColor: '#0A1018', color: '#888' }}>— skip —</option>
+                  {MASTER_DATA_CANONICAL_OPTIONS.filter(Boolean).map((opt) => (
+                    <option key={opt} value={opt} style={{ backgroundColor: '#0A1018', color: '#e0e0e0' }}>{opt}</option>
+                  ))}
+                </select>
+                {d.confidence > 0 && (
+                  <span className="text-[10px] font-medium w-8 text-right flex-shrink-0" style={{ color: mdConfidenceColor(d.confidence) }}>
+                    {d.confidence.toFixed(0)}%
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-between mt-3 pt-3" style={{ borderTop: '1px solid var(--border)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {mappingDraft.filter((d) => d.canonical_field !== '').length} of {mappingDraft.length} columns mapped
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md cursor-pointer transition-opacity"
+                style={{
+                  backgroundColor: 'var(--bg-secondary)',
+                  color: 'var(--text-secondary)',
+                  border: '1px solid var(--border)',
+                  opacity: uploadWithMappingMutation.isPending || mappingDraft.every((d) => !d.canonical_field) ? 0.5 : 1,
+                }}
+                onClick={handleUploadWithoutSaving}
+                disabled={uploadWithMappingMutation.isPending || mappingDraft.every((d) => !d.canonical_field)}
+              >
+                {uploadWithMappingMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+                Upload Without Saving
+              </button>
+              <button
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md cursor-pointer transition-opacity"
+                style={{
+                  backgroundColor: 'var(--success)',
+                  color: '#fff',
+                  opacity: confirmAndUploadMutation.isPending || mappingDraft.every((d) => !d.canonical_field) ? 0.5 : 1,
+                }}
+                onClick={() => confirmAndUploadMutation.mutate()}
+                disabled={confirmAndUploadMutation.isPending || mappingDraft.every((d) => !d.canonical_field)}
+              >
+                {confirmAndUploadMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                Save Mappings & Upload
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {analyzeError && (
+        <div className="rounded-lg p-3 mb-4 flex items-center gap-2" style={{ backgroundColor: 'rgba(255, 59, 48, 0.05)', border: '1px solid rgba(255, 59, 48, 0.2)' }}>
+          <AlertTriangle size={14} style={{ color: 'var(--danger)' }} />
+          <span className="text-xs" style={{ color: 'var(--danger)' }}>{analyzeError}</span>
+        </div>
+      )}
+
+      {(analyzeMutation.isPending) && (
+        <div className="rounded-lg p-3 mb-4 flex items-center gap-2" style={{ backgroundColor: 'rgba(0, 242, 255, 0.05)', border: '1px solid rgba(0, 242, 255, 0.2)' }}>
+          <Loader2 size={14} className="animate-spin" style={{ color: 'var(--accent)' }} />
+          <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Analyzing CSV columns...</span>
         </div>
       )}
 
@@ -593,11 +824,20 @@ function MasterDataSection({ readOnly }: { readOnly?: boolean }) {
 /*  Section 2: Column Mappings                                         */
 /* ------------------------------------------------------------------ */
 
+const CANONICAL_OPTIONS = [
+  '', 'ticket_id', 'building_id', 'unit_id', 'description', 'category',
+  'created_at', 'status', 'address', 'reporter_name', 'reporter_phone',
+  'reporter_email', 'tenant_id', 'vendor_id', 'cost',
+];
+
+type DraftMapping = { source_column: string; canonical_field: string; confidence: number };
+
 function ColumnMappingsSection() {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [analyzeResult, setAnalyzeResult] = useState<AnalyzeResponse | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<DraftMapping[]>([]);
 
   const { data: mappings, isLoading } = useQuery({
     queryKey: ['custom-mappings'],
@@ -614,18 +854,49 @@ function ColumnMappingsSection() {
     onSuccess: (data) => {
       setAnalyzeResult(data);
       setAnalyzeError(null);
+      // Build editable draft from all columns
+      const rows: DraftMapping[] = [
+        ...data.auto_mapped.map((m) => ({ source_column: m.source_column, canonical_field: m.canonical_field, confidence: m.confidence })),
+        ...data.needs_confirmation.map((m) => ({ source_column: m.source_column, canonical_field: m.canonical_field, confidence: m.confidence })),
+        ...data.unmatched.map((col) => ({ source_column: col, canonical_field: '', confidence: 0 })),
+      ];
+      setDraft(rows);
     },
     onError: (err: Error) => {
       setAnalyzeError(err.message);
       setAnalyzeResult(null);
+      setDraft([]);
+    },
+  });
+
+  const confirmMutation = useMutation({
+    mutationFn: () => {
+      if (!analyzeResult) throw new Error('No analysis result');
+      const toSave = draft.filter((d) => d.canonical_field !== '');
+      if (toSave.length === 0) throw new Error('No mappings to save');
+      return api.confirmMappings({
+        erp_system_hint: analyzeResult.erp_system !== 'unknown' ? analyzeResult.erp_system : null,
+        mappings: toSave.map((m) => ({ source_column: m.source_column, canonical_field: m.canonical_field })),
+      });
+    },
+    onSuccess: () => {
+      setAnalyzeResult(null);
+      setDraft([]);
+      queryClient.invalidateQueries({ queryKey: ['custom-mappings'] });
+    },
+    onError: (err: Error) => {
+      setAnalyzeError(err.message);
     },
   });
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (f) analyzeMutation.mutate(f);
-    // Reset input so same file can be selected again
     if (e.target) e.target.value = '';
+  };
+
+  const updateDraft = (index: number, canonical: string) => {
+    setDraft((prev) => prev.map((d, i) => i === index ? { ...d, canonical_field: canonical, confidence: canonical ? 100 : 0 } : d));
   };
 
   const confidenceColor = (c: number) => {
@@ -636,12 +907,13 @@ function ColumnMappingsSection() {
 
   return (
     <div className="rounded-xl border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }}>
-      <div className="p-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border)' }}>
-        <div className="flex items-center gap-2">
-          <Columns size={16} style={{ color: 'var(--accent)' }} />
-          <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Column Mappings</h2>
-        </div>
-        <button
+      <div className="p-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Columns size={16} style={{ color: 'var(--accent)' }} />
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Ticket CSV Column Mappings</h2>
+          </div>
+          <button
           className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md cursor-pointer"
           style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
           onClick={() => fileInputRef.current?.click()}
@@ -651,35 +923,82 @@ function ColumnMappingsSection() {
           Analyze New File
         </button>
         <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleFileChange} />
+        </div>
+        <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+          For <strong>ticket &amp; maintenance CSVs</strong> from unrecognized ERP systems.<br />
+          Upload a file to auto-detect column mappings (e.g. which column is the ticket ID, building, category, etc.).
+          Tenant info is handled separately via <strong>Master Data</strong> above.
+        </p>
       </div>
 
-      {/* Analysis result */}
-      {analyzeResult && (
+      {/* Analysis result — editable draft */}
+      {analyzeResult && draft.length > 0 && (
         <div className="p-4 border-b" style={{ borderColor: 'var(--border)', backgroundColor: 'rgba(0, 242, 255, 0.03)' }}>
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-              Analysis Results
-              {analyzeResult.erp_system_hint && (
+              Review Mappings
+              {analyzeResult.erp_system && analyzeResult.erp_system !== 'unknown' && (
                 <span className="text-xs ml-2 px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-muted)' }}>
-                  {analyzeResult.erp_system_hint}
+                  {analyzeResult.erp_system}
                 </span>
               )}
             </span>
-            <button className="p-1 cursor-pointer" onClick={() => setAnalyzeResult(null)}>
+            <button className="p-1 cursor-pointer" onClick={() => { setAnalyzeResult(null); setDraft([]); }}>
               <X size={14} style={{ color: 'var(--text-muted)' }} />
             </button>
           </div>
-          <div className="space-y-1">
-            {analyzeResult.suggestions.map((s, i) => (
-              <div key={i} className="flex items-center gap-3 text-sm py-1">
-                <span className="w-32 truncate" style={{ color: 'var(--text-secondary)' }}>{s.source_column}</span>
-                <span style={{ color: 'var(--text-muted)' }}>→</span>
-                <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{s.canonical_field}</span>
-                <span className="text-xs font-medium" style={{ color: confidenceColor(s.confidence) }}>
-                  {s.confidence.toFixed(0)}%
+          <div className="space-y-1.5">
+            {draft.map((d, i) => (
+              <div key={i} className="flex items-center gap-2 text-sm py-1">
+                <span className="w-36 truncate flex-shrink-0 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {d.source_column}
                 </span>
+                <span style={{ color: 'var(--text-muted)' }}>→</span>
+                <select
+                  value={d.canonical_field}
+                  onChange={(e) => updateDraft(i, e.target.value)}
+                  className="flex-1 text-xs py-1.5 px-2 rounded appearance-none"
+                  style={{
+                    backgroundColor: 'var(--bg-primary)',
+                    border: `1px solid ${d.canonical_field ? 'var(--accent)' : 'var(--border)'}`,
+                    color: d.canonical_field ? 'var(--text-primary)' : 'var(--text-muted)',
+                    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E")`,
+                    backgroundRepeat: 'no-repeat',
+                    backgroundPosition: 'right 8px center',
+                    paddingRight: '24px',
+                  }}
+                >
+                  <option value="" style={{ backgroundColor: '#0A1018', color: '#888' }}>— skip —</option>
+                  {CANONICAL_OPTIONS.filter(Boolean).map((opt) => (
+                    <option key={opt} value={opt} style={{ backgroundColor: '#0A1018', color: '#e0e0e0' }}>{opt}</option>
+                  ))}
+                </select>
+                {d.confidence > 0 && (
+                  <span className="text-[10px] font-medium w-8 text-right flex-shrink-0" style={{ color: confidenceColor(d.confidence) }}>
+                    {d.confidence.toFixed(0)}%
+                  </span>
+                )}
               </div>
             ))}
+          </div>
+          <div className="flex items-center justify-between mt-3 pt-3" style={{ borderTop: '1px solid var(--border)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {draft.filter((d) => d.canonical_field !== '').length} of {draft.length} columns mapped
+            </span>
+            <button
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md cursor-pointer transition-opacity"
+              style={{
+                backgroundColor: 'var(--success)',
+                color: '#fff',
+                opacity: confirmMutation.isPending || draft.every((d) => !d.canonical_field) ? 0.5 : 1,
+                cursor: draft.every((d) => !d.canonical_field) ? 'not-allowed' : 'pointer',
+              }}
+              onClick={() => confirmMutation.mutate()}
+              disabled={confirmMutation.isPending || draft.every((d) => !d.canonical_field)}
+            >
+              {confirmMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+              Save Mappings
+            </button>
           </div>
         </div>
       )}

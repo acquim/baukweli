@@ -380,7 +380,7 @@ UNIQUE_IDENTIFIERS = {
     ERPSystem.HAUFE: {"Ticket-ID"},
     ERPSystem.AAREON_WODIS: {"Wirtschaftseinheit", "Meldungsnr", "Auftrag_Nr", "Einheit_Nr"},
     ERPSystem.DOMUS_4000: {"Auftragsnummer", "Hausnummer", "Objektkennzeichen", "BelegDatum", "BelegText", "AdressenLFN"},
-    ERPSystem.IX_HAUS: {"Liegenschaft", "Fachbereich", "Betrag_Netto"},
+    ERPSystem.IX_HAUS: {"Fachbereich", "Betrag_Netto"},
     ERPSystem.CASAVI: {"Vorgang-Nr", "Nachricht", "Absender"},
     ERPSystem.HAUFE_AXERA: {"Vorgang_ID", "Gewerk_Code"},
     ERPSystem.CASAVI_TICKETS: {"Ticket_ID", "Vendor_Name", "Source", "Dienstleister", "Quelle", "Betreff"},

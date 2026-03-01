@@ -45,6 +45,8 @@ async def list_tickets(
     is_ghost: bool | None = Query(None, description="Filter ghost tickets"),
     status: TicketStatusEnum | None = Query(None, description="Filter by status"),
     unit_id: str | None = Query(None, description="Filter by unit ID (use 'unassigned' for tickets with no unit)"),
+    source_system: str | None = Query(None, description="Filter by source ERP system (e.g. casavi_tickets, haufe_axera)"),
+    search: str | None = Query(None, description="Search in description or ERP ticket ID (case-insensitive)"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(50, ge=1, le=100, description="Items per page"),
 ) -> TicketListResponse:
@@ -52,6 +54,7 @@ async def list_tickets(
     List tickets with optional filters.
 
     Supports pagination and filtering by building, category, ghost status, etc.
+    The search parameter searches both description and ERP source ticket ID.
     """
     # Build query scoped to org
     query = select(Ticket).where(*scope.filter_for(Ticket))
@@ -69,6 +72,13 @@ async def list_tickets(
             query = query.where(Ticket.unit_id.is_(None))
         else:
             query = query.where(Ticket.unit_id == unit_id)
+    if source_system:
+        query = query.where(Ticket.source_system == source_system)
+    if search:
+        query = query.where(
+            Ticket.description_clean.ilike(f"%{search}%")
+            | Ticket.source_id.ilike(f"%{search}%")
+        )
 
     # Get total count
     count_query = select(func.count()).select_from(query.subquery())
@@ -128,12 +138,13 @@ async def export_tickets(
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
-        "id", "building_id", "category", "status", "is_ghost",
+        "id", "source_id", "source_system", "building_id", "category", "status", "is_ghost",
         "description", "unit_id", "vendor_id", "created_at",
     ])
     for t in tickets:
         writer.writerow([
-            str(t.id), str(t.building_id), t.category, t.status.value,
+            str(t.id), t.source_id or "", t.source_system or "",
+            str(t.building_id), t.category, t.status.value,
             t.is_ghost, t.description_clean[:200], t.unit_id,
             str(t.vendor_id) if t.vendor_id else "",
             t.ticket_created_at.isoformat() if t.ticket_created_at else "",

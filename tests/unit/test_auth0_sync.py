@@ -514,6 +514,7 @@ async def test_sync_endpoint_returns_counters(
             Auth0User(user_id="auth0|new1", email="new1@api-org.com", name="New 1"),
         ],
         user_roles={"auth0|new1": ["viewer"]},
+        org_members={"org_auth0_api": ["auth0|new1"]},
     )
 
     from src.config import Settings
